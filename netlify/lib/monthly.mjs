@@ -162,7 +162,7 @@ export function changesBetween(prev, cur, since = 'last month') {
   if (!sameMethod) {
     items.push({ tone: 'neutral', text: `We improved how we grade (method v${prev.version} to v${cur.version}), so your score isn’t directly comparable to last time. Under the new method you’re a ${cur.letter} (${cur.score}).` });
   } else if (!sameReach) {
-    items.push({ tone: 'neutral', text: `We could read ${cur.coverage > prev.coverage ? 'more' : 'less'} of your hotel’s marketing this time (${prev.coverage}% to ${cur.coverage}% of the checks), so the score isn’t directly comparable. You’re a ${cur.letter} (${cur.score}).` });
+    items.push({ tone: 'neutral', text: `We could read ${cur.coverage > prev.coverage ? 'more' : 'less'} of your hotel’s online presence this time (${prev.coverage}% to ${cur.coverage}% of the checks), so the score isn’t directly comparable. You’re a ${cur.letter} (${cur.score}).` });
   } else if (cur.score !== prev.score) {
     items.push({ tone: cur.score > prev.score ? 'good' : 'bad', text: `Your score went ${cur.score > prev.score ? 'up' : 'down'} from ${prev.score} to ${cur.score}${cur.letter !== prev.letter ? `, from ${prev.letter} to ${cur.letter}` : ''}.` });
   }

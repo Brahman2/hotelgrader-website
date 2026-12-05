@@ -14,7 +14,7 @@ interface Props {
 }
 
 const {
-  title = 'hotelgrader: grade any hotel’s marketing',
+  title = 'hotelgrader: grade any hotel’s online presence',
   description = 'Type a hotel and get a free report card: one grade, how it ranks against the hotels nearby, and what to fix first. Takes two minutes.',
   showHeader = true,
   showFooter = true,
@@ -75,7 +75,7 @@ const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
     <meta property="og:image" content="https://hotelgrader.com/og.png?v=4" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="hotelgrader. Grade any hotel’s marketing. Yours, or the one down the street. Free, takes two minutes. A sample grade of B+ sits beside the text." />
+    <meta property="og:image:alt" content="hotelgrader. Grade any hotel’s online presence. Yours, or the one down the street. Free, takes two minutes. A sample grade of B+ sits beside the text." />
     <meta property="og:site_name" content="hotelgrader" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={title} />
@@ -90,7 +90,7 @@ const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
           name: 'hotelgrader',
           url: 'https://hotelgrader.com',
           logo: 'https://hotelgrader.com/assets/favicon.svg',
-          description: 'A free report card for any hotel’s marketing, graded from public data and weighted by what matters to bookings.',
+          description: 'A free report card on any hotel’s online presence (how guests find it, judge it and book it), graded from public data and weighted by what matters to bookings.',
           contactPoint: { '@type': 'ContactPoint', email: 'contact@hotelgrader.com', contactType: 'customer support' },
         },
         {
