@@ -9,7 +9,6 @@
 // the result says so (`rendered: 'script'`) instead of reporting things as missing.
 
 import { parse } from 'node-html-parser';
-import { readMedia } from './media.mjs';
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 hotelgrader/2.0 (+https://hotelgrader.com/methodology)';
 const MAX_BYTES = 6_000_000; // site builders such as Framer send pages of 2 MB and more
@@ -219,18 +218,6 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     amenities: pick(/\b(amenities|facilities|services|pool|spa|wellness)\b/i),
   };
 
-  // ---- photos and video: started now, so the gallery read and image probes overlap the accessibility read below ----
-  const galleryUrl = pages.gallery && publicUrl(pages.gallery) && pages.gallery.split('#')[0] !== base.split('#')[0] ? pages.gallery : '';
-  const mediaRun = (async () => {
-    let gallery = null;
-    let galleryHtml = '';
-    if (galleryUrl) {
-      const g = await get(galleryUrl, { timeout: 3000 });
-      if (g.ok && /html/i.test(g.type)) { galleryHtml = g.body; gallery = parse(g.body, { comment: false }); }
-    }
-    return readMedia({ home: root, homeHtml: home.body, base, gallery, galleryUrl, galleryHtml, ua: UA, now });
-  })().catch(() => null);
-
   // ---- social profiles the hotel itself links to ----
   const social = {};
   // Profiles named in the page's structured data (sameAs) count as the hotel's own, too.
@@ -291,7 +278,6 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   };
 
   const images = root.querySelectorAll('img');
-  const media = await mediaRun;
   return {
     ok: true,
     url: start.toString(), finalUrl: home.url, host: siteHost, status: home.status, ms: home.ms, bytes: home.body.length, https: home.url.startsWith('https:'), frameable: !!home.frameable,
@@ -309,7 +295,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     contact: { phones: tel.slice(0, 4), emails: mail.slice(0, 4), page: pages.contact, phoneInText: /\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}/.test(bodyText) },
     signup: { found: !!(signupForm || signupLink || provider), form: !!signupForm, link: signupLink?.href || '', provider },
     chat: /intercom|drift\.com|tawk\.to|livechat|zendesk|hubspot.*conversations|asksuite|quicktext|whistle|myma\.ai/i.test(htmlLower),
-    pages, social, robots, sitemap, access, media,
+    pages, social, robots, sitemap, access,
     llms: { found: llmsRes.ok && !/<html/i.test(llmsRes.body) && llmsRes.body.trim().length > 20 },
     fetchedAt,
   };
