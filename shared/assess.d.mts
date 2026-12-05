@@ -54,7 +54,11 @@ export interface Priority {
   proof: string;
 }
 
-export interface Rate { rate: number; source: string; mine?: boolean; official?: boolean; freeCancel?: boolean | null }
+export interface Rate { rate: number; source: string; mine?: boolean; official?: boolean; freeCancel?: boolean | null; rooms?: { name: string; rate: number }[] }
+/** One OTA on one night against your own site. status: in parity, under (the OTA is cheaper), over, or null when not compared. */
+export interface ParityRow { channel: string; listed: boolean; status: 'in' | 'under' | 'over' | null; rate?: number; direct?: number; diff?: number; room?: string; basis?: 'room' | 'lowest'; night?: string | null }
+export interface ParityView { channels: string[]; tolerance: number; compared: number; broken: number; roomMatched: boolean; nights: { night: string | null; kind: string; direct: number | null; channels: ParityRow[] }[] }
+export interface Leak { source: string; rate: number; direct: number; diff: number; night: string | null }
 export interface NightPrices { night: string | null; kind: string; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number }
 
 export interface LabRun { score: number; fcp: number | null; lcp: number | null; tbt: number | null; cls: number | null; si: number | null; bytes: number | null }
@@ -150,7 +154,7 @@ export interface Assessment {
     /** The page as the test phone drew it, as a data address, or ''. */
     screenshot: string;
   } | null;
-  prices: { night: string | null; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number; rows: Rate[]; ours: boolean; nights: NightPrices[]; rooms: { name: string; rate: number }[] } | null;
+  prices: { night: string | null; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number; rows: Rate[]; ours: boolean; nights: NightPrices[]; rooms: { name: string; rate: number }[]; parity: ParityView; leakage: Leak[] } | null;
   headline: string;
   ai: { samples: { surface: string; query: string; mentioned: boolean | null; valid: boolean; when?: string; why: string; named: string[]; sources: string[] }[]; queries: string[] };
   counts: { checks: number; observed: number };

@@ -285,7 +285,7 @@ export function monthlyEmail({ name: fullName, snap: s, prev, changes, tip, othe
   // Rate fixes are left out for now: the report's rate check still compares against every site on Google,
   // resellers included, which is rate leakage, not parity. Use them again once that check follows the parity
   // rule (same room type and rate plan against Booking.com, Expedia and Priceline).
-  const fix = s.fixes.find((f) => f.fn !== 'rates') ?? null;
+  const fix = s.fixes[0] ?? null;
   const unanswered = s.recent?.lowUnanswered ?? null;
   const toneOf = (x) => (x === 'good' ? t.grade.A : x === 'bad' ? t.grade.F : t.muted);
   const h = (label) => `<p style="margin:26px 0 8px;padding-top:20px;border-top:1px solid ${t.edge};font-size:13px;font-weight:600;color:${t.muted};">${e(label)}</p>`;

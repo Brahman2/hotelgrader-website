@@ -68,11 +68,13 @@ function rateRows(d) {
       official: p.official === true,
       freeCancel: p.free_cancellation === true || roomCancel ? true : p.free_cancellation === false ? false : null,
       featured,
+      // The rooms this site lists, when Google shows them: what lets us compare the same room across sites.
+      rooms: (p.rooms ?? []).map((r) => ({ name: String(r.name ?? '').slice(0, 80), rate: money(r.rate_per_night) })).filter((r) => r.name && r.rate != null).slice(0, 10),
     };
     const k = norm(row.source);
     const old = seen.get(k);
     if (!old) seen.set(k, row);
-    else seen.set(k, { ...(row.rate < old.rate ? row : old), official: old.official || row.official, freeCancel: old.freeCancel || row.freeCancel || (old.freeCancel ?? row.freeCancel) });
+    else seen.set(k, { ...(row.rate < old.rate ? row : old), rooms: old.rooms.length ? old.rooms : row.rooms, official: old.official || row.official, freeCancel: old.freeCancel || row.freeCancel || (old.freeCancel ?? row.freeCancel) });
   };
   (d.featured_prices ?? []).forEach((p) => take(p, true));
   (d.prices ?? []).forEach((p) => take(p, false));

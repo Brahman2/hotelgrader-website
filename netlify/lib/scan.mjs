@@ -111,7 +111,7 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
   };
 
   // Round one: find the hotel and read its prices.
-  const prices = await cached('price-scans-v10', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false }, () => scanPrices({ ...target, token })).catch(() => null);
+  const prices = await cached('price-scans-v11', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false }, () => scanPrices({ ...target, token })).catch(() => null);
   const site = websiteOf(old ?? {}) || prices?.hotel?.link || '';
 
   // Round two needs the website and star class from round one. If round one just spent real time,
