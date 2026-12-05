@@ -28,8 +28,8 @@ export function shareText(audit: Audit, a: Assessment): string {
   const lead = a.choice?.rows.find((r) => r.you);
   const better = a.choice ? a.choice.rows.filter((r) => !r.you && r.rating != null && lead?.rating != null && r.rating > lead.rating).length : 1;
   return a.choice && better === 0 && lead?.rating != null
-    ? `${audit.hotelName} has the top Google rating among the ${a.choice.peers} hotels we were compared with. I just ran our free marketing report card on hotelgrader. See how your hotel scores: ${SITE}`
-    : `I just graded my hotel’s marketing on hotelgrader. It’s free and takes two minutes. What does yours get? ${SITE}`;
+    ? `${audit.hotelName} has the top Google rating among the ${a.choice.peers} hotels we were compared with. I just ran our free report card on hotelgrader, which grades a hotel’s online presence. See how your hotel scores: ${SITE}`
+    : `I just graded my hotel’s online presence on hotelgrader. It’s free and takes two minutes. What does yours get? ${SITE}`;
 }
 
 const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
@@ -91,7 +91,7 @@ function ImportanceBar({ fns }: { fns: FunctionResult[] }) {
 const TYPE: Record<Priority['type'], { label: string; tone: string }> = {
   fix: { label: 'Fix', tone: 'grade--f' },
   investigate: { label: 'Check first', tone: 'grade--c' },
-  operations: { label: 'Operations, not marketing', tone: 'grade--d' },
+  operations: { label: 'About the stay itself', tone: 'grade--d' },
 };
 
 function PriorityCard({ p, n, fnName }: { p: Priority; n: number; fnName: string }) {
@@ -135,7 +135,7 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
     : [];
   return (
     <Section id="choice" title="How you compare for a guest choosing"
-      kicker="A separate question from the grade. A hotel can run its marketing well and still lose a guest on price, room or location.">
+      kicker="A separate question from the grade. A hotel can have a strong online presence and still lose a guest on price, room or location.">
       <p className="headline text-[19px] sm:text-[22px] max-w-[60ch]">{c.verdict}</p>
       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,300px)_1fr] gap-8 items-start mt-6">
         <Scanner center={market.center} blips={market.blips} scanning={false} hotel={audit.hotelName} approximate={market.approximate} />
@@ -293,7 +293,7 @@ function Themes({ a }: { a: Assessment }) {
         {col('They value', t.positive, 'var(--grade-a)')}
         {col('They complain about', t.negative, 'var(--grade-f)')}
       </div>
-      <p className="meta mt-5">A complaint about the stay itself is an operating decision. Marketing can only set the expectation honestly.</p>
+      <p className="meta mt-5">A complaint about the stay itself is an operating decision. Your listings and photos can only set the expectation honestly.</p>
     </Section>
   );
 }
@@ -967,7 +967,7 @@ export default function Report({ audit, crawl = null, live = null, market }: { a
         <section className="px-1">
           <p className="text-[16px] max-w-[70ch]">{a.headline}</p>
           <p className="text-ink-60 text-[13.5px] mt-2 max-w-[78ch]">
-            The grade says how well the hotel runs the marketing, listing and booking work a public scan can observe. It isn’t a verdict on the hotel, or on which hotel a guest would pick.
+            The grade says how strong the hotel’s online presence is: how guests find it, judge it and book it, as far as a public scan can observe. It isn’t a verdict on the hotel, or on which hotel a guest would pick.
             {a.identity.hotelClass && (a.identity.classSource === 'google'
               ? <> Google lists it as a <span className="text-ink">{a.identity.hotelClass}</span> hotel, and we used that class to choose comparisons.</>
               : <> We placed the hotel in the <span className="text-ink">{a.identity.hotelClass.toLowerCase()}</span> class to choose comparisons. That’s our model’s estimate, not a star rating.</>)}

@@ -808,7 +808,7 @@ export function assess(audit, crawl = null, live = null) {
       id: 'theme', type: 'operations', fn: 'reputation', points: stake('reputation.themes'),
       title: `Decide what to do about “${t.theme}”`,
       evidence: `It came up ${t.mentions} times in ${rs.total_reviews} recent reviews.${t.example_phrase ? ` One guest: “${String(t.example_phrase).slice(0, 180)}${String(t.example_phrase).length > 180 ? '…' : ''}”` : ''}`,
-      why: 'This is about the stay itself, so better marketing won’t fix it. What marketing can do is set the expectation honestly before the guest books.',
+      why: 'This is about the stay itself, so a better listing won’t fix it. What your listings and photos can do is set the expectation honestly before the guest books.',
       outcome: 'Either the underlying issue is addressed, or your room descriptions and photos say plainly what guests will find.',
       owner: 'General manager and owner', effort: 'Varies', confidence: 'Likely',
       proof: 'The theme appears less often in the next three months of reviews.',
