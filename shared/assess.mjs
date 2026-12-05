@@ -744,10 +744,10 @@ export function assess(audit, crawl = null, live = null) {
   // when its site isn't listed), read by our scan for the closest competitors. Otherwise the lowest
   // rate Google shows for each hotel, which is often a reseller's, for every hotel alike.
   const area = px?.area?.checkIn === night ? (px.area.hotels ?? []).filter((h) => h.rate > 0) : [];
-  const rv = live?.rivals?.ok && live.rivals.checkIn === night ? live.rivals.hotels.filter((h) => h.rate != null) : [];
+  const rivalQuotes = live?.rivals?.ok && live.rivals.checkIn === night ? live.rivals.hotels.filter((h) => h.rate != null) : [];
   const ownBest = direct ?? nights[0]?.rates.find((r) => PARITY_CHANNELS.some((c) => chanKey(c) === chanKey(r.source))) ?? null;
-  const ownRates = rv.length >= 2 && ownBest != null;
-  const rivalOwn = (name) => rv.find((h) => h.name === name) ?? rv.find((h) => sameName(h.name, name)) ?? null;
+  const ownRates = rivalQuotes.length >= 2 && ownBest != null;
+  const rivalOwn = (name) => rivalQuotes.find((h) => h.name === name) ?? rivalQuotes.find((h) => sameName(h.name, name)) ?? null;
   const areaRate = (name) => rivals.find((r) => r.name === name)?.rate ?? area.find((h) => sameName(h.name, name))?.rate ?? area.find((h) => likeName(h.name, name))?.rate ?? null;
   const ownLow = ownRates ? ownBest.rate : rates[0]?.rate ?? null;
   const ownNote = ownRates ? (ownBest === direct ? 'your site' : `on ${ownBest.source}`) : 'lowest shown';
