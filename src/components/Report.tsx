@@ -269,7 +269,7 @@ function Prices({ a }: { a: Assessment }) {
               </tbody>
             </table>
           )}
-          {par && par.compared > 0 && !par.roomMatched && <p className="meta mt-2">Google didn’t list rooms for these sites, so each site’s lowest rate is compared. The rooms may differ.</p>}
+          {par && par.compared > 0 && !par.roomMatched && <p className="meta mt-2">Google didn’t list rooms on both sides, so each site’s lowest rate is compared. The rooms may differ.</p>}
           {leaks.length > 0 && (
             <div className="mt-6 border-t border-edge pt-4">
               <div className="meta mb-2">Rate leakage, not graded</div>

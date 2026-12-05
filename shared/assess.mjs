@@ -394,7 +394,7 @@ export function assess(audit, crawl = null, live = null) {
     !pRows.length
       ? (direct ? 'None of Booking.com, Expedia or Priceline showed a rate on the nights we sampled, so parity couldn’t be checked.' : 'Your own site didn’t show a rate, so there was nothing to check the OTAs against.')
       : pBroken.length === 0
-        ? `${pNames(pRows)} matched your own rate on every night we checked${pRoomBasis ? '' : ' (lowest rate on each site; Google didn’t list rooms to match)'}.`
+        ? `${pNames(pRows)} matched your own rate on every night we checked${pRoomBasis ? '' : ' (lowest rate on each site; Google didn’t list rooms on both sides to match)'}.`
         : `Out of parity on ${pBroken.length} of ${pRows.length} channel-nights. ${pBroken.slice(0, 3).map(parityLine).join(' ')}`,
     `${priceSrc}, ${pRoomBasis ? 'same room where listed' : 'lowest rate per site'}`, priceWhen);
   check('rates', 'terms', 'Same fees and cancellation terms across channels', 10, null,
@@ -1182,7 +1182,13 @@ export function assess(audit, crawl = null, live = null) {
     rooms: px ? (px.nights.find((n) => n.ok)?.rooms ?? []) : [],
     parity: { channels: PARITY_CHANNELS, tolerance: PARITY_TOL, nights: parityNights, compared: pRows.length, broken: pBroken.length, roomMatched: pRoomBasis },
     leakage,
-    rows: [...(direct ? [{ ...direct, mine: true }] : []), ...others.slice(0, direct ? 9 : 10)].sort((a, b) => a.rate - b.rate),
+    // Your site, the three parity channels, then the cheapest of the rest, up to ten rows.
+    rows: (() => {
+      const majors = others.filter((r) => PARITY_CHANNELS.some((c) => chanKey(c) === chanKey(r.source)));
+      const rest = others.filter((r) => !majors.includes(r));
+      const keep = [...(direct ? [{ ...direct, mine: true }] : []), ...majors];
+      return [...keep, ...rest.slice(0, Math.max(0, 10 - keep.length))].sort((a, b) => a.rate - b.rate);
+    })(),
   } : null;
 
   const headline = (() => {
