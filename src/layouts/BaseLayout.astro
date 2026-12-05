@@ -14,8 +14,8 @@ interface Props {
 }
 
 const {
-  title = 'hotelgrader: grade any hotel’s online presence',
-  description = 'Type a hotel and get a free report card: one grade, how it ranks against the hotels nearby, and what to fix first. Takes two minutes.',
+  title = 'Free hotel online presence grader: search, reviews, rates | hotelgrader',
+  description = 'Grade any hotel’s online presence for free: search and SEO, reviews, rates and parity, photos, listings and the booking path. One grade, how it ranks against nearby hotels, and what to fix first. Takes two minutes.',
   showHeader = true,
   showFooter = true,
   noindex = false,
@@ -33,9 +33,14 @@ const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="google-site-verification" content="xQxgR4UKeUiIhuK1UWLVhI65OHNo5-I1JGDNsHu9nR4" />
+    <!-- Google's search-result favicon wants a square icon in a multiple of 48px and also checks /favicon.ico, so the .ico and the 48/96/192 PNGs come first. -->
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/assets/favicon-96.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48.png" />
     <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <link rel="canonical" href={canonical} />
     {noindex && <meta name="robots" content="noindex" />}
     <meta name="theme-color" content="#F5F5F7" />
@@ -89,8 +94,9 @@ const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
           '@id': 'https://hotelgrader.com/#org',
           name: 'hotelgrader',
           url: 'https://hotelgrader.com',
-          logo: 'https://hotelgrader.com/assets/favicon.svg',
+          logo: { '@type': 'ImageObject', url: 'https://hotelgrader.com/assets/favicon-512.png', width: 512, height: 512 },
           description: 'A free report card on any hotel’s online presence (how guests find it, judge it and book it), graded from public data and weighted by what matters to bookings.',
+          knowsAbout: ['hotel online presence', 'hotel marketing', 'hotel SEO', 'hotel online reputation', 'hotel direct bookings', 'hotel rate parity', 'hotel competitive set analysis'],
           contactPoint: { '@type': 'ContactPoint', email: 'contact@hotelgrader.com', contactType: 'customer support' },
         },
         {
@@ -99,6 +105,17 @@ const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
           name: 'hotelgrader',
           url: 'https://hotelgrader.com',
           publisher: { '@id': 'https://hotelgrader.com/#org' },
+        },
+        {
+          '@type': 'WebApplication',
+          '@id': 'https://hotelgrader.com/#app',
+          name: 'hotelgrader',
+          url: 'https://hotelgrader.com',
+          applicationCategory: 'BusinessApplication',
+          operatingSystem: 'Web',
+          description: 'Free hotel online presence grader. Enter any hotel and get one letter grade across eleven weighted areas (booking path, rates and parity, reviews, search, listings, photos, social and more), a ranking against nearby competitors, and the fixes that matter most.',
+          offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+          provider: { '@id': 'https://hotelgrader.com/#org' },
         },
       ],
     })} />
