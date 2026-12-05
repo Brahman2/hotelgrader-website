@@ -8,7 +8,7 @@
 // Searches cost money, so three limits apply: a monthly reserve, a cap on new
 // hotels per day, and a name check before anything past the first search.
 
-import { scanPrices, townRanking, sampleNights } from '../../scanner/prices.mjs';
+import { nightQuote, scanPrices, townRanking, sampleNights } from '../../scanner/prices.mjs';
 import { brandSearch } from '../../scanner/search.mjs';
 import { aiAnswer } from '../../scanner/ai.mjs';
 import { marketQueries, marketSearch } from '../../scanner/market.mjs';
@@ -16,7 +16,7 @@ import { recentReviews } from '../../scanner/reviews.mjs';
 import { scanAds } from '../../scanner/ads.mjs';
 import { googleProfile } from '../../scanner/profile.mjs';
 import { hasKey, searchesLeft } from '../../scanner/serpapi.mjs';
-import { websiteOf } from '../../shared/assess.mjs';
+import { compSet, websiteOf } from '../../shared/assess.mjs';
 import { budgetAlert } from './budget.mjs';
 import { fetchAudit } from './report.mjs';
 import { crawlFor } from './site.mjs';
@@ -31,7 +31,8 @@ const RESERVE = Number(process.env.SERPAPI_RESERVE || 10);
 // The ad libraries are read for the hotel itself only, never its competitors: two searches a hotel, cached a week.
 // They aren't graded, so SCAN_ADS=off switches them off to save searches.
 const ADS_ON = process.env.SCAN_ADS !== 'off';
-const PER_SCAN = ADS_ON ? 16 : 14;
+// Plus three searches for the closest competitors' own rates (see rivalRates).
+const PER_SCAN = ADS_ON ? 19 : 17;
 const WEEK = 7 * DAY;
 // New hotels scanned per day before we stop spending and lean on the grading API alone.
 const DAILY_CAP = Number(process.env.SCAN_DAILY_CAP || 20);
@@ -75,9 +76,36 @@ async function dailyCount() {
 
 const within = (p, ms) => Promise.race([p.catch(() => null), new Promise((r) => setTimeout(() => r(null), ms))]);
 
+// The booking sites a competitor's rate is read from when its own site isn't listed. Resellers are never
+// used: their prices aren't the hotel's rate.
+const MAJORS = ['booking com', 'expedia', 'priceline', 'hotels com'];
+const nextDay = (d) => new Date(Date.parse(`${d}T12:00:00Z`) + DAY).toISOString().slice(0, 10);
+
+/**
+ * The closest competitors' own rates on the night the area was priced: three searches, one per hotel.
+ * Google's list price is the lowest from any seller, resellers included, so comparing list prices
+ * compares resellers. This reads each competitor's own site, or a major OTA when its site isn't listed.
+ */
+export async function rivalRates(prices, target) {
+  const set = compSet({ hotelName: target.hotel }, { prices });
+  const top = (set?.top_competitors ?? []).filter((h) => h.token).slice(0, 3);
+  const checkIn = prices?.area?.checkIn;
+  if (!checkIn || !top.length) return { ok: false, error: 'no-set', searches: 0 };
+  const night = { kind: 'midweek', checkIn, checkOut: nextDay(checkIn) };
+  const got = await Promise.all(top.map((h) => nightQuote({ token: h.token, hotel: h.name }, night).catch(() => ({ ok: false, rates: [], searches: 0 }))));
+  const hotels = top.map((h, i) => {
+    const rates = got[i].ok ? got[i].rates : [];
+    const own = rates.find((r) => r.official);
+    const ota = rates.filter((r) => MAJORS.some((m) => String(r.source).toLowerCase().replace(/[^a-z]+/g, ' ').trim().startsWith(m))).sort((a, b) => a.rate - b.rate)[0];
+    const pick = own ?? ota ?? null;
+    return { name: h.name, token: h.token, rate: pick?.rate ?? null, basis: own ? 'direct' : ota ? 'ota' : null, source: pick?.source ?? '' };
+  });
+  return { ok: hotels.some((h) => h.rate != null), done: true, fetchedAt: new Date().toISOString(), checkIn, hotels, searches: got.reduce((n, q) => n + (q.searches ?? 0), 0) };
+}
+
 /**
  * Everything our own collectors know about one hotel.
- * Returns { base, crawl, live: { prices, search, ai, market }, pending, limited }.
+ * Returns { base, crawl, live: { prices, rivals, search, ai, market, ... }, pending, limited }.
  * `base` is an empty scan in the grading API's shape, so the assessment can run on our evidence alone.
  */
 export async function scanFor({ hotel, city, state }, { fresh = true, monthly = false } = {}) {
@@ -124,7 +152,8 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
   const town = [slug(target.city), slug(target.state)].join('_');
   const asks = known && target.city ? marketQueries({ city: target.city, hotelClass: prices.hotel?.hotelClass ?? null }) : [];
   const listing = prices?.hotel?.token || token;
-  const [crawl, search, ai, reviews, ads, gbp, ...market] = await Promise.all([
+  const [rivals, crawl, search, ai, reviews, ads, gbp, ...market] = await Promise.all([
+    known && prices.area ? cached('rival-rates-v1', key, { fresh: go, allowed: haveBudget }, () => rivalRates(prices, target)).catch(() => null) : null,
     site ? crawlFor(site, { fresh: go }).catch(() => null) : null,
     known ? cached('brand-searches-v2', key, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
     known ? cached('ai-answers-v3', key, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
@@ -136,7 +165,7 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
     ...asks.map((query) => cached('market-searches-v2', `${town}_${slug(query)}`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => marketSearch({ ...target, query })).catch(() => null)),
   ]);
   const read = market.filter((m) => m?.ok);
-  const missing = (site && !crawl) || (known && hasKey() && (!search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
+  const missing = (site && !crawl) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
   const pending = fresh && (prices?.done === false || (slow && missing));
 
   // Page speed is read from cache only: the run is too slow for this call (see /api/speed).
@@ -149,5 +178,5 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
     hotelName: target.hotel, city: target.city, state: target.state, categories: {},
     _meta: { ownScan: true, generatedAt: prices?.fetchedAt ?? crawl?.fetchedAt ?? new Date().toISOString() },
   } : null;
-  return { base, crawl, live: { prices, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, limited };
+  return { base, crawl, live: { prices, rivals: rivals?.ok ? rivals : null, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, limited };
 }

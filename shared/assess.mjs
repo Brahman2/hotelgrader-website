@@ -200,7 +200,7 @@ export function compSet(audit, live = null) {
     review_rank: own.reviews != null ? 1 + ranked.filter((h) => h.reviews > own.reviews).length : null,
     total_in_set: ranked.length + 1,
     total_nearby: listed.length,
-    top_competitors: ranked.slice(0, 5).map((h) => ({ name: h.name, rating: h.rating, reviews: h.reviews, rate: h.rate ?? null, lat: h.lat, lng: h.lng, km: h.km, hotel_class: h.hotelClass })),
+    top_competitors: ranked.slice(0, 5).map((h) => ({ name: h.name, token: h.token || '', rating: h.rating, reviews: h.reviews, rate: h.rate ?? null, lat: h.lat, lng: h.lng, km: h.km, hotel_class: h.hotelClass })),
   };
 }
 
@@ -740,39 +740,50 @@ export function assess(audit, crawl = null, live = null) {
 
   // ---------- guest choice ----------
   const rivals = (comp?.top_competitors ?? []).filter((r) => r?.name);
-  // Like for like: the lowest rate Google shows for each hotel on the first sampled night.
+  // Like for like. Best: each hotel's own rate for the first sampled night (its own site, or a major OTA
+  // when its site isn't listed), read by our scan for the closest competitors. Otherwise the lowest
+  // rate Google shows for each hotel, which is often a reseller's, for every hotel alike.
   const area = px?.area?.checkIn === night ? (px.area.hotels ?? []).filter((h) => h.rate > 0) : [];
+  const rv = live?.rivals?.ok && live.rivals.checkIn === night ? live.rivals.hotels.filter((h) => h.rate != null) : [];
+  const ownBest = direct ?? nights[0]?.rates.find((r) => PARITY_CHANNELS.some((c) => chanKey(c) === chanKey(r.source))) ?? null;
+  const ownRates = rv.length >= 2 && ownBest != null;
+  const rivalOwn = (name) => rv.find((h) => h.name === name) ?? rv.find((h) => sameName(h.name, name)) ?? null;
   const areaRate = (name) => rivals.find((r) => r.name === name)?.rate ?? area.find((h) => sameName(h.name, name))?.rate ?? area.find((h) => likeName(h.name, name))?.rate ?? null;
-  const ownLow = rates[0]?.rate ?? null;
+  const ownLow = ownRates ? ownBest.rate : rates[0]?.rate ?? null;
+  const ownNote = ownRates ? (ownBest === direct ? 'your site' : `on ${ownBest.source}`) : 'lowest shown';
   const table = [
-    area.length
-      ? { name: audit.hotelName, you: true, rating: gRating, reviews: gCount, rate: ownLow, rateNote: 'lowest shown' }
+    area.length || ownRates
+      ? { name: audit.hotelName, you: true, rating: gRating, reviews: gCount, rate: ownLow, rateNote: ownNote }
       : { name: audit.hotelName, you: true, rating: gRating, reviews: gCount, rate: direct?.rate ?? lowest?.rate ?? null, rateNote: direct ? 'your site' : lowest ? `lowest found, on ${lowest.source}` : '' },
-    ...rivals.map((r) => { const rate = areaRate(r.name); return { name: r.name, you: false, rating: r.rating ?? null, reviews: r.reviews ?? null, rate, rateNote: rate != null ? 'lowest shown' : '' }; }),
+    ...rivals.map((r) => {
+      if (ownRates) { const h = rivalOwn(r.name); return { name: r.name, you: false, rating: r.rating ?? null, reviews: r.reviews ?? null, rate: h?.rate ?? null, rateNote: h ? (h.basis === 'direct' ? 'their site' : `on ${h.source}`) : '' }; }
+      const rate = areaRate(r.name); return { name: r.name, you: false, rating: r.rating ?? null, reviews: r.reviews ?? null, rate, rateNote: rate != null ? 'lowest shown' : '' };
+    }),
   ];
   const priced = table.filter((r) => !r.you && r.rate != null);
   const pricedLower = ownLow != null ? priced.filter((r) => r.rate < ownLow).length : 0;
   const areaRates = area.map((h) => h.rate).sort((a, b) => a - b);
   const areaMedian = areaRates.length >= 5 ? areaRates[Math.floor(areaRates.length / 2)] : null;
-  const areaLower = ownLow != null ? areaRates.filter((r) => r < ownLow).length : 0;
+  const areaLow = rates[0]?.rate ?? null;
+  const areaLower = areaLow != null ? areaRates.filter((r) => r < areaLow).length : 0;
   const priceLine = ownLow == null ? ''
     : priced.length >= 2
-      ? ` On price for that night, ${pricedLower === 0 ? `none of the ${priced.length} we could price showed a lower rate than your ${usd(ownLow)}` : `${pricedLower} of the ${priced.length} we could price showed a lower rate than your ${usd(ownLow)}`}.`
-      : areaMedian != null
-        ? ` On price, the lowest rate shown for you on ${niceDay(night)} was ${usd(ownLow)}; ${areaLower} of ${areaRates.length} hotels Google lists near you showed less. Those aren’t matched for class or room, so read it as context.`
+      ? ` On price for that night, ${pricedLower === 0 ? `none of the ${priced.length} we could price ${ownRates ? 'was below' : 'showed a lower rate than'} your ${usd(ownLow)}` : `${pricedLower} of the ${priced.length} we could price ${ownRates ? 'sold for less than' : 'showed a lower rate than'} your ${usd(ownLow)}`}${ownRates ? ', comparing each hotel’s own rate' : ''}.`
+      : areaMedian != null && areaLow != null
+        ? ` On price, the lowest rate shown for you on ${niceDay(night)} was ${usd(areaLow)}; ${areaLower} of ${areaRates.length} hotels Google lists near you showed less. Those aren’t matched for class or room, so read it as context.`
         : '';
   const better = rivals.filter((r) => r.rating != null && gRating != null && r.rating > gRating).length;
   const tied = rivals.filter((r) => r.rating != null && gRating != null && r.rating === gRating).length;
   const choice = rivals.length >= 2 ? {
-    scenario: night ? `One night, checking in ${niceDay(night)}, lowest rate shown on Google’s hotel search.` : 'No trip was priced this scan.',
+    scenario: night ? `One night, checking in ${niceDay(night)}, ${ownRates ? 'each hotel’s own rate (its own site, or a major OTA where its site isn’t listed)' : 'lowest rate shown on Google’s hotel search'}.` : 'No trip was priced this scan.',
     rows: table,
     peers: rivals.length,
     setSize: comp?.total_in_set ?? null,
     /** How the set was chosen: 'same-class' | 'near-class' | 'nearby' from our own listings, or 'model' from the grading API. */
     basis: comp?.ours ? comp.basis : 'model',
-    compared: priced.length >= 2 ? ['Google rating', 'Google review count', 'Lowest rate shown on Google for the same night'] : areaMedian != null ? ['Google rating', 'Google review count', 'Lowest rate shown that night across nearby hotels'] : ['Google rating', 'Google review count'],
+    compared: priced.length >= 2 ? ['Google rating', 'Google review count', ownRates ? 'Each hotel’s own rate for the same night' : 'Lowest rate shown on Google for the same night'] : areaMedian != null ? ['Google rating', 'Google review count', 'Lowest rate shown that night across nearby hotels'] : ['Google rating', 'Google review count'],
     notCompared: [...(priced.length >= 2 ? ['Whether those rates are for a similar room'] : ['Price for the same night at each competitor']), 'Room fit for the party', 'Location for the trip', 'Cancellation and payment terms'],
-    area: areaMedian != null ? { median: areaMedian, count: areaRates.length, low: areaRates[0], high: areaRates[areaRates.length - 1], own: ownLow } : null,
+    area: areaMedian != null ? { median: areaMedian, count: areaRates.length, low: areaRates[0], high: areaRates[areaRates.length - 1], own: areaLow } : null,
     verdict: gRating == null ? 'We couldn’t read your rating, so there is nothing to compare yet.'
       : better === 0
         ? `On guest rating, you lead this set${tied ? ` (level with ${tied})` : ''}.${priceLine ? '' : ' That is the only thing compared so far, so it isn’t a verdict on who wins the booking.'}${priceLine}`

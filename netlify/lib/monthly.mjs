@@ -29,7 +29,7 @@ export const DEFAULTS = {
   sampleSentAt: null, sampleSentVersion: null, sampleApprovedAt: null, sampleApprovedBy: null,
 };
 // The most one hotel's re-scan can spend (prices with the class search, profile, brand search, AI, reviews, two ad searches).
-export const MAX_SEARCHES_PER_HOTEL = 17;
+export const MAX_SEARCHES_PER_HOTEL = 20;
 export const TEST_LIMIT = 3;
 
 /** The settings. If they can't be read, the safe defaults (off, test mode) apply. */
