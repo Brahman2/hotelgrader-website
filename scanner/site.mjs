@@ -26,7 +26,7 @@ const ENGINES = [
 ];
 const BOOK_WORDS = /\b(book( now| direct| a room| online| your stay)?|reserve( now)?|reservations?|check (availability|rates)|availability|rooms? & rates)\b/i;
 const DATE_KEYS = ['arrive', 'arrival', 'checkin', 'check_in', 'check-in', 'datein', 'startdate', 'start_date', 'from', 'ci', 'arrivaldate', 'checkindate'];
-const SOCIAL = [['facebook', /facebook\.com\/(?!sharer|share|tr\b|plugins|dialog)([^/?#]+)/i], ['instagram', /instagram\.com\/([^/?#]+)/i], ['tiktok', /tiktok\.com\/(@[^/?#]+)/i],
+const SOCIAL = [['facebook', /(?:\/\/|\.)facebook\.com\/(?!sharer|share|tr\b|plugins|dialog)([^/?#]+)/i], ['instagram', /(?:\/\/|\.)instagram\.com\/(?!p\/|reels?\/|explore|stories|tv\/)([A-Za-z0-9._]{2,})/i], ['tiktok', /tiktok\.com\/(@[^/?#]+)/i],
   ['youtube', /youtube\.com\/((?:@|channel\/|c\/|user\/)[^/?#]+)/i], ['x', /(?:twitter|x)\.com\/(?!intent|share)([^/?#]+)/i], ['linkedin', /linkedin\.com\/(company\/[^/?#]+)/i], ['tripadvisor', /tripadvisor\.[a-z.]+\/(Hotel_Review[^?#]+)/i]];
 const SIGNUP_PROVIDERS = [[/list-manage\.com|mailchimp/i, 'Mailchimp'], [/klaviyo/i, 'Klaviyo'], [/constantcontact/i, 'Constant Contact'], [/revinate/i, 'Revinate'], [/cendyn/i, 'Cendyn'],
   [/hsforms|hubspot/i, 'HubSpot'], [/navis/i, 'Navis'], [/campaignmonitor|createsend/i, 'Campaign Monitor'], [/flodesk/i, 'Flodesk'], [/sendinblue|brevo/i, 'Brevo']];
@@ -286,7 +286,9 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     return abs(best || i.getAttribute('data-src') || i.getAttribute('data-lazy-src') || i.getAttribute('src') || '', base);
   };
   const skipImg = (u, i) => !/^https:/.test(u) || /\.svg(\?|$)|logo|icon|sprite|favicon|pixel|spacer|badge|award|tripadvisor|payment/i.test(u)
-    || (Number(i?.getAttribute('width')) > 0 && Number(i.getAttribute('width')) < 300);
+    || (Number(i?.getAttribute('width')) > 0 && Number(i.getAttribute('width')) < 300)
+    // CMS thumbnails such as photo-270x180.jpg: shown small, so not fair to judge as photos
+    || (() => { const m = u.match(/-(\d{2,4})x(\d{2,4})(?:-c-[a-z0-9]+)?\.(?:jpe?g|png|webp)(\?|$)/i); return !!m && Number(m[1]) < 500; })();
   const photos = [];
   const ogImg = abs(meta('meta[property="og:image"]'), base);
   if (ogImg && !skipImg(ogImg)) photos.push(ogImg);

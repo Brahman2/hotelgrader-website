@@ -6,7 +6,7 @@ import { lookAt, hasLookKey } from '../../scanner/look.mjs';
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
 async function store() {
-  try { const { getStore } = await import('@netlify/blobs'); return getStore({ name: 'site-looks-v1', consistency: 'strong' }); } catch { return null; }
+  try { const { getStore } = await import('@netlify/blobs'); return getStore({ name: 'site-looks-v2', consistency: 'strong' }); } catch { return null; }
 }
 const freshHit = (hit) => (hit?.ok && hit.fetchedAt && Date.now() - Date.parse(hit.fetchedAt) < WEEK ? hit : null);
 

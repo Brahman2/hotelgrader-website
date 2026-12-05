@@ -157,7 +157,10 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
                   <td className={`py-2 pr-2 ${r.you ? 'font-semibold' : ''}`}>{r.name}{!r.you && !plotted.has(i) && market.located && <span className="text-ink-40"> (not on map)</span>}</td>
                   <td className={`py-2 text-right num ${r.you ? 'font-semibold' : ''}`}>{r.rating != null ? r.rating.toFixed(1) : 'n/a'}</td>
                   <td className="py-2 text-right num text-ink-60 hidden sm:table-cell">{r.reviews != null ? r.reviews.toLocaleString('en-US') : 'n/a'}</td>
-                  <td className="py-2 text-right num">{r.rate != null ? usd(r.rate) : <span className="text-ink-40">not read</span>}</td>
+                  <td className="py-2 text-right num">
+                    {r.rate != null ? usd(r.rate) : <span className="text-ink-40">not read</span>}
+                    {r.rate != null && r.rateNote && r.rateNote !== 'lowest shown' && <span className="block text-[11.5px] text-ink-40 font-normal">{r.rateNote}</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>

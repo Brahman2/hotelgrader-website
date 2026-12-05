@@ -33,8 +33,8 @@ const RESERVE = Number(process.env.SERPAPI_RESERVE || 10);
 // The ad libraries are read for the hotel itself only, never its competitors: two searches a hotel, cached a week.
 // They aren't graded, so SCAN_ADS=off switches them off to save searches.
 const ADS_ON = process.env.SCAN_ADS !== 'off';
-// Plus three searches for the closest competitors' own rates (see rivalRates) and two for Instagram and Facebook.
-const PER_SCAN = ADS_ON ? 21 : 19;
+// Plus up to five searches for the competitors' own rates, one per hotel in the comparison (see rivalRates), and two for Instagram and Facebook.
+const PER_SCAN = ADS_ON ? 23 : 21;
 const WEEK = 7 * DAY;
 // New hotels scanned per day before we stop spending and lean on the grading API alone.
 const DAILY_CAP = Number(process.env.SCAN_DAILY_CAP || 20);
@@ -84,13 +84,14 @@ const MAJORS = ['booking com', 'expedia', 'priceline', 'hotels com'];
 const nextDay = (d) => new Date(Date.parse(`${d}T12:00:00Z`) + DAY).toISOString().slice(0, 10);
 
 /**
- * The closest competitors' own rates on the night the area was priced: three searches, one per hotel.
+ * The competitors' own rates on the night the area was priced: one search per hotel in the comparison, five at most.
  * Google's list price is the lowest from any seller, resellers included, so comparing list prices
  * compares resellers. This reads each competitor's own site, or a major OTA when its site isn't listed.
  */
 export async function rivalRates(prices, target) {
   const set = compSet({ hotelName: target.hotel }, { prices });
-  const top = (set?.top_competitors ?? []).filter((h) => h.token).slice(0, 3);
+  // Every hotel the report compares, so no row is left without its own rate.
+  const top = (set?.top_competitors ?? []).filter((h) => h.token).slice(0, 5);
   const checkIn = prices?.area?.checkIn;
   if (!checkIn || !top.length) return { ok: false, error: 'no-set', searches: 0 };
   const night = { kind: 'midweek', checkIn, checkOut: nextDay(checkIn) };
@@ -155,7 +156,7 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
   const asks = known && target.city ? marketQueries({ city: target.city, hotelClass: prices.hotel?.hotelClass ?? null }) : [];
   const listing = prices?.hotel?.token || token;
   const [rivals, crawl, search, ai, reviews, ads, gbp, ...market] = await Promise.all([
-    known && prices.area ? cached('rival-rates-v1', key, { fresh: go, allowed: haveBudget }, () => rivalRates(prices, target)).catch(() => null) : null,
+    known && prices.area ? cached('rival-rates-v2', key, { fresh: go, allowed: haveBudget }, () => rivalRates(prices, target)).catch(() => null) : null,
     site ? crawlFor(site, { fresh: go }).catch(() => null) : null,
     known ? cached('brand-searches-v2', key, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
     known ? cached('ai-answers-v3', key, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
@@ -173,7 +174,7 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
     facebook: crawl?.social?.facebook?.handle || '',
   };
   const social = handles.instagram || handles.facebook
-    ? await cached('social-reads-v1', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null)
+    ? await cached('social-reads-v2', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null)
     : null;
   const missing = (site && !crawl) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
   const pending = fresh && (prices?.done === false || (slow && missing));

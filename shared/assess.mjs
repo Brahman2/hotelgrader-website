@@ -615,7 +615,7 @@ export function assess(audit, crawl = null, live = null) {
       : 'Not observed. Too few photos could be read this scan.',
     'Photo read of your Google listing and website', lookWhen);
   const sitePics = (look?.photos ?? []).filter((p) => p.src === 'site' && p.w);
-  const heavy = (look?.skipped ?? []).filter((x) => x.reason === 'too-heavy');
+  const heavy = (look?.skipped ?? []).filter((x) => x.reason === 'too-heavy' && x.src === 'site');
   const smallPics = sitePics.filter((p) => p.w < 1000);
   check('media', 'site-images', 'Your website’s photos are large enough and light enough', 10,
     sitePics.length + heavy.length >= 2 ? 1 - (smallPics.length + heavy.length) / (sitePics.length + heavy.length) : null,

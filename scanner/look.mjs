@@ -98,6 +98,8 @@ export async function lookAt({ hotel, listing = [], site = [], page = null }, { 
   if (!hasLookKey()) return { ok: false, error: 'no-key', fetchedAt };
   const want = [...listing.slice(0, 12).map((url) => ({ url, src: 'listing' })), ...site.slice(0, 8).map((url) => ({ url, src: 'site' }))];
   const got = await Promise.all(want.map((x) => fetchImage(x.url).then((r) => (r ? { ...r, src: x.src } : null))));
+  // Site images under 500px wide are thumbnails or tiles; they are counted for the site check but not graded.
+  for (const g of got) if (g?.ok && g.src === 'site' && g.w && g.w < 500) { g.ok = false; g.reason = 'thumbnail'; }
   const usable = got.filter((g) => g?.ok);
   const skipped = got.filter((g) => g && !g.ok).map(({ data: _d, ...g }) => g);
   const text = page && (page.title || page.excerpt) ? page : null;
