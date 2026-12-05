@@ -68,11 +68,13 @@ function rateRows(d) {
       official: p.official === true,
       freeCancel: p.free_cancellation === true || roomCancel ? true : p.free_cancellation === false ? false : null,
       featured,
+      // The rooms this site lists, when Google shows them: what lets us compare the same room across sites.
+      rooms: (p.rooms ?? []).map((r) => ({ name: String(r.name ?? '').slice(0, 80), rate: money(r.rate_per_night) })).filter((r) => r.name && r.rate != null).slice(0, 10),
     };
     const k = norm(row.source);
     const old = seen.get(k);
     if (!old) seen.set(k, row);
-    else seen.set(k, { ...(row.rate < old.rate ? row : old), official: old.official || row.official, freeCancel: old.freeCancel || row.freeCancel || (old.freeCancel ?? row.freeCancel) });
+    else seen.set(k, { ...(row.rate < old.rate ? row : old), rooms: old.rooms.length ? old.rooms : row.rooms, official: old.official || row.official, freeCancel: old.freeCancel || row.freeCancel || (old.freeCancel ?? row.freeCancel) });
   };
   (d.featured_prices ?? []).forEach((p) => take(p, true));
   (d.prices ?? []).forEach((p) => take(p, false));
@@ -94,6 +96,8 @@ const details = (d) => ({
   photos: Array.isArray(d.images) ? d.images.length : null,
   // A few of the listing's own photo thumbnails, for the scan screen.
   images: (Array.isArray(d.images) ? d.images : []).map((i) => i?.thumbnail).filter((u) => typeof u === 'string' && u.startsWith('https://')).slice(0, 6),
+  // Full-size listing photos, for the photo read.
+  originals: (Array.isArray(d.images) ? d.images : []).map((i) => i?.original_image).filter((u) => typeof u === 'string' && u.startsWith('https://')).slice(0, 14),
   amenities: Array.isArray(d.amenities) ? d.amenities.slice(0, 60) : [],
   stars: (Array.isArray(d.ratings) ? d.ratings : []).slice(0, 5).map((r) => ({ stars: r.stars, count: r.count })).filter((r) => r.stars >= 1 && r.count >= 0),
   // Google's own grouping of what reviewers mention, counted across every review it holds.

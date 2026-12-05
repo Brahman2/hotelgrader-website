@@ -220,6 +220,27 @@ export async function fetchSpeed(hotel: string, city: string, state: string, sig
   return last;
 }
 
+/** The photo and positioning read. Runs in the background on the server for up to a minute or two; this keeps asking until it's in. Null when there's none. */
+export async function fetchLook(hotel: string, city: string, state: string, signal?: AbortSignal): Promise<unknown | null> {
+  for (let ask = 0; ask < 25; ask++) {
+    try {
+      const res = await fetch('/api/look', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hotel, city, state }),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
+      });
+      if (!res.ok) return null;
+      const body = await res.json();
+      if (body?.look) return body.look;
+      if (!body?.pending) return null;
+    } catch { if (signal?.aborted) return null; }
+    await sleep(6000);
+    if (signal?.aborted) return null;
+  }
+  return null;
+}
+
 /** The hotel's newest reviews grouped into themes. A model call of several seconds, so it's asked for on the side. Null when there's none. */
 export async function fetchThemes(hotel: string, city: string, state: string, signal?: AbortSignal): Promise<unknown | null> {
   try {
