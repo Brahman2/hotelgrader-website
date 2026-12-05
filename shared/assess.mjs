@@ -19,7 +19,7 @@
 // Plain JavaScript so the page (Vite) and the email function (Netlify) run the
 // same code. Types are in assess.d.mts.
 
-export const METHOD_VERSION = '2.3';
+export const METHOD_VERSION = '2.4';
 
 /** Importance of each function, in points out of 100. */
 export const FUNCTIONS = [
@@ -39,8 +39,8 @@ export const FUNCTIONS = [
     covers: 'Your Google profile, your presence in Google’s hotel prices, and the main review and booking sites.',
     notYet: 'Whether room and amenity details are right on each listing. Apple Maps, Bing and ChatGPT business profiles.' },
   { key: 'media', name: 'Photos and media', short: 'Photos', weight: 10,
-    covers: 'What the first photos on your Google listing and your website show, whether they are good enough to sell the room, and whether your site’s images are sharp enough.',
-    notYet: 'Whether every room type has its own photos. Video and virtual tours.' },
+    covers: 'What the first photos on your Google listing and your website show, whether they are good enough to sell the room, whether your site’s images are sharp enough, how many photos your site has and how old the files are, and whether there is video.',
+    notYet: 'Whether every room type has its own photos.' },
   { key: 'speed', name: 'Page speed', short: 'Speed', weight: 4,
     covers: 'A lab test of your home page on a phone and on a desktop.',
     notYet: 'Speed measured from real visitors.' },
@@ -86,6 +86,8 @@ const likeName = (a, b) => {
 const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const n0 = (n) => Number(n).toLocaleString('en-US');
 const niceDay = (d) => { const t = new Date(`${d}T12:00:00Z`); return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); };
+
+const monthYear = (d) => { const t = new Date(`${d}T12:00:00Z`); return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }); };
 
 /** Piecewise-linear scale. points = [[x, y], ...] with x ascending; y is 0..1. */
 function scale(v, points) {
@@ -583,8 +585,9 @@ export function assess(audit, crawl = null, live = null) {
     'Not observed. We confirm the listings exist; we don’t yet compare their details against your site. Apple Maps, Bing and ChatGPT business profiles aren’t read yet.', '');
 
   // --- Photos and media (10) ---
+  // Google listing (15), the photo read (coverage 30, quality 25, site images 10), and our crawl of the site (count 5, file age 5, video 10).
   const photos = gbp?.photo_count ?? null;
-  check('media', 'gbp-photos', 'Photos on your Google profile', 20,
+  check('media', 'gbp-photos', 'Photos on your Google profile', 15,
     // Our own read of the listing returns only its first few photos, so six or more is as far as it can tell.
     photos != null ? (gbp.photosFromListing ? (photos >= 6 ? 1 : scale(photos, [[0, 0], [5, 0.8]])) : scale(photos, [[0, 0], [5, 0.5], [10, 1]])) : null,
     photos != null
@@ -601,14 +604,14 @@ export function assess(audit, crawl = null, live = null) {
   const shotsHave = SHOTS.filter(([, subj]) => lp.some((p) => subj.includes(p.subject)));
   const shotsMiss = SHOTS.filter(([, subj]) => !lp.some((p) => subj.includes(p.subject))).map(([name]) => name);
   const lookWhen = look ? { when: look.fetchedAt } : {};
-  check('media', 'coverage', 'Your first photos show the room, bathroom, view, outside and shared spaces', 35,
+  check('media', 'coverage', 'Your first photos show the room, bathroom, view, outside and shared spaces', 30,
     lp.length >= 5 ? shotsHave.length / SHOTS.length : null,
     lp.length >= 5
       ? (shotsMiss.length ? `Across the first ${lp.length} photos we read, none shows: ${joinNames(shotsMiss)}.` : `The first ${lp.length} photos we read cover the room, bathroom, view, outside and shared spaces.`)
       : 'Not observed. Too few photos could be read this scan.',
     'Photo read of your Google listing and website', lookWhen);
   const flawed = lp.filter((p) => p.issues.length);
-  check('media', 'quality', 'Photos are sharp, well lit and current', 35,
+  check('media', 'quality', 'Photos are sharp, well lit and current', 25,
     lp.length >= 5 ? scale(1 - flawed.length / lp.length, [[0.4, 0], [0.6, 0.35], [0.8, 0.75], [0.95, 1]]) : null,
     lp.length >= 5
       ? (flawed.length ? `${flawed.length} of ${lp.length} photos have a problem a guest would notice: ${flawed.slice(0, 3).map((p) => `${p.src === 'site' ? 'website' : 'listing'} photo ${p.n} (${p.issues.join(', ')})`).join('; ')}.` : `None of the ${lp.length} photos we read has an obvious problem.`)
@@ -625,6 +628,33 @@ export function assess(audit, crawl = null, live = null) {
         !smallPics.length && !heavy.length ? `Your site’s ${sitePics.length} main photos are large enough and not too heavy.` : ''].filter(Boolean).join(' ')
       : 'Not observed. Too few of your website’s photos could be read.',
     'Your website’s images, measured by our scanner', lookWhen);
+  // From our crawl of the site: how many photos it has, how old the files are, and whether there is video.
+  const md = web?.media ?? null;
+  const mediaSrc = md?.galleryRead ? 'Our crawl of your home page and photo gallery' : 'Our crawl of your home page';
+  const mediaWhen = { when: web?.fetchedAt };
+  const tabVideo = (prof?.photoTabs ?? []).some((t) => /video/i.test(t));
+  check('media', 'site-count', 'Enough photos on your own site', 5,
+    !md ? null : md.count >= 30 ? 1 : webSolid ? scale(md.count, [[0, 0], [5, 0.3], [15, 0.7], [30, 1]]) : md.count >= 15 ? scale(md.count, [[15, 0.7], [30, 1]]) : null,
+    !md ? (web ? 'This reading of your site predates our photo count.' : 'Your site wasn’t read this scan.')
+      : webSolid || md.count >= 15
+        ? `${md.count} distinct ${md.count === 1 ? 'photo' : 'photos'} found${md.galleryRead ? ` on your home page and gallery page (${md.onGallery} on the gallery)` : ' on your home page, and no gallery page was linked from it'}.`
+        : 'Your site draws its photos with script, so we couldn’t count them.',
+    mediaSrc, mediaWhen);
+  // File age: the server’s date for each photo file, or a date in its address. A floor, since a site move resets it.
+  check('media', 'file-age', 'Photo files on your site are recent', 5,
+    md && md.dated >= 3 ? scale(md.medianMonths, [[18, 1], [36, 0.5], [60, 0]]) : null,
+    md && md.dated >= 3
+      ? `The typical photo file on your site dates from ${monthYear(md.medianDate)}, about ${md.medianMonths} months ago. A site move can reset file dates, so the photos may be older than this.`
+      : md ? 'Too few photo files carry a date to judge their age. Not scored.' : 'Not read this scan.',
+    'The photo files on your site', mediaWhen);
+  const siteVideo = !!md && (md.video.tags + md.video.embeds + md.video.files > 0 || md.video.og);
+  check('media', 'video', 'Video of the hotel', 10,
+    siteVideo ? 1 : tabVideo ? 0.6 : md && webSolid ? 0 : null,
+    siteVideo ? `Video found on your site${md.video.hosts.length ? `, hosted on ${md.video.hosts.join(' and ')}` : ''}.${md.tour ? ' There is a virtual tour too.' : ''}`
+      : tabVideo ? 'Your Google listing has video, but your own site has none on the pages we read.'
+        : md && webSolid ? `No video on the pages we read.${md.tour ? ' There is a virtual tour.' : ''}`
+          : md ? 'Your site is built by script, so we couldn’t look for video.' : 'Not read this scan.',
+    tabVideo && !siteVideo ? 'Google Maps' : mediaSrc, mediaWhen);
 
   // --- Page speed (4) ---
   check('speed', 'mobile', 'Home page speed on a phone', 60,
@@ -915,6 +945,18 @@ export function assess(audit, crawl = null, live = null) {
       outcome: 'Every photo in the first ten on your listing and your home page is sharp, bright and current.',
       owner: 'Marketing', effort: 'Medium', confidence: 'Likely',
       proof: 'Compare your first ten Google photos with your comp set’s, side by side.',
+    });
+  }
+  const vid = byId['media.video']?.c;
+  if (vid && vid.earned != null && vid.earned < 0.6) {
+    push({
+      id: 'video', type: 'fix', fn: 'media', points: stake('media.video'),
+      title: 'Add a short video of the hotel to your site',
+      evidence: vid.observed,
+      why: 'A 30 to 60 second walk-through of a room, the view and the common spaces answers more questions than a dozen photos, and it can run on your Google profile and social channels too.',
+      outcome: 'A video on your home page or gallery, hosted on YouTube or Vimeo so it doesn’t slow the page.',
+      owner: 'Marketing', effort: 'Medium', confidence: 'Likely',
+      proof: 'Run the scan again: the video check reads your home page and gallery.',
     });
   }
   if (posn && posn.clarity !== 'clear') {
