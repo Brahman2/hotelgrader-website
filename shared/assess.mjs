@@ -212,7 +212,9 @@ export const PARITY_TOL = 0.01;
 // "Expedia.com" and "Expedia" are the same channel; "Hotels.com" stays Hotels.com.
 const chanKey = (x) => norm(x).replace(/\b(com|net|ca|co|uk|deals)\b/g, '').replace(/ /g, '');
 const BEDS = ['king', 'queen', 'double', 'twin', 'single', 'suite', 'studio'];
-const roomWords = (x) => norm(x).replace(/\b(room|rooms|guest|guestroom|the|with|and|a|an|or|bed|beds|nonsmoking|non|smoking)\b/g, ' ').split(' ').filter(Boolean);
+// "2 Queen Beds" and "Two Queen Beds" are the same; "1 King Bed" is just "King".
+const NUMS = { 2: 'two', 3: 'three', 4: 'four' };
+const roomWords = (x) => norm(x).replace(/\b(room|rooms|guest|guestroom|the|with|and|a|an|or|bed|beds|nonsmoking|non|smoking|1|one)\b/g, ' ').split(' ').filter(Boolean).map((w) => NUMS[w] ?? w);
 /** Two room names describe the same room: most words shared, and no clash on bed type. */
 function sameRoom(a, b) {
   const x = new Set(roomWords(a)); const y = new Set(roomWords(b));
