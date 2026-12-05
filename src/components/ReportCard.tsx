@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HG_API, fetchScan, fetchSpeed, fetchThemes, runAudit, type Audit, type OwnScan } from '../lib/hg';
+import { HG_API, fetchLook, fetchScan, fetchSpeed, fetchThemes, runAudit, type Audit, type OwnScan } from '../lib/hg';
 import { assess, compSet } from '../../shared/assess.mjs';
 import { checkLink, loadUser, saveUser, sendReport, shareLink, type User } from '../lib/verify';
 import { hotelParams, track } from '../lib/track';
@@ -320,11 +320,13 @@ export default function ReportCard() {
   // Whether the page speed run and the review themes have answered (or had nothing to read).
   const [speedDone, setSpeedDone] = useState(false);
   const [themesDone, setThemesDone] = useState(false);
+  const [lookDone, setLookDone] = useState(false);
   // The latest stage of our own scan, for the scan screen.
   const [peek, setPeek] = useState<OwnScan | null>(null);
   // Our page speed run, which arrives on its own after the scan has found the website.
   const [speed, setSpeed] = useState<unknown | null>(null);
   const [themes, setThemes] = useState<unknown | null>(null);
+  const [look, setLook] = useState<unknown | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -374,7 +376,18 @@ export default function ReportCard() {
     fetchThemes(target.hotel, target.city, target.state, ctrl.signal).then((t) => { if (ctrl.signal.aborted) return; if (t) setThemes(t); setThemesDone(true); });
     return () => ctrl.abort();
   }, [target, reviewsRead, themesCached, scanDone]);
-  const liveAll = useMemo(() => (live && (speed || themes) ? { ...(live as object), ...(speed ? { speed } : {}), ...(themes ? { themes } : {}) } : live), [live, speed, themes]);
+  // The photo and positioning read: asked for once the scan has the hotel's photos or its website.
+  const lookable = !!((peek?.live as any)?.prices?.ok || (peek?.crawl as any)?.ok);
+  const lookCached = (peek?.live as any)?.look ?? null;
+  useEffect(() => {
+    if (!target) return;
+    if (!lookable || !scanDone) { if (scanDone) setLookDone(true); return; }
+    if (lookCached) { setLook(lookCached); setLookDone(true); return; }
+    const ctrl = new AbortController();
+    fetchLook(target.hotel, target.city, target.state, ctrl.signal).then((l) => { if (ctrl.signal.aborted) return; if (l) setLook(l); setLookDone(true); });
+    return () => ctrl.abort();
+  }, [target, lookable, lookCached, scanDone]);
+  const liveAll = useMemo(() => (live && (speed || themes || look) ? { ...(live as object), ...(speed ? { speed } : {}), ...(themes ? { themes } : {}), ...(look ? { look } : {}) } : live), [live, speed, themes, look]);
 
   useEffect(() => {
     if (!target) return;
@@ -444,7 +457,7 @@ export default function ReportCard() {
   }, [target, attempt]);
 
   // The grade is settled once the scan's last stage is in and the two slower readings have answered.
-  const settling = !!audit && (prelim || !speedDone || !themesDone);
+  const settling = !!audit && (prelim || !speedDone || !themesDone || !lookDone);
 
   // Log the lead for every hotel an unlocked visitor grades.
   useEffect(() => {
@@ -543,7 +556,7 @@ export default function ReportCard() {
             <span className="scan-dot" aria-hidden="true" />
             <p className="flex-1 min-w-[240px] text-[14px]">
               <span className="font-semibold">First reading. The grade can still move.</span>{' '}
-              <span className="text-ink-60">{prelim ? 'Prices, your website and the hotels around you are in. Search, reviews and ads are still being read.' : 'Page speed and review themes are still being read.'} Usually under a minute.</span>
+              <span className="text-ink-60">{prelim ? 'Prices, your website and the hotels around you are in. Search, reviews and ads are still being read.' : 'Page speed, review themes and your photos are still being read.'} Usually under a minute.</span>
             </p>
             <span className="meta tabular">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
           </div>

@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { assess, type Assessment, type Check, type FunctionResult, type Priority } from '../../shared/assess.mjs';
+import { assess, type Assessment, type Check, type FunctionResult, type ParityRow, type Priority } from '../../shared/assess.mjs';
 import { gradeTone, letterFor, type Audit } from '../lib/hg';
 import { sendCorrection } from '../lib/verify';
 import { track } from '../lib/track';
@@ -157,7 +157,10 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
                   <td className={`py-2 pr-2 ${r.you ? 'font-semibold' : ''}`}>{r.name}{!r.you && !plotted.has(i) && market.located && <span className="text-ink-40"> (not on map)</span>}</td>
                   <td className={`py-2 text-right num ${r.you ? 'font-semibold' : ''}`}>{r.rating != null ? r.rating.toFixed(1) : 'n/a'}</td>
                   <td className="py-2 text-right num text-ink-60 hidden sm:table-cell">{r.reviews != null ? r.reviews.toLocaleString('en-US') : 'n/a'}</td>
-                  <td className="py-2 text-right num">{r.rate != null ? usd(r.rate) : <span className="text-ink-40">not read</span>}</td>
+                  <td className="py-2 text-right num">
+                    {r.rate != null ? usd(r.rate) : <span className="text-ink-40">not read</span>}
+                    {r.rate != null && r.rateNote && r.rateNote !== 'lowest shown' && <span className="block text-[11.5px] text-ink-40 font-normal">{r.rateNote}</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -209,60 +212,93 @@ function Prices({ a }: { a: Assessment }) {
   const p = a.prices;
   if (!p) return null;
   const max = Math.max(...p.rows.map((r) => r.rate));
-  const second = p.nights.length >= 2 ? p.nights[1] : null;
+  const par = p.parity;
+  const pn = (par?.nights ?? []).slice(0, 2);
+  const pct = (d?: number) => `${Math.round(Math.abs(d ?? 0) * 100)}%`;
+  const broken = (par?.nights ?? []).flatMap((n) => n.channels.filter((c) => c.status === 'under'));
+  const brokenNames = [...new Set(broken.map((c) => c.channel))];
+  const leaks = p.leakage ?? [];
+  const cell = (c: ParityRow) => {
+    if (!c.listed) return <span className="text-ink-40">no rate shown</span>;
+    if (!c.status) return <span className="text-ink-60 num">{c.rate != null ? usd(c.rate) : ''}</span>;
+    return (
+      <>
+        <span className="num text-ink">{usd(c.rate!)}</span>{' '}
+        {c.status === 'in' ? <span className="grade--a">in parity</span>
+          : c.status === 'under' ? <span className="grade--f">{pct(c.diff)} below you</span>
+            : <span className="text-ink-60">{pct(c.diff)} above you</span>}
+        {c.basis === 'room' && c.room ? <span className="block text-[12px] text-ink-40 truncate">{c.room}</span> : null}
+      </>
+    );
+  };
   return (
-    <Section id="rates" title={second ? 'Two nights across the booking sites' : 'One night across the booking sites'}
-      kicker="The lowest rate each site showed on Google’s hotel search for the same night. Rooms, fees and cancellation terms aren’t matched, so read a gap as something to check.">
-      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-8 items-start">
+    <Section id="rates" title={pn.length >= 2 ? 'Rate parity on two nights' : 'Rate parity'}
+      kicker="Your own site against Booking.com, Expedia and Priceline for the same night, read from Google’s hotel search. Within 1% is parity. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site.">
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] gap-8 items-start">
         <div>
-          {p.direct ? (
+          {!p.direct ? (
+            <p className="text-ink-60 text-[14px]">We found {p.rows.length} rates for the same night and couldn’t tell which one is your own site’s, so parity couldn’t be checked.</p>
+          ) : !par || par.compared === 0 ? (
+            <p className="headline text-[21px] sm:text-[25px]">None of Booking.com, Expedia or Priceline showed a rate, so parity couldn’t be checked.</p>
+          ) : broken.length === 0 ? (
+            <p className="headline text-[21px] sm:text-[25px]">The major OTAs are <span className="grade--a">in parity</span> with your own site.</p>
+          ) : (
             <>
               <p className="headline text-[21px] sm:text-[25px]">
-                {p.cheaper > 0
-                  ? <>{p.cheaper} of {p.others} sites showed a <span className="grade--c">lower rate</span> than your own.</>
-                  : <>Your own rate was the <span className="grade--a">lowest shown</span>.</>}
+                {brokenNames.join(' and ')} {brokenNames.length > 1 ? 'were' : 'was'} <span className="grade--f">out of parity</span>, selling below your own site.
               </p>
-              <p className="text-ink-60 text-[14px] mt-3">
-                Your site lists the night at <span className="text-ink num">{usd(p.direct.rate)}</span>.
-                {p.cheaper > 0 && p.lowest && <> The lowest other rate is <span className="text-ink num">{usd(p.lowest.rate)}</span> on {p.lowest.source}.</>}
-              </p>
+              <p className="text-ink-60 text-[14px] mt-3">{broken.length} of {par.compared} checks were out of parity. Guests comparing on Google see the cheaper OTA first, and each booking there costs commission.</p>
             </>
-          ) : (
-            <p className="text-ink-60 text-[14px]">We found {p.rows.length} rates for the same night and couldn’t tell which one is your own site’s.</p>
           )}
-          {second && (
-            <div className="mt-5 border-t border-edge pt-4">
-              <div className="meta mb-2">The same check on a second night</div>
-              <div className="grid grid-cols-2 gap-3">
-                {p.nights.slice(0, 2).map((n) => (
-                  <div key={n.night ?? n.kind} className="border border-edge p-3">
-                    <div className="meta">{n.night ? day(n.night) : ''}{n.kind ? ` · ${n.kind}` : ''}</div>
-                    <div className="num text-[20px] mt-1">{n.direct ? usd(n.direct.rate) : <span className="text-ink-40 text-[14px]">your site not listed</span>}</div>
-                    <div className="text-[12.5px] text-ink-60 mt-1">
-                      {n.direct && n.lowest
-                        ? (n.cheaper > 0
-                          ? <>lowest other <span className="num text-ink">{usd(n.lowest.rate)}</span>, <span className="grade--c">{Math.round((n.gap ?? 0) * 100)}% less</span></>
-                          : <span className="grade--a">no site lower</span>)
-                        : n.lowest ? <>lowest shown <span className="num text-ink">{usd(n.lowest.rate)}</span></> : 'no rates shown'}
-                    </div>
-                  </div>
+          {par && par.compared > 0 && (
+            <table className="w-full mt-5 text-[13px] border-t border-edge">
+              <thead>
+                <tr className="text-ink-60 text-left">
+                  <th className="font-normal py-1.5">channel</th>
+                  {pn.map((n) => <th key={n.night ?? n.kind} className="font-normal py-1.5">{n.night ? day(n.night) : ''}{n.kind ? ` · ${n.kind}` : ''}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="border-t border-edge">
+                  <td className="py-2 font-semibold">Your site</td>
+                  {pn.map((n) => <td key={n.night ?? n.kind} className="py-2 num">{n.direct != null ? usd(n.direct) : <span className="text-ink-40">not listed</span>}</td>)}
+                </tr>
+                {par.channels.map((ch, i) => (
+                  <tr key={ch} className="border-t border-edge align-top">
+                    <td className="py-2 text-ink-60">{ch}</td>
+                    {pn.map((n) => <td key={n.night ?? n.kind} className="py-2">{cell(n.channels[i])}</td>)}
+                  </tr>
                 ))}
-              </div>
+              </tbody>
+            </table>
+          )}
+          {par && par.compared > 0 && !par.roomMatched && <p className="meta mt-2">Google didn’t list rooms on both sides, so each site’s lowest rate is compared. The rooms may differ.</p>}
+          {leaks.length > 0 && (
+            <div className="mt-6 border-t border-edge pt-4">
+              <div className="meta mb-2">Rate leakage, not graded</div>
+              <p className="text-ink-60 text-[13.5px]">
+                {leaks.length === 1 ? 'One site' : `${leaks.length} sites`} outside the major OTAs sold below your own rate:{' '}
+                {leaks.slice(0, 6).map((l, i) => <span key={l.source}>{i ? ', ' : ''}<span className="text-ink">{l.source}</span> <span className="num">{usd(l.rate)}</span> ({pct(l.diff)} less)</span>)}
+                {leaks.length > 6 ? `, and ${leaks.length - 6} more` : ''}. Rates like these usually come from wholesale or opaque contracts reaching public sites. It’s a common problem, so it’s shown here and left out of your grade.
+              </p>
             </div>
           )}
-          <p className="meta mt-3">{p.night ? `Bars show check-in ${day(p.night)}, one night. ` : ''}Read {day(a.scannedAt)}. {second ? 'Two dates are a sample, not a pattern.' : 'One date can’t show a lasting pattern.'}</p>
+          <p className="meta mt-3">Read {day(a.scannedAt)}. {pn.length >= 2 ? 'Two dates are a sample, not a pattern.' : 'One date can’t show a lasting pattern.'}</p>
         </div>
-        <ul className="list-none m-0 p-0 space-y-1.5">
-          {p.rows.map((r) => (
-            <li key={r.source} className="grid grid-cols-[minmax(0,34%)_1fr_auto] items-center gap-3 text-[13px]">
-              <span className={`truncate ${r.mine ? 'font-semibold' : 'text-ink-60'}`}>{r.mine ? 'Your site' : r.source}</span>
-              <span className="h-[10px] bg-edge" aria-hidden="true">
-                <span className="block h-full" style={{ width: `${(r.rate / max) * 100}%`, background: r.mine ? 'var(--accent)' : 'var(--ink-40)' }} />
-              </span>
-              <span className={`num w-[52px] text-right ${r.mine ? 'font-semibold' : ''}`}>{usd(r.rate)}</span>
-            </li>
-          ))}
-        </ul>
+        <div>
+          <div className="meta mb-2">Every site’s lowest rate{p.night ? `, check-in ${day(p.night)}` : ''}</div>
+          <ul className="list-none m-0 p-0 space-y-1.5">
+            {p.rows.map((r) => (
+              <li key={r.source} className="grid grid-cols-[minmax(0,34%)_1fr_auto] items-center gap-3 text-[13px]">
+                <span className={`truncate ${r.mine ? 'font-semibold' : 'text-ink-60'}`}>{r.mine ? 'Your site' : r.source}</span>
+                <span className="h-[10px] bg-edge" aria-hidden="true">
+                  <span className="block h-full" style={{ width: `${(r.rate / max) * 100}%`, background: r.mine ? 'var(--accent)' : 'var(--ink-40)' }} />
+                </span>
+                <span className={`num w-[52px] text-right ${r.mine ? 'font-semibold' : ''}`}>{usd(r.rate)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
     </Section>
   );
@@ -420,6 +456,44 @@ function Visibility({ a }: { a: Assessment }) {
       </table>
       <p className="meta mt-5">Open searches are mostly held by booking and review sites, for every hotel. The place a hotel can win is Google’s hotel search, which is built from hotel listings, so the listing’s rating, reviews, photos, rates and details are what you can work on. Its order also shifts with dates and the person searching.</p>
     </Section>
+  );
+}
+
+function Photos({ a }: { a: Assessment }) {
+  const m = a.media;
+  if (!m || !m.photos.length) return null;
+  return (
+    <div className="border-t border-edge px-5 sm:px-8 py-5">
+      <div className="meta mb-1">The photos we read: the first on your Google listing, then your website’s main images</div>
+      <p className="text-ink-60 text-[13.5px] mb-4 max-w-[72ch]">
+        {m.missing.length ? <>None shows <span className="grade--c">{m.missing.join(', ')}</span>. </> : <>They cover the room, bathroom, view, outside and shared spaces. </>}
+        {m.flawed ? <><span className="grade--c">{m.flawed} of {m.read}</span> have a problem a guest would notice, marked below.</> : <>None has an obvious problem.</>}
+      </p>
+      <ul className="list-none m-0 p-0 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {m.photos.map((p) => (
+          <li key={`${p.src}-${p.n}`} className="text-[12px]">
+            <div className="aspect-[4/3] bg-edge overflow-hidden" style={p.issues.length ? { outline: '2px solid var(--attention, #c2410c)' } : undefined}>
+              <img src={p.url} alt={`${p.src === 'site' ? 'Website' : 'Listing'} photo ${p.n}: ${p.subject}`} loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+            </div>
+            <div className="mt-1 text-ink-60">{p.src === 'site' ? 'Website' : 'Listing'} {p.n} · {p.subject}{p.w ? ` · ${p.w}px` : ''}</div>
+            {p.issues.length > 0 && <div className="grade--f">{p.issues.join(', ')}</div>}
+          </li>
+        ))}
+      </ul>
+      <p className="meta mt-3">Read by an AI model looking for problems a hotel photographer would fix. Taste isn’t judged.</p>
+    </div>
+  );
+}
+
+function Positioning({ a }: { a: Assessment }) {
+  const p = a.media?.positioning;
+  if (!p) return null;
+  return (
+    <div className="border-t border-edge px-5 sm:px-8 py-5 text-[13.5px]">
+      <div className="meta mb-2">What your home page tells a guest</div>
+      <p><span className="text-ink-60">Who it’s for: </span>{p.suits || <span className="text-ink-40">it doesn’t say</span>}</p>
+      <p className="mt-1"><span className="text-ink-60">Reasons to pick it: </span>{p.reasons.length ? p.reasons.join('; ') : <span className="text-ink-40">none beyond general claims</span>}</p>
+    </div>
   );
 }
 
@@ -839,7 +913,7 @@ function Side({ a }: { a: Assessment }) {
       </div>
       <nav className="mt-5 pt-3 border-t border-edge hidden lg:block" aria-label="Parts of the grade">{rows}</nav>
       <details className="mt-4 pt-3 border-t border-edge lg:hidden">
-        <summary className="cursor-pointer text-[14px] font-medium py-1 flex justify-between list-none">The twelve parts of the grade</summary>
+        <summary className="cursor-pointer text-[14px] font-medium py-1 flex justify-between list-none">The eleven parts of the grade</summary>
         <nav className="mt-1" aria-label="Parts of the grade">{rows}</nav>
       </details>
       <a href="#priorities" className="btn btn--primary w-full justify-center mt-5 no-print">what to do first</a>
@@ -908,7 +982,9 @@ export default function Report({ audit, crawl = null, live = null, market }: { a
     reputation: <><Choice a={a} audit={audit} market={market} /><Recent a={a} /><Themes a={a} /><Voice a={a} /></>,
     discovery: <Visibility a={a} />,
     profiles: <Listings a={a} />,
+    media: <Photos a={a} />,
     speed: <Speed a={a} />,
+    brand: <Positioning a={a} />,
     ai: <AiSample a={a} />,
   };
 
@@ -1016,7 +1092,7 @@ export default function Report({ audit, crawl = null, live = null, market }: { a
           <h2 className="headline text-[26px] sm:text-[32px] leading-tight">{checked} things checked, {work} need work</h2>
           <p className="headline text-[20px] sm:text-[24px] text-ink-40 leading-tight mt-1">See what we looked for, what we found and what to change</p>
           <p className="text-ink-60 text-[13.5px] mt-3 max-w-[72ch]">
-            The twelve parts are in order of how much they matter to bookings.{hidden > 0 && <> A further {hidden} things couldn’t be seen from outside. They’re marked with a question mark and left out of the grade.</>}
+            The eleven parts are in order of how much they matter to bookings.{hidden > 0 && <> A further {hidden} things couldn’t be seen from outside. They’re marked with a question mark and left out of the grade.</>}
           </p>
         </div>
         <div className="space-y-10">

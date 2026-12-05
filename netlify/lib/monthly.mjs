@@ -28,8 +28,8 @@ export const DEFAULTS = {
   templateApprovedVersion: null, templateApprovedAt: null, templateApprovedBy: null,
   sampleSentAt: null, sampleSentVersion: null, sampleApprovedAt: null, sampleApprovedBy: null,
 };
-// The most one hotel's re-scan can spend (prices with the class search, profile, brand search, AI, reviews, two ad searches).
-export const MAX_SEARCHES_PER_HOTEL = 17;
+// The most one hotel's re-scan can spend (prices with the class search, five competitors' own rates, Instagram and Facebook, profile, brand search, AI, reviews, two ad searches).
+export const MAX_SEARCHES_PER_HOTEL = 24;
 export const TEST_LIMIT = 3;
 
 /** The settings. If they can't be read, the safe defaults (off, test mode) apply. */
@@ -146,9 +146,6 @@ export async function baselineAtUnlock(target) {
 // ---------- what changed ----------
 
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
-// Rate fixes and the rates section are left out until the report's rate check follows the parity rule
-// (same room type and rate plan, against Booking.com, Expedia and Priceline). See email.mjs.
-const RATES = 'rates';
 
 /**
  * Plain-language changes between two snapshots, most important first. Each: { text, tone: good | bad | neutral }.
@@ -169,7 +166,7 @@ export function changesBetween(prev, cur, since = 'last month') {
   if (sameMethod) {
     const moved = cur.sections
       .map((s) => { const p = prev.sections.find((x) => (x.key ?? x.name) === (s.key ?? s.name)); return { ...s, was: p?.score, wasCov: p?.coverage }; })
-      .filter((s) => s.key !== RATES && s.was != null && Math.abs(s.score - s.was) >= 3 && (s.coverage == null || s.wasCov == null || Math.abs(s.coverage - s.wasCov) <= 5))
+      .filter((s) => s.was != null && Math.abs(s.score - s.was) >= 3 && (s.coverage == null || s.wasCov == null || Math.abs(s.coverage - s.wasCov) <= 5))
       .sort((a, b) => Math.abs(b.score - b.was) - Math.abs(a.score - a.was)).slice(0, 2);
     for (const s of moved) items.push({ tone: s.score > s.was ? 'good' : 'bad', text: `${s.name}: ${s.was} to ${s.score} (${signed(s.score - s.was)}).` });
   }
@@ -189,8 +186,8 @@ export function changesBetween(prev, cur, since = 'last month') {
     const key = (f) => f.id ?? f.title;
     const was = new Set(prev.fixes.map(key));
     const now = new Set(cur.fixes.map(key));
-    const done = prev.fixes.find((f) => f.fn !== RATES && !now.has(key(f)));
-    const fresh = cur.fixes.find((f) => f.fn !== RATES && !was.has(key(f)));
+    const done = prev.fixes.find((f) => !now.has(key(f)));
+    const fresh = cur.fixes.find((f) => !was.has(key(f)));
     if (done) items.push({ tone: 'good', text: `Off your list: ${done.title}.` });
     if (fresh) items.push({ tone: 'bad', text: `New on your list: ${fresh.title}.` });
   }
@@ -240,7 +237,7 @@ function spentSince(scan, sinceIso) {
   if (!scan) return 0;
   const fresh = (x) => !!x && (x.fetchedAt ?? x.checkedAt ?? '') >= sinceIso;
   const live = scan.live ?? {};
-  const readings = [live.prices, live.search, live.ai, live.reviews, live.ads, live.gbp, ...(live.market?.readings ?? [])];
+  const readings = [live.prices, live.rivals, live.search, live.ai, live.reviews, live.ads, live.gbp, ...(live.market?.readings ?? [])];
   return readings.filter(fresh).reduce((n, x) => n + (Number(x.searches) || 1), 0);
 }
 
