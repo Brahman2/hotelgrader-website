@@ -19,7 +19,7 @@
 // Plain JavaScript so the page (Vite) and the email function (Netlify) run the
 // same code. Types are in assess.d.mts.
 
-export const METHOD_VERSION = '2.2';
+export const METHOD_VERSION = '2.3';
 
 /** Importance of each function, in points out of 100. */
 export const FUNCTIONS = [
@@ -39,8 +39,8 @@ export const FUNCTIONS = [
     covers: 'Your Google profile, your presence in Google’s hotel prices, and the main review and booking sites.',
     notYet: 'Whether room and amenity details are right on each listing. Apple Maps, Bing and ChatGPT business profiles.' },
   { key: 'media', name: 'Photos and media', short: 'Photos', weight: 8,
-    covers: 'Whether your Google profile carries photos at all.',
-    notYet: 'Whether photos cover every room type, are current, and match what guests find.' },
+    covers: 'Photos on your Google profile, and on your own site: how many, how sharp, what they show, how old they are, and whether there is video.',
+    notYet: 'Whether the photos match what guests find on arrival, and whether every room type has its own.' },
   { key: 'speed', name: 'Page speed', short: 'Speed', weight: 4,
     covers: 'A lab test of your home page on a phone and on a desktop.',
     notYet: 'Speed measured from real visitors.' },
@@ -88,6 +88,12 @@ const likeName = (a, b) => {
 const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const n0 = (n) => Number(n).toLocaleString('en-US');
 const niceDay = (d) => { const t = new Date(`${d}T12:00:00Z`); return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); };
+
+const monthYear = (d) => { const t = new Date(`${d}T12:00:00Z`); return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }); };
+/** Google Maps photo tabs ("Rooms", "Pool"...) as the photo kinds the media checks use. */
+const TAB_KINDS = [['rooms', /room|suite/i], ['dining', /food|drink|dining|menu|restaurant|bar/i], ['setting', /exterior|view|street view/i],
+  ['common', /lobby|interior|amenit/i], ['pool', /pool/i], ['wellness', /spa|gym|fitness/i], ['bathroom', /bath/i], ['events', /event|wedding|meeting/i]];
+const kindsFromTabs = (tabs) => [...new Set((tabs ?? []).flatMap((t) => TAB_KINDS.filter(([, re]) => re.test(t)).map(([k]) => k)))];
 
 /** Piecewise-linear scale. points = [[x, y], ...] with x ascending; y is 0..1. */
 function scale(v, points) {
@@ -509,8 +515,9 @@ export function assess(audit, crawl = null, live = null) {
     'Not observed. We confirm the listings exist; we don’t yet compare their details against your site. Apple Maps, Bing and ChatGPT business profiles aren’t read yet.', '');
 
   // --- Photos and media (8) ---
+  // Google listing (15), our read of the site's own photos (75), and what can't be seen from outside (10).
   const photos = gbp?.photo_count ?? null;
-  check('media', 'gbp-photos', 'Photos on your Google profile', 20,
+  check('media', 'gbp-photos', 'Photos on your Google profile', 15,
     // Our own read of the listing returns only its first few photos, so six or more is as far as it can tell.
     photos != null ? (gbp.photosFromListing ? (photos >= 6 ? 1 : scale(photos, [[0, 0], [5, 0.8]])) : scale(photos, [[0, 0], [5, 0.5], [10, 1]])) : null,
     photos != null
@@ -519,8 +526,69 @@ export function assess(audit, crawl = null, live = null) {
         : photos >= 10 ? 'Ten or more photos. Our source stops counting at ten, so the real number may be far higher.' : `${photos} photos found.`)
       : 'Profile not read this scan.',
     gbp?.photosFromListing ? 'Google hotel listing' : 'Google Business Profile');
-  check('media', 'coverage', 'Photos explain every room type, the bathrooms, the setting and the view', 80, null,
-    'Not observed. We don’t look at the photos themselves yet.', '');
+  const md = web?.media ?? null;
+  const mediaSrc = md?.galleryRead ? 'Our crawl of your home page and photo gallery' : 'Our crawl of your home page';
+  const mediaWhen = { when: web?.fetchedAt };
+  const tabKinds = kindsFromTabs(prof?.photoTabs);
+  const tabVideo = (prof?.photoTabs ?? []).some((t) => /video/i.test(t));
+  if (md) {
+    // Count: distinct photos across the home page and the gallery page.
+    check('media', 'site-count', 'Enough photos on your own site', 10,
+      md.count >= 30 ? 1 : webSolid ? scale(md.count, [[0, 0], [5, 0.3], [15, 0.7], [30, 1]]) : md.count >= 15 ? scale(md.count, [[15, 0.7], [30, 1]]) : null,
+      webSolid || md.count >= 15
+        ? `${md.count} distinct ${md.count === 1 ? 'photo' : 'photos'} found${md.galleryRead ? ` on your home page and gallery page (${md.onGallery} on the gallery)` : ' on your home page, and no gallery page was linked from it'}.`
+        : 'Your site draws its photos with script, so we couldn’t count them.',
+      mediaSrc, mediaWhen);
+    // Sharpness: real pixel sizes, read from the files. The lead photo is what a guest sees first.
+    const hero = md.hero;
+    check('media', 'resolution', 'Photos are sharp enough for a large screen', 20,
+      hero != null ? 0.6 * scale(hero, [[640, 0], [1000, 0.4], [1400, 0.75], [1920, 1]]) + 0.4 * (md.sized.length ? md.sharp / md.sized.length : 0) : null,
+      hero != null
+        ? `Your lead photo is ${hero.toLocaleString('en-US')} pixels on its long side. ${md.sharp} of the ${md.sized.length} photos we measured are at least 1,200 pixels${hero < 1400 ? ', so the lead photo will look soft on a laptop or a large phone' : ''}.`
+        : md.count ? 'We couldn’t read the size of your photo files, so this isn’t scored.' : 'No photos to measure.',
+      'The photo files on your home page', mediaWhen);
+    // Variety: what the photos show, from alt text and file names, plus the listing’s photo tabs on Google Maps.
+    const CORE = ['rooms', 'bathroom', 'dining', 'setting', 'common'];
+    const shown = [...new Set([...Object.keys(md.kinds), ...tabKinds])];
+    const coreShown = CORE.filter((k) => shown.includes(k));
+    const extras = shown.filter((k) => !CORE.includes(k));
+    const KIND_NAME = { rooms: 'rooms', bathroom: 'bathrooms', dining: 'dining', setting: 'the building and views', common: 'lobby and common areas', pool: 'the pool', wellness: 'spa or fitness', events: 'events and weddings' };
+    const enoughTags = md.tagged >= 5 || tabKinds.length >= 2;
+    check('media', 'variety', 'Photos show the rooms, bathrooms, dining, setting and common areas', 20,
+      enoughTags ? Math.min(1, coreShown.length / CORE.length + 0.1 * extras.length) : null,
+      enoughTags
+        ? `We found photos of ${shown.map((k) => KIND_NAME[k]).join(', ') || 'nothing we could place'}.${CORE.filter((k) => !shown.includes(k)).length ? ` Not found: ${CORE.filter((k) => !shown.includes(k)).map((k) => KIND_NAME[k]).join(', ')}.` : ''} Read from photo descriptions and file names${tabKinds.length ? ' and your Google Maps photo tabs' : ''}, so an untagged photo isn’t counted.`
+        : `Only ${md.tagged} of your ${md.count} photos carry a description or file name that says what they show, so we can’t tell what they cover. Not scored.`,
+      tabKinds.length ? `${mediaSrc}, and Google Maps` : mediaSrc, mediaWhen);
+    // Age: the server’s date for each photo file, or a date in its address.
+    const age = md.medianMonths;
+    check('media', 'freshness', 'Photos are recent', 10,
+      md.dated >= 3 ? scale(age, [[18, 1], [36, 0.5], [60, 0]]) : null,
+      md.dated >= 3
+        ? `The typical photo file dates from ${monthYear(md.medianDate)}, about ${age} months ago. File dates can be reset by a site move, so the photos may be older than this.`
+        : 'Too few photo files carry a date to judge their age. Not scored.',
+      'The photo files on your site', mediaWhen);
+    // Video: on the site, or at least on the Google listing.
+    const siteVideo = md.video.tags + md.video.embeds + md.video.files > 0 || md.video.og;
+    check('media', 'video', 'Video of the hotel', 10,
+      siteVideo ? 1 : tabVideo ? 0.6 : webSolid ? 0 : null,
+      siteVideo ? `Video found on your site${md.video.hosts.length ? `, hosted on ${md.video.hosts.join(' and ')}` : ''}.${md.tour ? ' There is a virtual tour too.' : ''}`
+        : tabVideo ? 'Your Google listing has video, but your own site has none on the pages we read.'
+          : webSolid ? `No video on the pages we read.${md.tour ? ' There is a virtual tour.' : ''}` : 'Your site is built by script, so we couldn’t look for video.',
+      tabVideo && !siteVideo ? 'Google Maps' : mediaSrc, mediaWhen);
+    // Delivery: phone-sized copies and modern formats keep big photos from slowing the page.
+    check('media', 'delivery', 'Photos are served in sizes and formats built for phones', 5,
+      md.count >= 3 ? 0.5 * (md.responsive / md.count) + 0.5 * (md.modern / md.count) : null,
+      md.count >= 3
+        ? `${md.responsive} of ${md.count} photos offer the browser several sizes, and ${md.modern} use WebP or AVIF.`
+        : 'Too few photos to judge.',
+      mediaSrc, mediaWhen);
+  } else {
+    check('media', 'site-photos', 'Photos on your own site: count, sharpness, variety, age and video', 75, null,
+      web ? 'This reading of your site predates our photo checks.' : 'Your site wasn’t read this scan.', '');
+  }
+  check('media', 'coverage', 'Photos match what guests find, for every room type', 10, null,
+    'Not observed. We read what the photos are labelled as and how they are served. We don’t compare them with each room type or with the hotel today.', '');
 
   // --- Page speed (4) ---
   check('speed', 'mobile', 'Home page speed on a phone', 60,
@@ -881,6 +949,18 @@ export function assess(audit, crawl = null, live = null) {
       outcome: `A title that begins with “${audit.hotelName}”.`,
       owner: 'Website provider', effort: 'Low', confidence: 'Confirmed',
       proof: 'Search your hotel and read the blue link.',
+    });
+  }
+  const weakPhotos = ['resolution', 'variety', 'video', 'site-count'].map((id) => byId[`media.${id}`]?.c).filter((c) => c && c.earned != null && c.earned < 0.6);
+  if (weakPhotos.length) {
+    push({
+      id: 'photos', type: 'fix', fn: 'media', points: weakPhotos.reduce((n, c) => n + stake(`media.${c.id}`), 0),
+      title: weakPhotos.some((c) => c.id === 'resolution') ? 'Replace the soft photos on your site with sharp, current ones' : 'Fill the gaps in your site’s photos',
+      evidence: weakPhotos.map((c) => c.observed.split('. ')[0].replace(/\.$/, '')).join('. ') + '.',
+      why: 'Photos are what guests compare first, and a short or soft set sends them back to the OTA listing to see more.',
+      outcome: 'A lead photo at least 1,920 pixels wide, labelled photos of every room type, the bathrooms, dining and the setting, and a short video.',
+      owner: 'Marketing, with your photographer and website provider', effort: 'Medium', confidence: 'Likely',
+      proof: 'Run the scan again: the photo checks read the new files.',
     });
   }
   const priorities = cands.sort((a, b) => b.points - a.points).slice(0, 5);

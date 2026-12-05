@@ -26,5 +26,9 @@ export async function googleProfile({ hotel, city, state }) {
     type: p?.type ?? '',
     rating: p?.rating ?? null,
     reviews: p?.reviews ?? null,
+    // The photo tabs on the listing ("Rooms", "Pool", "Videos"...), when Google returns the place itself.
+    // Assumption: SerpAPI's place_results.images carries one entry per tab, titled. A listing picked
+    // from a list of results has no tabs, so this is empty then, and nothing is scored from it.
+    photoTabs: Array.isArray(p?.images) ? [...new Set(p.images.map((i) => String(i?.title ?? '').trim()).filter(Boolean))].slice(0, 20) : [],
   };
 }
