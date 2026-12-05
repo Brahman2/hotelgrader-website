@@ -37,7 +37,7 @@ Photos:
 - Say what each photo mainly shows, using the subjects given.
 - List a quality problem only when it is clear at a glance: a guest would notice it, or a professional would reshoot for it. Don't mark taste or style choices.
 - "dated decor" means the room or furniture looks worn or decades old in the photo, not that the style is traditional.
-- "not this hotel" is for stock images, maps, logos, graphics, or photos that clearly aren't of a hotel.
+- "not this hotel" is for stock images, maps, logos, graphics, or photos that clearly aren't of a hotel. Scenery, the neighborhood and local experiences are fair for a hotel to show: mark them "neighborhood" or "beach or setting", not "not this hotel".
 
 Home page:
 - Judge only from the text given. Don't use anything you know about the hotel.
