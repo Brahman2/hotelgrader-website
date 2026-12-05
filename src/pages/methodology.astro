@@ -22,7 +22,7 @@ const answers = [
 ];
 
 const rules = [
-  { head: 'Importance first', body: 'The 100 points are shared out across twelve parts of the job before any check is written. Checks split their part’s points. Adding small checks never makes a part count for more.' },
+  { head: 'Importance first', body: 'The 100 points are shared out across eleven parts of the job before any check is written. Checks split their part’s points. Adding small checks never makes a part count for more.' },
   { head: 'Only what was observed', body: 'A check with no evidence is left out. It earns nothing and costs nothing. It lowers how much of the assessment the grade rests on, and the report shows that share next to the grade.' },
   { head: 'One owner per issue', body: 'A problem is scored once, in the part it belongs to. A missing page title counts under brand, not again under search.' },
   { head: 'Hotel rules apply', body: 'Advice that doesn’t apply to hotels is never given. Google doesn’t let hotels edit opening hours, so we don’t check them.' },
@@ -40,7 +40,7 @@ const sources = [
 ];
 ---
 
-<BaseLayout title="Methodology · hotelgrader" description="How the hotelgrader grade is built: twelve parts of a hotel’s commercial work, weighted by importance, scored only from what a public scan observed.">
+<BaseLayout title="Methodology · hotelgrader" description="How the hotelgrader grade is built: eleven parts of a hotel’s commercial work, weighted by importance, scored only from what a public scan observed.">
   <article class="max-w-[860px] mx-auto px-8 py-14 sm:py-16">
 
     <span class="label block mb-4">Methodology v{METHOD_VERSION}, November 2026</span>
@@ -178,7 +178,7 @@ const sources = [
       <div class="border-t border-edge text-[14px]">
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
           <span class="meta tabular pt-0.5">v2.3</span>
-          <p class="text-ink-60 leading-relaxed">December 2026. Rates and offer now checks rate parity: whether Booking.com, Expedia and Priceline sell the same room at the same rate as your own site, within 1%, on both sampled nights. Rooms are matched by name where Google lists them; otherwise each site’s lowest rate is compared, and the report says which. Parity is worth 40 of the points inside Rates and offer, in place of the two checks that compared your rate with the cheapest site of any kind. Smaller sites and resellers selling below your rate are shown as rate leakage and aren’t graded. Weights between the twelve parts are unchanged.</p>
+          <p class="text-ink-60 leading-relaxed">December 2026. Rate parity: Rates and offer now checks whether Booking.com, Expedia and Priceline sell the same room at the same rate as your own site, within 1%, on both sampled nights. Rooms are matched by name where Google lists them; otherwise each site’s lowest rate is compared, and the report says which. Parity is worth 40 of the points inside Rates and offer. Smaller sites and resellers selling below your rate are shown as rate leakage and aren’t graded. Competitors are now compared on their own rates (their site, or a major OTA) rather than the lowest price Google shows, which is often a reseller’s. Photos are now read by an AI vision model: what the first photos on your Google listing and your website show, and whether they have problems a guest would notice; your site’s images are measured for size. Search now scores where Google’s hotel list for your town places you. Brand clarity reads your home page for who the hotel suits and why to pick it. Social presence reads your Instagram and Facebook: how recently Instagram was posted to, and whether the profiles link to your site. Weights: Photos and media rises from 8 to 10 points and Social presence from 2 to 5; Website and booking path falls from 21 to 19, and Links and citations, which was never collected, is removed. The grade now has eleven parts.</p>
         </div>
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
           <span class="meta tabular pt-0.5">v2.2</span>

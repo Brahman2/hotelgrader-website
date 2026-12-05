@@ -456,6 +456,44 @@ function Visibility({ a }: { a: Assessment }) {
   );
 }
 
+function Photos({ a }: { a: Assessment }) {
+  const m = a.media;
+  if (!m || !m.photos.length) return null;
+  return (
+    <div className="border-t border-edge px-5 sm:px-8 py-5">
+      <div className="meta mb-1">The photos we read: the first on your Google listing, then your website’s main images</div>
+      <p className="text-ink-60 text-[13.5px] mb-4 max-w-[72ch]">
+        {m.missing.length ? <>None shows <span className="grade--c">{m.missing.join(', ')}</span>. </> : <>They cover the room, bathroom, view, outside and shared spaces. </>}
+        {m.flawed ? <><span className="grade--c">{m.flawed} of {m.read}</span> have a problem a guest would notice, marked below.</> : <>None has an obvious problem.</>}
+      </p>
+      <ul className="list-none m-0 p-0 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {m.photos.map((p) => (
+          <li key={`${p.src}-${p.n}`} className="text-[12px]">
+            <div className="aspect-[4/3] bg-edge overflow-hidden" style={p.issues.length ? { outline: '2px solid var(--attention, #c2410c)' } : undefined}>
+              <img src={p.url} alt={`${p.src === 'site' ? 'Website' : 'Listing'} photo ${p.n}: ${p.subject}`} loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+            </div>
+            <div className="mt-1 text-ink-60">{p.src === 'site' ? 'Website' : 'Listing'} {p.n} · {p.subject}{p.w ? ` · ${p.w}px` : ''}</div>
+            {p.issues.length > 0 && <div className="grade--f">{p.issues.join(', ')}</div>}
+          </li>
+        ))}
+      </ul>
+      <p className="meta mt-3">Read by an AI model looking for problems a hotel photographer would fix. Taste isn’t judged.</p>
+    </div>
+  );
+}
+
+function Positioning({ a }: { a: Assessment }) {
+  const p = a.media?.positioning;
+  if (!p) return null;
+  return (
+    <div className="border-t border-edge px-5 sm:px-8 py-5 text-[13.5px]">
+      <div className="meta mb-2">What your home page tells a guest</div>
+      <p><span className="text-ink-60">Who it’s for: </span>{p.suits || <span className="text-ink-40">it doesn’t say</span>}</p>
+      <p className="mt-1"><span className="text-ink-60">Reasons to pick it: </span>{p.reasons.length ? p.reasons.join('; ') : <span className="text-ink-40">none beyond general claims</span>}</p>
+    </div>
+  );
+}
+
 function Speed({ a }: { a: Assessment }) {
   const sp = a.speed;
   if (!sp || !(sp.mobile || sp.desktop)) return null;
@@ -872,7 +910,7 @@ function Side({ a }: { a: Assessment }) {
       </div>
       <nav className="mt-5 pt-3 border-t border-edge hidden lg:block" aria-label="Parts of the grade">{rows}</nav>
       <details className="mt-4 pt-3 border-t border-edge lg:hidden">
-        <summary className="cursor-pointer text-[14px] font-medium py-1 flex justify-between list-none">The twelve parts of the grade</summary>
+        <summary className="cursor-pointer text-[14px] font-medium py-1 flex justify-between list-none">The eleven parts of the grade</summary>
         <nav className="mt-1" aria-label="Parts of the grade">{rows}</nav>
       </details>
       <a href="#priorities" className="btn btn--primary w-full justify-center mt-5 no-print">what to do first</a>
@@ -941,7 +979,9 @@ export default function Report({ audit, crawl = null, live = null, market }: { a
     reputation: <><Choice a={a} audit={audit} market={market} /><Recent a={a} /><Themes a={a} /><Voice a={a} /></>,
     discovery: <Visibility a={a} />,
     profiles: <Listings a={a} />,
+    media: <Photos a={a} />,
     speed: <Speed a={a} />,
+    brand: <Positioning a={a} />,
     ai: <AiSample a={a} />,
   };
 
@@ -1049,7 +1089,7 @@ export default function Report({ audit, crawl = null, live = null, market }: { a
           <h2 className="headline text-[26px] sm:text-[32px] leading-tight">{checked} things checked, {work} need work</h2>
           <p className="headline text-[20px] sm:text-[24px] text-ink-40 leading-tight mt-1">See what we looked for, what we found and what to change</p>
           <p className="text-ink-60 text-[13.5px] mt-3 max-w-[72ch]">
-            The twelve parts are in order of how much they matter to bookings.{hidden > 0 && <> A further {hidden} things couldn’t be seen from outside. They’re marked with a question mark and left out of the grade.</>}
+            The eleven parts are in order of how much they matter to bookings.{hidden > 0 && <> A further {hidden} things couldn’t be seen from outside. They’re marked with a question mark and left out of the grade.</>}
           </p>
         </div>
         <div className="space-y-10">

@@ -154,6 +154,8 @@ export interface Assessment {
     /** The page as the test phone drew it, as a data address, or ''. */
     screenshot: string;
   } | null;
+  /** The photo read: what each photo shows and any problem. Null until the read is in. */
+  media: { when: string; photos: { n: number; src: 'listing' | 'site'; url: string; w: number | null; subject: string; issues: string[]; note: string }[]; missing: string[]; flawed: number; read: number; positioning: { suits: string; reasons: string[]; clarity: 'clear' | 'vague' | 'missing' } | null } | null;
   prices: { night: string | null; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number; rows: Rate[]; ours: boolean; nights: NightPrices[]; rooms: { name: string; rate: number }[]; parity: ParityView; leakage: Leak[] } | null;
   headline: string;
   ai: { samples: { surface: string; query: string; mentioned: boolean | null; valid: boolean; when?: string; why: string; named: string[]; sources: string[] }[]; queries: string[] };

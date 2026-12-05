@@ -278,6 +278,19 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   };
 
   const images = root.querySelectorAll('img');
+  // The site's main photos, for the photo read: the sharing image first, then large content images.
+  // Logos, icons, sprites and tracking pixels are skipped; the largest candidate in a srcset is taken.
+  const bigSrc = (i) => {
+    const set = String(i.getAttribute('srcset') || i.getAttribute('data-srcset') || '').split(',').map((x) => x.trim().split(/\s+/)).filter((x) => x[0]);
+    const best = set.sort((a, b) => (parseInt(b[1]) || 0) - (parseInt(a[1]) || 0))[0]?.[0];
+    return abs(best || i.getAttribute('data-src') || i.getAttribute('data-lazy-src') || i.getAttribute('src') || '', base);
+  };
+  const skipImg = (u, i) => !/^https:/.test(u) || /\.svg(\?|$)|logo|icon|sprite|favicon|pixel|spacer|badge|award|tripadvisor|payment/i.test(u)
+    || (Number(i?.getAttribute('width')) > 0 && Number(i.getAttribute('width')) < 300);
+  const photos = [];
+  const ogImg = abs(meta('meta[property="og:image"]'), base);
+  if (ogImg && !skipImg(ogImg)) photos.push(ogImg);
+  for (const i of images) { const u = bigSrc(i); if (u && !skipImg(u, i) && !photos.includes(u)) photos.push(u); if (photos.length >= 8) break; }
   return {
     ok: true,
     url: start.toString(), finalUrl: home.url, host: siteHost, status: home.status, ms: home.ms, bytes: home.body.length, https: home.url.startsWith('https:'), frameable: !!home.frameable,
@@ -290,6 +303,9 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     noindex: /noindex/i.test(meta('meta[name="robots"]')),
     og: { title: meta('meta[property="og:title"]'), image: meta('meta[property="og:image"]'), description: meta('meta[property="og:description"]') },
     images: { count: images.length, withAlt: images.filter((i) => tidy(i.getAttribute('alt')).length > 2).length },
+    photos,
+    // The opening words of the home page, for the read of who the hotel is for.
+    excerpt: bodyText.slice(0, 2500),
     schema,
     booking: { links: bookLinks.slice(0, 25), buttons: bookLinks.length, engine, main, stale: stale.slice(0, 10), staleCount: stale.length, firstStep },
     contact: { phones: tel.slice(0, 4), emails: mail.slice(0, 4), page: pages.contact, phoneInText: /\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}/.test(bodyText) },

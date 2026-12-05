@@ -15,6 +15,7 @@ import { marketQueries, marketSearch } from '../../scanner/market.mjs';
 import { recentReviews } from '../../scanner/reviews.mjs';
 import { scanAds } from '../../scanner/ads.mjs';
 import { googleProfile } from '../../scanner/profile.mjs';
+import { socialProfiles } from '../../scanner/social.mjs';
 import { hasKey, searchesLeft } from '../../scanner/serpapi.mjs';
 import { compSet, websiteOf } from '../../shared/assess.mjs';
 import { budgetAlert } from './budget.mjs';
@@ -22,6 +23,7 @@ import { fetchAudit } from './report.mjs';
 import { crawlFor } from './site.mjs';
 import { speedFor } from './speed.mjs';
 import { themesFor } from './themes.mjs';
+import { lookFor } from './look.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 // Searches kept back each month so a busy day can't empty the plan.
@@ -31,8 +33,8 @@ const RESERVE = Number(process.env.SERPAPI_RESERVE || 10);
 // The ad libraries are read for the hotel itself only, never its competitors: two searches a hotel, cached a week.
 // They aren't graded, so SCAN_ADS=off switches them off to save searches.
 const ADS_ON = process.env.SCAN_ADS !== 'off';
-// Plus three searches for the closest competitors' own rates (see rivalRates).
-const PER_SCAN = ADS_ON ? 19 : 17;
+// Plus three searches for the closest competitors' own rates (see rivalRates) and two for Instagram and Facebook.
+const PER_SCAN = ADS_ON ? 21 : 19;
 const WEEK = 7 * DAY;
 // New hotels scanned per day before we stop spending and lean on the grading API alone.
 const DAILY_CAP = Number(process.env.SCAN_DAILY_CAP || 20);
@@ -110,7 +112,7 @@ export async function rivalRates(prices, target) {
  */
 export async function scanFor({ hotel, city, state }, { fresh = true, monthly = false } = {}) {
   const target = { hotel: String(hotel ?? '').trim(), city: String(city ?? '').trim(), state: String(state ?? '').trim() };
-  const empty = { base: null, crawl: null, live: { prices: null, search: null, ai: null, market: null, speed: null, reviews: null, themes: null, ads: null, gbp: null }, pending: false, limited: '' };
+  const empty = { base: null, crawl: null, live: { prices: null, search: null, ai: null, market: null, speed: null, reviews: null, themes: null, look: null, social: null, ads: null, gbp: null }, pending: false, limited: '' };
   if (!target.hotel) return empty;
   const key = scanKey(target);
   const started = Date.now();
@@ -140,7 +142,7 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
   };
 
   // Round one: find the hotel and read its prices.
-  const prices = await cached('price-scans-v11', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false }, () => scanPrices({ ...target, token })).catch(() => null);
+  const prices = await cached('price-scans-v12', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false }, () => scanPrices({ ...target, token })).catch(() => null);
   const site = websiteOf(old ?? {}) || prices?.hotel?.link || '';
 
   // Round two needs the website and star class from round one. If round one just spent real time,
@@ -165,6 +167,14 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
     ...asks.map((query) => cached('market-searches-v2', `${town}_${slug(query)}`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => marketSearch({ ...target, query })).catch(() => null)),
   ]);
   const read = market.filter((m) => m?.ok);
+  // Instagram and Facebook, once we know the hotel's own handles: linked from its site, or in a search for its name.
+  const handles = {
+    instagram: crawl?.social?.instagram?.handle || (search?.results ?? []).map((r) => (r.domain?.endsWith('instagram.com') ? r.title?.match(/\(@([A-Za-z0-9._]+)\)/)?.[1] : '')).find(Boolean) || '',
+    facebook: crawl?.social?.facebook?.handle || '',
+  };
+  const social = handles.instagram || handles.facebook
+    ? await cached('social-reads-v1', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null)
+    : null;
   const missing = (site && !crawl) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
   const pending = fresh && (prices?.done === false || (slow && missing));
 
@@ -173,10 +183,12 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
 
   // Review themes likewise: read from cache here, built on the side by /api/themes.
   const themes = reviews?.ok ? await themesFor(key, reviews.reviews).catch(() => null) : null;
+  // The photo and positioning read likewise: cache only here, built on the side by /api/look.
+  const look = await lookFor(key, null, target).catch(() => null);
 
   const base = prices?.ok || crawl?.ok ? {
     hotelName: target.hotel, city: target.city, state: target.state, categories: {},
     _meta: { ownScan: true, generatedAt: prices?.fetchedAt ?? crawl?.fetchedAt ?? new Date().toISOString() },
   } : null;
-  return { base, crawl, live: { prices, rivals: rivals?.ok ? rivals : null, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, limited };
+  return { base, crawl, live: { prices, rivals: rivals?.ok ? rivals : null, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, look, social: social?.ok ? social : null, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, limited };
 }
