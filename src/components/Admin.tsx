@@ -119,6 +119,7 @@ export default function Admin() {
 
         <section className="panel p-5">
           <h2 className="headline text-[17px] mb-2">Re-scan cost</h2>
+          <Row label="SerpAPI searches left"><span className={s.searchesLeft != null && s.searchesLeft < 500 ? 'text-attention font-semibold' : ''}>{s.searchesLeft == null ? 'couldn’t read' : `${s.searchesLeft.toLocaleString('en-US')} (about ${Math.floor(s.searchesLeft / 16).toLocaleString('en-US')} new hotels)`}</span></Row>
           <Row label="Hotels to re-scan">{s.estimate.hotels}</Row>
           <Row label="Worst case a month">{s.estimate.maxSearches} searches, {usd(s.estimate.maxUsd)}</Row>
           <Row label="This month">{rs ? `${rs.done} of ${rs.total ?? '?'} hotels, ${rs.searches} searches, ${usd(rs.usd)}${rs.stoppedForCap ? ' (stopped at cap)' : ''}${rs.paused ? ' (paused, will resume)' : ''}` : 'not run yet'}</Row>

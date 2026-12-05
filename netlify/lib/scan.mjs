@@ -17,6 +17,7 @@ import { scanAds } from '../../scanner/ads.mjs';
 import { googleProfile } from '../../scanner/profile.mjs';
 import { hasKey, searchesLeft } from '../../scanner/serpapi.mjs';
 import { websiteOf } from '../../shared/assess.mjs';
+import { budgetAlert } from './budget.mjs';
 import { fetchAudit } from './report.mjs';
 import { crawlFor } from './site.mjs';
 import { speedFor } from './speed.mjs';
@@ -96,7 +97,7 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
   const haveBudget = async () => {
     if (!hasKey()) return false;
     if (budget === undefined) budget = await searchesLeft();
-    if (budget != null && budget < RESERVE + PER_SCAN) { limited = 'monthly'; return false; }
+    if (budget != null && budget < RESERVE + PER_SCAN) { limited = 'monthly'; await budgetAlert('out', budget).catch(() => false); return false; }
     return true;
   };
   // Starting a new hotel also has to fit under today's cap.

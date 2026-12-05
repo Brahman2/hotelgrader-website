@@ -9,6 +9,7 @@ import { codeEmail, TEMPLATE_VERSION } from '../lib/email.mjs';
 import { TIPS } from '../lib/tips.mjs';
 import { eligibilityReason, eligible, listContacts } from '../lib/contacts.mjs';
 import { scanFor, scanKey } from '../lib/scan.mjs';
+import { searchesLeft } from '../../scanner/serpapi.mjs';
 import {
   buildEmail, getSettings, issueDate, issueMonth, MAX_SEARCHES_PER_HOTEL, previousFor, readiness, runRecord, saveSettings,
   sendMonthlyMail, snapshotOf, trigger,
@@ -93,10 +94,10 @@ export default async (req) => {
     const hotels = new Set(contacts.flatMap((c) => (c.hotels ?? []).map((h) => h.key)));
     const [y, m] = label.split('-').map(Number);
     const lastLabel = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
-    const [rescan, rescanPrev, send, sendTest] = await Promise.all([runRecord(`rescan-${label}`), runRecord(`rescan-${lastLabel}`), runRecord(`send-${label}`), runRecord(`send-${label}-test`)]);
+    const [rescan, rescanPrev, send, sendTest, left] = await Promise.all([runRecord(`rescan-${label}`), runRecord(`rescan-${lastLabel}`), runRecord(`send-${label}`), runRecord(`send-${label}-test`), searchesLeft()]);
     const summarizeRun = (r) => r && { month: r.month, startedAt: r.startedAt, finishedAt: r.finishedAt, total: r.total ?? null, done: Object.values(r.hotels ?? {}).filter((h) => h.status === 'done').length, skippedForCap: Object.values(r.hotels ?? {}).filter((h) => h.status === 'skipped-cap').length, searches: r.searches, usd: r.usd, stoppedForCap: r.stoppedForCap, paused: !!r.paused };
     return json(200, {
-      you: who, templateVersion: TEMPLATE_VERSION, issue: label, settings, readiness: readiness(settings),
+      you: who, searchesLeft: left, templateVersion: TEMPLATE_VERSION, issue: label, settings, readiness: readiness(settings),
       env: { testTo: !!process.env.MONTHLY_TEST_TO, postal: !!process.env.MAIL_POSTAL_ADDRESS, admins: admins().length },
       contacts: { total: contacts.length, eligible: contacts.filter(eligible).length, byReason, hotels: hotels.size, error: contactsError },
       estimate: { hotels: hotels.size, maxSearches: hotels.size * MAX_SEARCHES_PER_HOTEL, maxUsd: Math.round(hotels.size * MAX_SEARCHES_PER_HOTEL * settings.costPerSearch * 100) / 100 },
