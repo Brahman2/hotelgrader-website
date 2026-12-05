@@ -209,6 +209,8 @@ export function compSet(audit, live = null) {
 /** The channels parity is judged against: the major OTAs. Everything else that undercuts is rate leakage. */
 export const PARITY_CHANNELS = ['Booking.com', 'Expedia', 'Priceline'];
 export const PARITY_TOL = 0.01;
+// Metasearch sites show other sellers' prices; they don't sell rooms, so they're never counted as leakage.
+const METASEARCH = ['KAYAK', 'momondo', 'trivago', 'Tripadvisor', 'Wego', 'goseek', 'Hotelscombined', 'Skyscanner'];
 // "Expedia.com" and "Expedia" are the same channel; "Hotels.com" stays Hotels.com.
 const chanKey = (x) => norm(x).replace(/\b(com|net|ca|co|uk|deals)\b/g, '').replace(/ /g, '');
 const BEDS = ['king', 'queen', 'double', 'twin', 'single', 'suite', 'studio'];
@@ -404,7 +406,7 @@ export function assess(audit, crawl = null, live = null) {
     for (const n of nights) {
       if (!n.direct) continue;
       for (const r of n.others) {
-        if (PARITY_CHANNELS.some((c) => chanKey(c) === chanKey(r.source))) continue;
+        if ([...PARITY_CHANNELS, ...METASEARCH].some((c) => chanKey(c) === chanKey(r.source))) continue;
         const diff = (r.rate - n.direct.rate) / n.direct.rate;
         if (diff >= -PARITY_TOL || n.direct.rate - r.rate < 2) continue;
         const k = chanKey(r.source);
