@@ -1,0 +1,25 @@
+# hotelgrader
+
+> hotelgrader is a free, independent report card on any hotel's online presence: how guests find it, judge it and book it. Enter a hotel name and get one letter grade (A to F), section scores across eleven weighted areas, a ranking against the hotels nearby, and the few fixes worth doing first. It covers the hotel's search and SEO, reviews and reputation, rates and rate parity, photos, listings, social profiles and booking path. It is graded only from public data and takes about two minutes. hotelgrader does not sell rankings, and its grade cannot be bought.
+
+Who it's for: independent hotel owners, general managers, revenue and marketing leads, management companies, and brokers who want a comparable, reproducible read on a hotel's online presence and marketing, their own or a competitor's.
+
+## How the grade works
+
+- [Methodology](https://hotelgrader.com/methodology/): the published scoring rules, weights and sources (method version 2.3).
+- The 100 points are split across eleven areas, weighted by commercial importance: rates and offer, including OTA rate parity (20), website and booking path (19), reputation (14), search and local discovery (12), profiles and listings (10), photos and media (10), social presence (5), page speed (4), brand clarity (3), guest communication (2), AI visibility, sampled (1).
+- Only observed evidence is scored. Missing evidence earns nothing and costs nothing, and the report shows how much of the assessment the grade rests on. Below the coverage floor, no letter is printed.
+- Grade bands: A 90-100, B 80-89, C 70-79, D 60-69, F below 60.
+- Sources: Google Business Profile, Google hotel price listings, Google search results and Google's hotel list for the town, Google and Tripadvisor reviews, Booking.com, Expedia and Priceline rates, a crawl of the hotel's own site and booking engine, an AI read of the hotel's photos, a Lighthouse speed test, Facebook, Instagram, and a sampled question to AI assistants.
+
+## Pages
+
+- [Home](https://hotelgrader.com/): grade any hotel's online presence for free.
+- [About](https://hotelgrader.com/about/): why hotelgrader is independent, comparable and reproducible.
+- [Methodology](https://hotelgrader.com/methodology/): how the grade is built.
+- [Privacy](https://hotelgrader.com/privacy/)
+- [Terms](https://hotelgrader.com/terms/)
+
+## Contact
+
+- contact@hotelgrader.com
