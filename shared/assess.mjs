@@ -802,7 +802,7 @@ export function assess(audit, crawl = null, live = null) {
   if (leakage.length && direct) {
     const top = leakage[0];
     push({
-      id: 'leakage', type: 'investigate', fn: 'rates', points: 20 * 0.12 * Math.min(1, -top.diff / 0.25),
+      id: 'leakage', type: 'investigate', fn: 'rates', points: 0.2 + 0.3 * Math.min(1, -top.diff / 0.25),
       title: `Find out how ${top.source} sells your rooms below your own rate`,
       evidence: `${leakage.length === 1 ? 'One site' : `${leakage.length} sites`} outside the major OTAs showed a rate below your own site: ${leakage.slice(0, 4).map((l) => `${l.source} ${usd(l.rate)}`).join(', ')}${top.night ? `, against your ${usd(top.direct)} on ${niceDay(top.night)}` : ''}. This is rate leakage. It isn’t part of your grade.`,
       why: 'Rates this low usually come from wholesale or opaque contracts that end up on public sites. They undercut your own site and the OTAs you’re in parity with.',
