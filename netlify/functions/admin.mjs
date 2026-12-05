@@ -14,6 +14,7 @@ import {
   buildEmail, getSettings, issueDate, issueMonth, MAX_SEARCHES_PER_HOTEL, previousFor, readiness, runRecord, saveSettings,
   sendMonthlyMail, snapshotOf, trigger,
 } from '../lib/monthly.mjs';
+import { batchCsv, createBatch, getBatch, listBatches, requeue, summaryOf } from '../lib/outreach.mjs';
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const MAX_TRIES = 5;
@@ -157,6 +158,39 @@ export default async (req) => {
   if (action === 'send-test-now') {
     await trigger('monthly-send-background', { forceTest: true });
     return json(202, { ok: true });
+  }
+
+  // ----- outreach batches (see docs/outreach.md). Scans only; nothing here sends email. -----
+  if (action === 'outreach-list') {
+    return json(200, { batches: await listBatches(), costPerSearch: settings.costPerSearch });
+  }
+  if (action === 'outreach-create') {
+    const csv = typeof body.csv === 'string' ? body.csv.slice(0, 2_000_000) : '';
+    const capUsd = Number(body.capUsd);
+    if (!csv) return json(400, { error: 'Paste or upload a CSV.' });
+    if (!Number.isFinite(capUsd) || capUsd <= 0 || capUsd > 500) return json(400, { error: 'Set a spend cap between $1 and $500.' });
+    const got = await createBatch({ name: clean(body.name).slice(0, 60), csv, capUsd, costPerSearch: settings.costPerSearch, who });
+    if (got.error) return json(400, { error: got.error });
+    await trigger('outreach-batch-background', { id: got.batch.id });
+    return json(202, got);
+  }
+  if (action === 'outreach-status') {
+    const b = await getBatch(clean(body.id));
+    if (!b) return json(404, { error: 'No such batch.' });
+    return json(200, { batch: summaryOf(b), rows: b.rows.map((r) => ({ id: r.id, hotel: r.hotel, city: r.city, state: r.state, status: r.status, grade: r.out?.grade ?? '', fix1: r.out?.fix1 ?? '' })) });
+  }
+  if (action === 'outreach-csv') {
+    const b = await getBatch(clean(body.id));
+    if (!b) return json(404, { error: 'No such batch.' });
+    return json(200, { filename: `hotelgrader-outreach-${b.id}.csv`, csv: batchCsv(b) });
+  }
+  if (action === 'outreach-rescan') {
+    // Puts rows back in the queue and starts the run: after a cap stop, or to refresh every row before sending.
+    const all = body.all === true;
+    const got = await requeue(clean(body.id), all ? ['ready', 'no-safe-fix', 'not-graded', 'not-found', 'skipped-cap', 'skipped-budget'] : ['skipped-cap', 'skipped-budget']);
+    if (!got) return json(404, { error: 'No such batch.' });
+    await trigger('outreach-batch-background', { id: got.id });
+    return json(202, { batch: got });
   }
   return json(400, { error: 'Unknown action.' });
 };

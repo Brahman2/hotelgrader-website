@@ -332,6 +332,9 @@ export default function ReportCard() {
   const [attempt, setAttempt] = useState(0);
   const [copied, setCopied] = useState(false);
   const [share, setShare] = useState(''); // link that opens this report without the gate
+  // Opened from a grade-first outreach email (utm_source=outreach on a signed link).
+  const [fromOutreach, setFromOutreach] = useState(false);
+  const [monthlyOpen, setMonthlyOpen] = useState(false);
   // Before the report exists, the scan screen maps the comparison set from the scan's first stage.
   const market = useMarket(target, audit ?? peek?.base ?? null, live ?? peek?.live ?? null);
 
@@ -341,7 +344,13 @@ export default function ReportCard() {
     setUser(loadUser());
     const k = q.get('k');
     if (hotel && k) {
-      checkLink({ hotel, city: q.get('city') || '', state: q.get('state') || '' }, k).then((ok) => { if (ok) { setViaLink(true); track('shared_report_view', { hotel }); } });
+      const outreach = q.get('utm_source') === 'outreach';
+      checkLink({ hotel, city: q.get('city') || '', state: q.get('state') || '' }, k).then((ok) => {
+        if (!ok) return;
+        setViaLink(true);
+        setFromOutreach(outreach);
+        track(outreach ? 'outreach_report_view' : 'shared_report_view', { hotel, touch: q.get('utm_content') || '' });
+      });
     }
     setTarget(hotel ? { hotel, city: q.get('city') || '', state: q.get('state') || '' } : null);
   }, []);
@@ -541,7 +550,30 @@ export default function ReportCard() {
 
   return (
     <div>
-      {viaLink && !user && (
+      {viaLink && !user && fromOutreach && (
+        <div className="panel px-5 sm:px-8 py-5 mb-6 no-print">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <p className="flex-1 min-w-[240px]">
+              <span className="font-semibold">Your online presence report for {target.hotel}.</span>{' '}
+              <span className="text-ink-60">Graded {new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })} from public data only. <a className="link" href="/methodology/">How we grade</a>. Something wrong? Tell us at the bottom of the report and we’ll fix the record.</span>
+            </p>
+            {!monthlyOpen && <button type="button" className="btn btn--primary" onClick={() => { setMonthlyOpen(true); track('outreach_monthly_click', { hotel: target.hotel }); }}>get this every month</button>}
+          </div>
+          {monthlyOpen && (
+            <div className="mt-4 max-w-[520px]">
+              <Gate target={target} ready wantsMonthly
+                title="Get this report every month"
+                blurb={`Free. On the 1st we re-grade ${target.hotel} and send what changed, where you moved against the hotels around you, and one fix. We’ll email a 6-digit code to confirm it’s you.`}
+                onUnlock={(u) => {
+                saveUser(u);
+                setUser(u);
+                track('generate_lead', { ...hotelParams(target), method: u.proof === 'unverified' ? 'unverified' : 'email_code', source: 'outreach' });
+              }} />
+            </div>
+          )}
+        </div>
+      )}
+      {viaLink && !user && !fromOutreach && (
         <div className="panel px-5 sm:px-8 py-5 mb-6 flex flex-wrap items-center gap-x-6 gap-y-3 no-print">
           <p className="flex-1 min-w-[240px]">
             <span className="font-semibold">This report was shared with you.</span>{' '}
