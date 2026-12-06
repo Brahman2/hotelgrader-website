@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 
 // The monthly report card admin. See docs/monthly-report-card.md.
 // Sign in with a code emailed to an ADMIN_EMAILS address; the session lasts 12 hours in this tab.
@@ -58,6 +58,82 @@ function SignIn({ onIn }: { onIn: () => void }) {
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return <div className="flex justify-between gap-4 py-1.5 border-b border-edge text-[14px]"><span className="text-ink-60">{label}</span><span className="text-right">{children}</span></div>;
+}
+
+function Outreach() {
+  const [batches, setBatches] = useState<any[]>([]); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const [cps, setCps] = useState(0.015);
+  const [name, setName] = useState('');
+  const [cap, setCap] = useState('40');
+  const [csv, setCsv] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<{ id: string; rows: any[] } | null>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+  const load = async () => { try { const r = await call('outreach-list'); setBatches(r.batches); setCps(r.costPerSearch); } catch (err) { setMsg((err as Error).message); } };
+  useEffect(() => { void load(); }, []);
+
+  const queued = useMemo(() => Math.max(0, csv.split(/\r?\n/).filter((l) => l.trim()).length - 1), [csv]);
+  const run = async (fn: () => Promise<void>) => { setBusy(true); setMsg(''); try { await fn(); } catch (err) { setMsg((err as Error).message); } finally { setBusy(false); } };
+  const create = (e: FormEvent) => { e.preventDefault(); void run(async () => {
+    const r = await call('outreach-create', { name, csv, capUsd: Number(cap) });
+    setMsg(`Batch started: ${r.batch.total} rows${r.truncated ? ' (cut to the first 500)' : ''}. Non-US rows are skipped until the scanner is localized. Refresh in a few minutes.`);
+    setCsv(''); await load();
+  }); };
+  const download = (id: string) => void run(async () => {
+    const r = await call('outreach-csv', { id });
+    const url = URL.createObjectURL(new Blob([r.csv], { type: 'text/csv' }));
+    const a = document.createElement('a'); a.href = url; a.download = r.filename; a.click(); URL.revokeObjectURL(url);
+  });
+  const show = (id: string) => void run(async () => { const r = await call('outreach-status', { id }); setOpen({ id, rows: r.rows }); });
+  const rescan = (id: string, all: boolean) => void run(async () => {
+    if (all && !confirm('Re-scan every row in this batch? Use this right before sending, so the emails match what the GM sees.')) return;
+    await call('outreach-rescan', { id, all }); setMsg('Re-scan started. Refresh in a few minutes.'); await load();
+  });
+  const onFile = (f?: File | null) => { if (f) void f.text().then(setCsv); };
+
+  return (
+    <section className="panel p-5">
+      <h2 className="headline text-[17px] mb-2">Outreach batches</h2>
+      <p className="text-[13px] text-ink-60">Upload a prospect CSV (Grok’s sheet exported as CSV works as is). Each US hotel is scanned and gets one outreach row: grade, rank, a strength, a safe fix for email 1, a fix for email 2 and a signed report link. Nothing is emailed from here.</p>
+      {msg && <p className="text-[14px] mt-3">{msg}</p>}
+      <form onSubmit={create} className="grid gap-2 mt-3">
+        <div className="grid sm:grid-cols-3 gap-2">
+          <input className="input" placeholder="Batch name (e.g. us-b1)" value={name} onChange={(e) => setName(e.target.value)} />
+          <label className="text-[13px] flex items-center gap-2">Spend cap ($)<input className="input w-24" value={cap} onChange={(e) => setCap(e.target.value)} inputMode="decimal" /></label>
+          <input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0])} className="text-[13px]" />
+        </div>
+        <textarea className="input font-mono text-[12px]" rows={4} placeholder="…or paste CSV here" value={csv} onChange={(e) => setCsv(e.target.value)} />
+        {queued > 0 && <p className="text-[13px] text-ink-60">{queued} rows. Worst case {queued * 24} searches, {usd(queued * 24 * cps)}. Usually 17-21 a hotel.</p>}
+        <button className="btn btn--primary justify-self-start" type="submit" disabled={busy || !csv}>scan batch</button>
+      </form>
+      {batches.length > 0 && (
+        <div className="mt-5 grid gap-2">
+          {batches.map((b) => (
+            <div key={b.id} className="border-b border-edge pb-2 text-[14px]">
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="font-semibold">{b.name}</span>
+                <span className="meta">{day(b.createdAt)} · {b.searches} searches · {usd(b.usd)} of {usd(b.capUsd)}{b.finishedAt ? ' · done' : ' · running'}{b.stoppedForCap ? ' · hit cap' : ''}</span>
+              </div>
+              <p className="text-ink-60 text-[13px]">{Object.entries(b.byStatus).map(([k, v]) => `${k}: ${v}`).join(' · ')}</p>
+              <div className="flex flex-wrap gap-2 mt-1">
+                <button className="btn" disabled={busy} onClick={() => download(b.id)}>download CSV</button>
+                <button className="btn" disabled={busy} onClick={() => show(b.id)}>rows</button>
+                {b.stoppedForCap && <button className="btn" disabled={busy} onClick={() => rescan(b.id, false)}>resume skipped</button>}
+                <button className="btn" disabled={busy} onClick={() => rescan(b.id, true)}>re-scan all before sending</button>
+              </div>
+              {open?.id === b.id && (
+                <table className="w-full mt-2 text-[13px]">
+                  <tbody>{open.rows.map((r) => <tr key={r.id} className="border-t border-edge"><td className="py-1 pr-2">{r.hotel}</td><td className="pr-2 text-ink-60">{r.city}, {r.state}</td><td className="pr-2">{r.status}</td><td className="pr-2 num">{r.grade}</td><td className="text-ink-60">{r.fix1}</td></tr>)}</tbody>
+                </table>
+              )}
+            </div>
+          ))}
+          <button className="btn justify-self-start" disabled={busy} onClick={() => void load()}>refresh</button>
+        </div>
+      )}
+    </section>
+  );
 }
 
 export default function Admin() {
@@ -168,6 +244,8 @@ export default function Admin() {
           </div>
         )}
       </section>
+
+      <Outreach />
     </div>
   );
 }
