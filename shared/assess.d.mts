@@ -30,6 +30,8 @@ export interface Check {
   source: string;
   when: string | null;
   note?: string;
+  /** True when the check reads the brand's website for a flagged hotel: shown, with no points. */
+  brandRun?: boolean;
 }
 
 export interface FunctionResult extends FunctionDef {
@@ -37,6 +39,8 @@ export interface FunctionResult extends FunctionDef {
   /** Share of this function's points that had evidence, 0..1. */
   coverage: number;
   score: number | null;
+  /** True when the whole part is run by the hotel's brand and sits out of the grade. */
+  brandRun?: boolean;
 }
 
 export interface Priority {
@@ -81,7 +85,7 @@ export interface Assessment {
   functions: FunctionResult[];
   priorities: Priority[];
   strengths: { label: string; observed: string; fn: string; value: number }[];
-  identity: { name: string; place: string; website: string; mapsUrl: string; bookingEngine: string; hotelClass: string; classSource: 'google' | 'model'; flags: string[] };
+  identity: { name: string; flag: { parent: string; site: string } | null; place: string; website: string; mapsUrl: string; bookingEngine: string; hotelClass: string; classSource: 'google' | 'model'; flags: string[] };
   choice: {
     scenario: string;
     rows: { name: string; you: boolean; rating: number | null; reviews: number | null; rate: number | null; rateNote: string }[];

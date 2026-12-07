@@ -36,6 +36,8 @@ export function summarize(audit, crawl = null, live = null) {
     coverage: Math.round(a.coverage * 100),
     version: a.version,
     keyFinding: a.headline,
+    // The brand whose website carries the hotel, when it flies a flag. Its brand-run parts sit out of the grade.
+    flag: a.identity.flag ?? null,
     rank: c?.rating_rank != null && c?.total_in_set != null ? { place: c.rating_rank, total: c.total_in_set } : null,
     market: a.choice ? {
       own: a.choice.rows.find((r) => r.you),

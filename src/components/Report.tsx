@@ -848,11 +848,11 @@ function Part({ f, n, children }: { f: FunctionResult; n: number; children?: Rea
     <section id={`fn-${f.key}`} className="scroll-mt-24">
       <div className="flex items-end justify-between gap-4 px-1 mb-3">
         <div className="min-w-0">
-          <div className="text-ink-40 text-[15px]">{n}. {f.name} <span className="meta ml-1">{f.weight} of 100 points</span></div>
+          <div className="text-ink-40 text-[15px]">{n}. {f.name} <span className="meta ml-1">{f.brandRun ? 'not graded for a flagged hotel' : `${f.weight} of 100 points`}</span></div>
           <h3 className="headline text-[20px] sm:text-[23px] mt-0.5">{GOAL[f.key] ?? f.name}</h3>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
-          <span className={`text-[13px] ${toneFor(f.score)}`}>{f.score == null ? 'not seen' : work ? `${work} to work on` : verdict(f.score).toLowerCase()}</span>
+          <span className={`text-[13px] ${f.brandRun ? 'text-ink-40' : toneFor(f.score)}`}>{f.brandRun ? 'run by your brand' : f.score == null ? 'not seen' : work ? `${work} to work on` : verdict(f.score).toLowerCase()}</span>
           <Ring score={f.score} size={40} label={`${f.name}: ${f.score ?? 'not observed'}`} />
         </div>
       </div>
@@ -874,9 +874,9 @@ function Side({ a }: { a: Assessment }) {
       <Ring score={f.score} size={30} label={`${f.name}: ${f.score ?? 'not observed'}`} />
       <span className="min-w-0">
         <span className="block truncate text-[13.5px] font-medium group-hover:text-accent">{f.name}</span>
-        <span className={`block text-[12px] leading-tight ${f.score == null ? 'text-ink-40' : toneFor(f.score)}`}>{verdict(f.score)}</span>
+        <span className={`block text-[12px] leading-tight ${f.score == null ? 'text-ink-40' : toneFor(f.score)}`}>{f.brandRun ? 'Run by your brand' : verdict(f.score)}</span>
       </span>
-      <span className="meta tabular">{f.weight} pts</span>
+      <span className="meta tabular">{f.brandRun ? 'not graded' : `${f.weight} pts`}</span>
     </a>
   ));
   return (
@@ -967,7 +967,7 @@ function Correction({ audit }: { audit: Audit }) {
 export default function Report({ audit, crawl = null, live = null, market }: { audit: Audit; crawl?: unknown | null; live?: unknown | null; market: MarketView }) {
   const a = useMemo(() => assess(audit, crawl, live), [audit, crawl, live]);
   const fnName = (key: string) => a.functions.find((f) => f.key === key)?.name ?? '';
-  const unseen = a.functions.filter((f) => f.coverage < 1 && f.notYet);
+  const unseen = a.functions.filter((f) => f.coverage < 1 && f.notYet && !f.brandRun);
   const all = a.functions.flatMap((f) => f.checks);
   const checked = all.filter((c) => c.earned != null).length;
   const work = all.filter(needsWork).length;
@@ -1049,6 +1049,15 @@ export default function Report({ audit, crawl = null, live = null, market }: { a
               : <> We placed the hotel in the <span className="text-ink">{a.identity.hotelClass.toLowerCase()}</span> class to choose comparisons. That’s our model’s estimate, not a star rating.</>)}
           </p>
           {a.siteNote && <p className="meta mt-2 max-w-[78ch]">{a.siteNote}</p>}
+          {a.identity.flag && (
+            <div className="mt-4 border border-edge-strong rounded px-4 py-3 max-w-[78ch]">
+              <div className="meta mb-1 text-accent">Graded as a {a.identity.flag.parent} hotel</div>
+              <p className="text-[14px]">
+                Your page lives on {a.identity.flag.site}, so your website, booking engine, page speed and email signup are run by {a.identity.flag.parent}. They’re left out of the grade.
+                {' '}<span className="text-ink-60">What’s graded is what the property controls: your rates against the booking sites and the hotels around you, reviews and replies, your Google listing and photos, how you show up in local search, and social.</span>
+              </p>
+            </div>
+          )}
           {a.identity.flags.length > 0 && (
             <div className="mt-4 border border-dashed border-edge-strong rounded px-4 py-3 max-w-[78ch]">
               <div className="meta mb-1">Check these: we may have matched the wrong record</div>

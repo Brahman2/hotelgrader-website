@@ -25,6 +25,24 @@ import { speedFor } from './speed.mjs';
 import { themesFor } from './themes.mjs';
 import { lookFor } from './look.mjs';
 
+import { brandOf } from '../../shared/brands.mjs';
+
+/** A Facebook page among the results of a search for the hotel's name: its handle, or ''. */
+function fbFromSearch(search, target) {
+  const words = (x) => String(x ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w.length > 2);
+  const name = words(target.hotel);
+  for (const r of search?.results ?? []) {
+    if (!r.domain?.endsWith('facebook.com')) continue;
+    const handle = String(r.link ?? '').match(/facebook\.com\/(?:p\/)?([A-Za-z0-9.\-_]+)\/?(?:[?#]|$)/)?.[1] ?? '';
+    if (!handle || /^(pages|people|groups|events|watch|login|sharer)$/i.test(handle)) continue;
+    // The page has to be this hotel's, not the brand's: its title shares the town or most of the hotel's name.
+    const title = words(r.title);
+    const shared = name.filter((w) => title.includes(w)).length;
+    if (title.includes(String(target.city ?? '').toLowerCase()) || shared >= Math.min(3, name.length)) return handle;
+  }
+  return '';
+}
+
 const DAY = 24 * 60 * 60 * 1000;
 // Searches kept back each month so a busy day can't empty the plan.
 const RESERVE = Number(process.env.SERPAPI_RESERVE || 10);
@@ -155,9 +173,11 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
   const town = [slug(target.city), slug(target.state)].join('_');
   const asks = known && target.city ? marketQueries({ city: target.city, hotelClass: prices.hotel?.hotelClass ?? null }) : [];
   const listing = prices?.hotel?.token || token;
+  const flagged = !!brandOf(site);
   const [rivals, crawl, search, ai, reviews, ads, gbp, ...market] = await Promise.all([
     known && prices.area ? cached('rival-rates-v2', key, { fresh: go, allowed: haveBudget }, () => rivalRates(prices, target)).catch(() => null) : null,
-    site ? crawlFor(site, { fresh: go }).catch(() => null) : null,
+    // A flagged hotel's page is on its brand's website, which blocks readers like ours and which the hotel doesn't run: skip it.
+    site && !flagged ? crawlFor(site, { fresh: go }).catch(() => null) : null,
     known ? cached('brand-searches-v2', key, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
     known ? cached('ai-answers-v3', key, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
     known && listing ? cached('review-reads-v3', key, { fresh: go, allowed: haveBudget }, () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY ? 2 : 1 })).catch(() => null) : null,
@@ -171,16 +191,17 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
   // Instagram and Facebook, once we know the hotel's own handles: linked from its site, or in a search for its name.
   const handles = {
     instagram: crawl?.social?.instagram?.handle || (search?.results ?? []).map((r) => (r.domain?.endsWith('instagram.com') ? r.title?.match(/\(@([A-Za-z0-9._]+)\)/)?.[1] : '')).find(Boolean) || '',
-    facebook: crawl?.social?.facebook?.handle || '',
+    // With no site to read (a flagged hotel), a Facebook page that ranks for the hotel's name and carries its town counts.
+    facebook: crawl?.social?.facebook?.handle || fbFromSearch(search, target) || '',
   };
   const social = handles.instagram || handles.facebook
     ? await cached('social-reads-v2', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null)
     : null;
-  const missing = (site && !crawl) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
+  const missing = (site && !flagged && !crawl) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
   const pending = fresh && (prices?.done === false || (slow && missing));
 
   // Page speed is read from cache only: the run is too slow for this call (see /api/speed).
-  const speed = site ? await speedFor(crawl?.finalUrl || site).catch(() => null) : null;
+  const speed = site && !flagged ? await speedFor(crawl?.finalUrl || site).catch(() => null) : null;
 
   // Review themes likewise: read from cache here, built on the side by /api/themes.
   const themes = reviews?.ok ? await themesFor(key, reviews.reviews).catch(() => null) : null;

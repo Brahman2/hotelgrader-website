@@ -4,6 +4,7 @@
 // function and answers `pending: true`; the page asks again until it's in.
 // If the background function can't be started, it runs one test inline.
 
+import { brandOf } from '../../shared/brands.mjs';
 import { clean, json } from '../lib/verify.mjs';
 import { scanFor } from '../lib/scan.mjs';
 import { speedFor, speedState, markRunning } from '../lib/speed.mjs';
@@ -19,6 +20,8 @@ export default async (req) => {
   const scan = await scanFor(target, { fresh: false }).catch(() => null);
   const site = scan?.crawl?.finalUrl || scan?.crawl?.url || scan?.live?.prices?.hotel?.link || '';
   if (!site) return json(200, { speed: null, why: 'no-site', pending: false });
+  // A flagged hotel's page is on its brand's website. Its speed isn't the hotel's to fix, so it isn't tested.
+  if (brandOf(site)) return json(200, { speed: null, why: 'brand-site', pending: false });
   if (!hasSpeedKey()) return json(200, { speed: null, why: 'no-key', pending: false });
 
   const { hit, running, failed } = await speedState(site);

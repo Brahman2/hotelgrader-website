@@ -216,6 +216,7 @@ ${s.graded ? `<table role="presentation" cellpadding="0" cellspacing="0" style="
 <td valign="bottom" style="font-family:${t.font};font-size:96px;line-height:0.9;font-weight:700;letter-spacing:-4px;color:${lead};">${e(s.letter.charAt(0))}<span style="font-size:52px;vertical-align:36px;letter-spacing:0;">${e(s.letter.slice(1))}</span></td>
 <td valign="bottom" style="padding:0 0 10px 18px;font-family:${t.num};font-size:18px;color:${t.muted};">${s.score} / 100<br><span style="font-family:${t.font};font-size:12px;">execution grade</span></td></tr></table>` : `<p style="margin:18px 0 0;font-weight:600;">Not enough evidence for a grade yet.</p>`}
 ${cover}
+${s.flag ? `<p style="margin:12px 0 0;font-size:13px;color:${t.muted};"><span style="color:${t.ink};font-weight:600;">Graded as a ${e(s.flag.parent)} hotel.</span> Your website, booking engine and page speed are run by ${e(s.flag.parent)} on ${e(s.flag.site)}, so they're left out of the grade. What's graded is what the property controls.</p>` : ''}
 ${s.keyFinding ? `<p style="margin:14px 0 0;">${e(s.keyFinding)}</p>` : ''}
 ${s.rank ? `<p style="margin:10px 0 0;color:${t.muted};"><span style="color:${t.ink};font-weight:600;">#${s.rank.place} of ${s.rank.total}</span> on Google rating in your comp set.</p>` : ''}
 <div style="margin-top:24px;">${button(t, link, 'Open the full report')}</div>
