@@ -19,6 +19,8 @@
 // Plain JavaScript so the page (Vite) and the email function (Netlify) run the
 // same code. Types are in assess.d.mts.
 
+import { brandOf, BRAND_RUN_PARTS, BRAND_RUN_CHECKS } from './brands.mjs';
+
 export const METHOD_VERSION = '2.4';
 
 /** Importance of each function, in points out of 100. */
@@ -288,13 +290,22 @@ export function assess(audit, crawl = null, live = null) {
   const out = {};
   const add = (fn, check) => { (out[fn] ??= []).push(check); };
   /** status: pass | partial | fail | unknown | na.  earned: 0..1, or null when unknown / na. */
+  // A flagged hotel's website belongs to its brand. Checks that read it are shown as the brand's, with no
+  // points attached, so they neither help the grade nor count as something we failed to see.
+  let flag = null;
+  const brandRun = (fn, id) => !!flag && (BRAND_RUN_PARTS.includes(fn) || BRAND_RUN_CHECKS.includes(`${fn}.${id}`));
   const check = (fn, id, label, max, earned, observed, source, extra = {}) => {
+    if (brandRun(fn, id)) {
+      add(fn, { id, label, max: 0, earned: null, status: 'na', observed: `Run by ${flag.parent} on ${flag.site}, which the hotel doesn’t control. Not graded.`, source: '', when: extra.when ?? when, brandRun: true });
+      return;
+    }
     const status = extra.status ?? (earned == null ? 'unknown' : earned >= 0.85 ? 'pass' : earned >= 0.5 ? 'partial' : 'fail');
     add(fn, { id, label, max, earned: earned == null ? null : Math.max(0, Math.min(1, earned)), status, observed, source, when: extra.when ?? when, note: extra.note });
   };
 
   // --- Website and booking path (21) ---
   const site = gbp?.website_url || links?.website_url || '';
+  flag = brandOf(site);
   const staleDate = (links?.stale ?? []).map((x) => x.checkin).filter(Boolean)[0] ?? '';
   check('booking', 'site-linked', 'Your Google profile links to your website', 5,
     gbp ? (gbp.has_website ? 1 : 0) : null,
@@ -817,10 +828,14 @@ export function assess(audit, crawl = null, live = null) {
     const total = checks.reduce((n, c) => n + c.max, 0) || 1;
     const seen = scoredChecks.reduce((n, c) => n + c.max, 0);
     const got = scoredChecks.reduce((n, c) => n + c.max * c.earned, 0);
-    return { ...f, checks, coverage: seen / total, score: seen > 0 ? Math.round((got / seen) * 100) : null };
+    // A part with no points left in it is run by the hotel's brand: it sits out of the grade and out of coverage.
+    const sitsOut = checks.length > 0 && checks.every((c) => c.max === 0) && checks.some((c) => c.brandRun);
+    return { ...f, checks, coverage: seen / total, score: seen > 0 ? Math.round((got / seen) * 100) : null, brandRun: sitsOut };
   });
   const seenWeight = functions.reduce((n, f) => n + f.weight * f.coverage, 0);
-  const coverage = seenWeight / 100;
+  // Coverage is measured against the parts that apply to this hotel: all of them for an independent.
+  const applicable = functions.reduce((n, f) => n + (f.brandRun ? 0 : f.weight), 0) || 100;
+  const coverage = seenWeight / applicable;
   const score = seenWeight > 0 ? Math.round(functions.reduce((n, f) => n + f.weight * f.coverage * (f.score ?? 0), 0) / seenWeight) : null;
   const graded = score != null && coverage >= MIN_COVERAGE;
 
@@ -830,6 +845,8 @@ export function assess(audit, crawl = null, live = null) {
   }
   const identity = {
     name: audit.hotelName,
+    /** The brand whose website carries this hotel, or null for an independent. */
+    flag: flag ? { parent: flag.parent, site: flag.site } : null,
     place: [audit.city, audit.state].filter(Boolean).join(', '),
     website: hostOf(site),
     mapsUrl: gbp?.google_maps_url ?? '',
@@ -1112,7 +1129,8 @@ export function assess(audit, crawl = null, live = null) {
       proof: 'Search your hotel and read the blue link.',
     });
   }
-  const priorities = cands.sort((a, b) => b.points - a.points).slice(0, 5);
+  // A flagged hotel gets no fixes for things its brand runs.
+  const priorities = cands.filter((p) => !(flag && BRAND_RUN_PARTS.includes(p.fn))).sort((a, b) => b.points - a.points).slice(0, 5);
 
   // ---------- strengths ----------
   const strengths = functions.flatMap((f) => f.checks.filter((c) => c.earned != null && c.earned >= 0.85 && c.max > 0)
@@ -1375,7 +1393,7 @@ export function assess(audit, crawl = null, live = null) {
     scannedAt: when,
     /** True when our own website collector's reading was used. */
     siteRead: !!web,
-    siteNote: crawl && !crawl.ok ? `We couldn’t read your website ourselves this time (${crawl.error || 'no answer'}), so the website checks use the older reading.` : web && !webSolid ? 'Your home page is built in the browser by script, so some website checks couldn’t be read and were left out.' : '',
+    siteNote: flag ? '' : crawl && !crawl.ok ? `We couldn’t read your website ourselves this time (${crawl.error || 'no answer'}), so the website checks use the older reading.` : web && !webSolid ? 'Your home page is built in the browser by script, so some website checks couldn’t be read and were left out.' : '',
     score: graded ? score : null,
     rawScore: score,
     letter: graded ? letterFor(score) : '-',
