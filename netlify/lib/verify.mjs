@@ -6,6 +6,7 @@
 // knows the code, and the token alone doesn't reveal it.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { isProduction } from './blobs.mjs';
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const CODE_TTL_MS = 10 * 60 * 1000;
@@ -34,6 +35,13 @@ export const escapeHtml = (s) =>
 
 /** Send one email through Resend. Returns true when Resend accepted it. */
 export async function sendMail({ to, subject, text, html, headers }) {
+  // Off the live site (deploy previews, branch deploys) mail goes only to the team's own addresses,
+  // so testing can never email a real hotel or contact.
+  if (!isProduction()) {
+    const team = [process.env.PREVIEW_MAIL_TO, process.env.MONTHLY_TEST_TO, process.env.ADMIN_EMAILS, process.env.LEADS_TO]
+      .join(',').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+    if (!team.includes(String(to).trim().toLowerCase())) { console.log(`mail held off production: ${subject}`); return false; }
+  }
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },

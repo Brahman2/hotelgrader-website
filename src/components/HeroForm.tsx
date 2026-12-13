@@ -25,7 +25,7 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }
     setValue(s.name);
     setOpen(false);
     const { city, state } = parsePlace(s);
-    window.location.href = gradeUrl(s.name, city, state);
+    window.location.href = gradeUrl(s.name, city, state, s.place_id);
   };
 
   // Debounced live search

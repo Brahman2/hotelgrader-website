@@ -15,6 +15,7 @@ import {
   sendMonthlyMail, snapshotOf, trigger,
 } from '../lib/monthly.mjs';
 import { batchCsv, createBatch, getBatch, listBatches, requeue, summaryOf } from '../lib/outreach.mjs';
+import { blobStore } from '../lib/blobs.mjs';
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const MAX_TRIES = 5;
@@ -28,8 +29,7 @@ function readSession(secret, s) {
 }
 
 async function attempts() {
-  const { getStore } = await import('@netlify/blobs');
-  return getStore({ name: 'admin-attempts', consistency: 'strong' });
+  return blobStore({ name: 'admin-attempts', consistency: 'strong' });
 }
 
 /** The sample: a real hotel's current, cached scan in the monthly template. Never spends a search. */

@@ -60,8 +60,8 @@ export interface Priority {
 
 export interface Rate { rate: number; source: string; mine?: boolean; official?: boolean; freeCancel?: boolean | null; rooms?: { name: string; rate: number }[] }
 /** One OTA on one night against your own site. status: in parity, under (the OTA is cheaper), over, or null when not compared. */
-export interface ParityRow { channel: string; listed: boolean; status: 'in' | 'under' | 'over' | null; rate?: number; direct?: number; diff?: number; room?: string; basis?: 'room' | 'lowest'; night?: string | null }
-export interface ParityView { channels: string[]; tolerance: number; compared: number; broken: number; roomMatched: boolean; nights: { night: string | null; kind: string; direct: number | null; channels: ParityRow[] }[] }
+export interface ParityRow { channel: string; listed: boolean; status: 'in' | 'ota-cheaper' | 'direct-cheaper' | 'not-comparable' | 'ota-unavailable' | 'direct-unavailable'; why?: 'tax' | 'room'; taxBasis?: 'before-tax' | 'shown'; rate?: number; direct?: number; diff?: number; room?: string; basis?: 'room' | 'lowest'; night?: string | null }
+export interface ParityView { channels: string[]; tolerance: number; compared: number; broken: number; directCheaper?: number; notComparable?: number; roomMatched: boolean; nights: { night: string | null; kind: string; direct: number | null; channels: ParityRow[] }[] }
 export interface Leak { source: string; rate: number; direct: number; diff: number; night: string | null }
 export interface NightPrices { night: string | null; kind: string; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number }
 

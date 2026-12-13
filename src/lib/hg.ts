@@ -39,8 +39,9 @@ export function parsePlace(s: HotelSuggestion): { city: string; state: string } 
 }
 
 /** Report card URL on this site for a selected hotel. */
-export function gradeUrl(hotel: string, city: string, state: string): string {
-  const q = new URLSearchParams({ hotel, city, state });
+export function gradeUrl(hotel: string, city: string, state: string, pid = ''): string {
+  // pid: the Google place the visitor picked, so the scan reads that exact property.
+  const q = new URLSearchParams({ hotel, city, state, ...(pid ? { pid } : {}) });
   return `/grade?${q.toString()}`;
 }
 
@@ -55,6 +56,21 @@ export async function fetchSuggestions(
   if (!res.ok) return [];
   const data = await res.json();
   return data?.success && Array.isArray(data.suggestions) ? data.suggestions : [];
+}
+
+/**
+ * Hotels by name for the "which hotel?" chooser. Tries the search box's suggestions first, then our own
+ * Maps lookup (/api/suggest, one search per name, cached a week) when those fail or come back empty.
+ */
+export async function findHotels(query: string, signal?: AbortSignal): Promise<HotelSuggestion[]> {
+  const first = await fetchSuggestions(query, signal).catch(() => [] as HotelSuggestion[]);
+  if (first.length) return first;
+  try {
+    const res = await fetch(`/api/suggest?q=${encodeURIComponent(query)}`, { signal });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.predictions) ? data.predictions : [];
+  } catch { return []; }
 }
 
 // ---------- Grade ----------
@@ -174,14 +190,14 @@ export interface OwnScan {
  * It comes back in stages, so this asks again while the server says more is pending, and reports each stage
  * to `onProgress` as it lands. Null when it couldn't be reached.
  */
-export async function fetchScan(hotel: string, city: string, state: string, signal?: AbortSignal, onProgress?: (scan: OwnScan) => void): Promise<OwnScan | null> {
+export async function fetchScan(hotel: string, city: string, state: string, signal?: AbortSignal, onProgress?: (scan: OwnScan) => void, pid = ''): Promise<OwnScan | null> {
   let last: OwnScan | null = null;
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const res = await fetch('/api/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hotel, city, state }),
+        body: JSON.stringify({ hotel, city, state, ...(pid ? { pid } : {}) }),
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000),
       });
       if (!res.ok) return last;

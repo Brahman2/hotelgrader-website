@@ -5,12 +5,13 @@
 
 import { searchesLeft } from '../../scanner/serpapi.mjs';
 import { sendMail } from './verify.mjs';
+import { blobStore } from './blobs.mjs';
 
 /** Below this many searches left, the daily check emails a warning. */
 export const LOW_SEARCHES = Number(process.env.SERPAPI_ALERT_AT || 500);
 
 async function alerts() {
-  try { const { getStore } = await import('@netlify/blobs'); return getStore({ name: 'alerts', consistency: 'strong' }); } catch { return null; }
+  try { return blobStore({ name: 'alerts', consistency: 'strong' }); } catch { return null; }
 }
 
 /** Email the team about the search budget, once a day per level ('low' or 'out'). Returns true if sent. */

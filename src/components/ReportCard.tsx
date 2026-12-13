@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HG_API, fetchLook, fetchScan, fetchSpeed, fetchThemes, runAudit, type Audit, type OwnScan } from '../lib/hg';
+import { HG_API, fetchLook, fetchScan, fetchSpeed, findHotels, fetchThemes, gradeUrl, parsePlace, runAudit, type Audit, type HotelSuggestion, type OwnScan } from '../lib/hg';
 import { assess, compSet } from '../../shared/assess.mjs';
 import { checkLink, loadUser, saveUser, sendReport, shareLink, type User } from '../lib/verify';
 import { hotelParams, track } from '../lib/track';
@@ -22,7 +22,7 @@ import Scanner, { type Blip } from './Scanner';
 const MAILED_KEY = 'hg-mailed';
 const LEADS_KEY = 'hg-leads';
 
-type Target = { hotel: string; city: string; state: string };
+type Target = { hotel: string; city: string; state: string; pid?: string };
 type Rival = { n: number; name: string; rating?: number; reviews?: number; lat?: number | null; lng?: number | null };
 
 function readStore(key: string): string {
@@ -284,9 +284,10 @@ function ScanScreen({ target, elapsed, ready, settled, slow, locked, market, pee
     <div className="max-w-[1120px] mx-auto grid grid-cols-1 md:grid-cols-[minmax(0,340px)_1fr] gap-6 md:gap-8 items-start">
       <div className="panel p-6 sm:p-7 md:sticky md:top-20">
         <p className="label label--accent" role="status" aria-live="polite">
-          <span className="dark-only">$ </span>{settled ? 'scan complete' : ready ? `first reading ready, still scanning (${elapsed}s)` : `scanning (${elapsed}s)`}
+          <span className="dark-only">$ </span>{settled ? 'scan complete' : ready ? `almost done, still scanning (${elapsed}s)` : `scanning (${elapsed}s)`}
         </p>
         <h1 className="headline text-[22px] sm:text-[26px] mt-2">{target.hotel}</h1>
+        <a className="link text-[13px]" href={`/grade?choose=${encodeURIComponent(target.hotel)}`}>not this hotel?</a>
         <ol className="steps list-none m-0 p-0 mt-6">
           {stages.map(([t, text], i) => (
             <li key={t} className={i < current ? 'is-done' : i === current ? 'is-now' : ''}>
@@ -300,6 +301,54 @@ function ScanScreen({ target, elapsed, ready, settled, slow, locked, market, pee
           : <p className="meta mt-6">{slow ? 'This scan takes about two minutes. Keep this tab open.' : 'The first reading takes about fifteen seconds. Keep this tab open.'}</p>}
       </div>
       <Findings peek={peek} market={market} target={target} ready={ready} shot={shot} />
+    </div>
+  );
+}
+
+/**
+ * Which hotel? Shown when a name could be several hotels (no town given), when the visitor asks to change
+ * the hotel, or when the hotel listing and the place picked turned out to be different properties.
+ * Nothing is scanned until one is picked, so no report mixes two hotels.
+ */
+function Chooser({ name, reason, detail }: { name: string; reason: 'need-location' | 'change' | 'conflict'; detail?: string }) {
+  const [items, setItems] = useState<HotelSuggestion[] | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    findHotels(name, ctrl.signal).then((x) => setItems(x)).catch(() => setItems([]));
+    track('identity_choice_shown', { hotel: name, reason });
+    return () => ctrl.abort();
+  }, [name, reason]);
+  const pick = (s: HotelSuggestion) => {
+    const { city, state } = parsePlace(s);
+    track('identity_choice_made', { hotel: s.name, reason });
+    window.location.href = gradeUrl(s.name, city, state, s.place_id);
+  };
+  return (
+    <div className="max-w-[640px] mx-auto py-14">
+      <h1 className="headline text-[26px] sm:text-[30px]">
+        {reason === 'conflict' ? <>We couldn’t confirm which {name} this is.</> : reason === 'change' ? <>Pick the right hotel.</> : <>Which {name}?</>}
+      </h1>
+      <p className="text-ink-60 mt-3 text-[15px]">
+        {reason === 'conflict'
+          ? (detail || 'Google’s hotel listing and the place you picked point to different properties. We don’t grade until we’re sure every reading is about one hotel.')
+          : 'Several hotels can share a name. Pick the one you mean, so every reading in the report is about that property.'}
+      </p>
+      {items === null ? <p className="meta mt-6">Looking up hotels named {name}…</p> : items.length > 0 ? (
+        <ul className="list-none m-0 p-0 mt-6 border-t border-edge">
+          {items.slice(0, 8).map((s) => (
+            <li key={s.place_id} className="border-b border-edge">
+              <button type="button" className="w-full text-left py-3.5 px-1 hover:bg-[var(--surface-2,transparent)]" onClick={() => pick(s)}>
+                <span className="font-semibold block">{s.name}</span>
+                <span className="text-ink-60 text-[14px]">{s.secondary_text}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-ink-60 mt-6">No hotel by that name came up. Try searching again.</p>}
+      <div className="mt-8">
+        <p className="meta mb-2">Or search for another hotel</p>
+        <HeroForm />
+      </div>
     </div>
   );
 }
@@ -334,6 +383,9 @@ export default function ReportCard() {
   const [share, setShare] = useState(''); // link that opens this report without the gate
   // Opened from a grade-first outreach email (utm_source=outreach on a signed link).
   const [fromOutreach, setFromOutreach] = useState(false);
+  // ?choose=<name>: the visitor asked to change the hotel. identityIssue: the scan couldn't confirm one property.
+  const [choose, setChoose] = useState('');
+  const [identityIssue, setIdentityIssue] = useState<{ status: string; detail?: string } | null>(null);
   const [monthlyOpen, setMonthlyOpen] = useState(false);
   // Before the report exists, the scan screen maps the comparison set from the scan's first stage.
   const market = useMarket(target, audit ?? peek?.base ?? null, live ?? peek?.live ?? null);
@@ -352,7 +404,8 @@ export default function ReportCard() {
         track(outreach ? 'outreach_report_view' : 'shared_report_view', { hotel, touch: q.get('utm_content') || '' });
       });
     }
-    setTarget(hotel ? { hotel, city: q.get('city') || '', state: q.get('state') || '' } : null);
+    setChoose((q.get('choose') || '').trim());
+    setTarget(hotel ? { hotel, city: q.get('city') || '', state: q.get('state') || '', pid: q.get('pid') || '' } : null);
   }, []);
 
   // Ask for the page speed run once the scan knows the website, unless the scan already carried one.
@@ -400,6 +453,8 @@ export default function ReportCard() {
 
   useEffect(() => {
     if (!target) return;
+    // No town and no picked place: the chooser asks which hotel first, and nothing is scanned.
+    if (!target.city && !target.pid) return;
     const ctrl = new AbortController();
     setError('');
     setSpeed(null);
@@ -433,8 +488,18 @@ export default function ReportCard() {
 
     // The grade comes from our own scan, which returns in stages over about fifteen seconds. Show the first
     // stage that can carry a grade, marked as still filling in, and settle when the last stage lands.
+    // Different properties behind one name: stop, and let the visitor pick. Never grade a mix.
+    const unsure = (s: OwnScan | null) => {
+      const st = (s as any)?.identity?.status;
+      if (st !== 'conflict' && st !== 'need-location') return false;
+      const id = (s as any).identity;
+      setIdentityIssue({ status: st, detail: st === 'conflict' && id.name ? `Google’s hotel listing for this search is “${id.name}”${id.address ? ` at ${id.address}` : ''}, which doesn’t match the place you picked. Pick the hotel to grade.` : undefined });
+      track('identity_unconfirmed', { ...hotelParams(target), status: st, reason: id.reason ?? '' });
+      window.clearInterval(tick);
+      return true;
+    };
     fetchScan(...where, ctrl.signal, (s) => {
-      if (ctrl.signal.aborted) return;
+      if (ctrl.signal.aborted || unsure(s)) return;
       setPeek(s);
       if (s.pending && !shown && carries(s)) {
         shown = true;
@@ -444,8 +509,8 @@ export default function ReportCard() {
         setPrelim(true);
         track('grade_preview', { ...hotelParams(target), seconds: Math.round((Date.now() - started) / 1000) });
       }
-    }).then(async (s) => {
-      if (ctrl.signal.aborted) return;
+    }, target.pid || '').then(async (s) => {
+      if (ctrl.signal.aborted || unsure(s)) return;
       if (carries(s)) { finish(s!.base!, s, 'own'); return; }
       // Our scan couldn't carry a grade (the search budget is spent, or the hotel wasn't matched on Google).
       // Fall back to the older grading API, which takes about two minutes.
@@ -453,7 +518,7 @@ export default function ReportCard() {
       try {
         const a = await runAudit(...where, ctrl.signal);
         // That scan knows the hotel's website, so ours can now read it. Ask once more.
-        const again = (await fetchScan(...where, ctrl.signal, (x) => { if (!ctrl.signal.aborted) setPeek(x); })) ?? s;
+        const again = (await fetchScan(...where, ctrl.signal, (x) => { if (!ctrl.signal.aborted) setPeek(x); }, target.pid || '')) ?? s;
         if (!ctrl.signal.aborted) finish(a, again, 'fallback');
       } catch (e: any) {
         if (e?.name === 'AbortError' || ctrl.signal.aborted) return;
@@ -465,8 +530,20 @@ export default function ReportCard() {
     return () => { ctrl.abort(); window.clearInterval(tick); };
   }, [target, attempt]);
 
-  // The grade is settled once the scan's last stage is in and the two slower readings have answered.
+  // The grade is settled once the scan's last stage is in and the slower readings have answered.
   const settling = !!audit && (prelim || !speedDone || !themesDone || !lookDone);
+  // No grade is shown until it is settled, so it never jumps (a first stage once showed 100 A+ before
+  // settling at 87). The slower readings (page speed, review themes, the photo read) run as background
+  // jobs that can stall, so once the scan itself is in they get 75 seconds, then the report opens and
+  // says what is still being read.
+  const [waitOver, setWaitOver] = useState(false);
+  useEffect(() => {
+    setWaitOver(false);
+    if (!audit || prelim) return;
+    const t = window.setTimeout(() => setWaitOver(true), 75000);
+    return () => window.clearTimeout(t);
+  }, [audit, prelim]);
+  const holding = !!audit && (prelim || (settling && !waitOver));
 
   // Log the lead for every hotel an unlocked visitor grades.
   useEffect(() => {
@@ -492,6 +569,9 @@ export default function ReportCard() {
   }, [target, audit, settling, user, viaLink]);
 
   if (target === undefined) return <div className="min-h-[420px]" />;
+  if (choose) return <Chooser name={choose} reason="change" />;
+  if (target && !target.city && !target.pid && !viaLink) return <Chooser name={target.hotel} reason="need-location" />;
+  if (target && identityIssue) return <Chooser name={target.hotel} reason={identityIssue.status === 'conflict' ? 'conflict' : 'need-location'} detail={identityIssue.detail} />;
 
   if (target === null) {
     return (
@@ -516,7 +596,7 @@ export default function ReportCard() {
     );
   }
 
-  if (!audit || (!user && !viaLink)) {
+  if (!audit || holding || (!user && !viaLink)) {
     return (
       <ScanScreen
         shot={(speed as any)?.screenshot || ''}
@@ -587,14 +667,14 @@ export default function ReportCard() {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <span className="scan-dot" aria-hidden="true" />
             <p className="flex-1 min-w-[240px] text-[14px]">
-              <span className="font-semibold">First reading. The grade can still move.</span>{' '}
-              <span className="text-ink-60">{prelim ? 'Prices, your website and the hotels around you are in. Search, reviews and ads are still being read.' : 'Page speed, review themes and your photos are still being read.'} Usually under a minute.</span>
+              <span className="font-semibold">Still reading {[!speedDone && 'page speed', !themesDone && 'review themes', !lookDone && 'your photos'].filter(Boolean).join(', ') || 'the last checks'}.</span>{' '}
+              <span className="text-ink-60">Those checks aren’t in the grade yet. It will update when they land.</span>
             </p>
             <span className="meta tabular">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
           </div>
         </div>
       )}
-      <Report audit={audit} crawl={crawl ?? null} live={liveAll} market={market} />
+      <Report audit={audit} crawl={crawl ?? null} live={liveAll} market={market} changeHref={`/grade?choose=${encodeURIComponent(target.hotel)}`} />
       <div className="flex flex-wrap gap-3 mt-5 no-print">
         <button type="button" className="btn" onClick={() => {
           track('share', { method: 'linkedin', content_type: 'report', item_id: target.hotel });

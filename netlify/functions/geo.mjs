@@ -4,10 +4,12 @@
 
 import { json } from '../lib/verify.mjs';
 import { needsOptIn } from '../lib/contacts.mjs';
+import { deployContext } from '../lib/blobs.mjs';
 
 export default async (_req, context) => {
   const country = context?.geo?.country?.code ?? '';
-  return json(200, { optInRequired: needsOptIn(country) });
+  // `env` says which deploy answered (production, deploy-preview…): lets the team confirm test runs are kept apart.
+  return json(200, { optInRequired: needsOptIn(country), env: deployContext() || 'unknown' });
 };
 
 export const config = { path: '/api/geo' };

@@ -4,13 +4,13 @@
 
 import { scanSpeed, hasSpeedKey } from '../../scanner/speed.mjs';
 import { publicUrl } from '../../scanner/site.mjs';
+import { blobStore } from './blobs.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 
 async function store() {
   try {
-    const { getStore } = await import('@netlify/blobs');
-    return getStore('speed-scans-v2');
+    return blobStore('speed-scans-v2');
   } catch { return null; }
 }
 

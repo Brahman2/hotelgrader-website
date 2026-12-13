@@ -12,10 +12,10 @@ import { reportLink } from './report.mjs';
 import { eligible, listContacts, unsubscribeLink } from './contacts.mjs';
 import { monthlyEmail, TEMPLATE_VERSION } from './email.mjs';
 import { tipFor } from './tips.mjs';
+import { blobStore } from './blobs.mjs';
 
 async function store(name) {
-  const { getStore } = await import('@netlify/blobs');
-  return getStore({ name, consistency: 'strong' });
+  return blobStore({ name, consistency: 'strong' });
 }
 /** null when the key doesn't exist; throws when the store can't be read. */
 async function getJSON(name, key) { return (await (await store(name)).get(key, { type: 'json' })) ?? null; }

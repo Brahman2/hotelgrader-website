@@ -215,33 +215,41 @@ function Prices({ a }: { a: Assessment }) {
   const par = p.parity;
   const pn = (par?.nights ?? []).slice(0, 2);
   const pct = (d?: number) => `${Math.round(Math.abs(d ?? 0) * 100)}%`;
-  const broken = (par?.nights ?? []).flatMap((n) => n.channels.filter((c) => c.status === 'under'));
+  const broken = (par?.nights ?? []).flatMap((n) => n.channels.filter((c) => c.status === 'ota-cheaper'));
   const brokenNames = [...new Set(broken.map((c) => c.channel))];
+  const cheaper = (par?.nights ?? []).flatMap((n) => n.channels.filter((c) => c.status === 'direct-cheaper'));
   const leaks = p.leakage ?? [];
   const cell = (c: ParityRow) => {
-    if (!c.listed) return <span className="text-ink-40">no rate shown</span>;
-    if (!c.status) return <span className="text-ink-60 num">{c.rate != null ? usd(c.rate) : ''}</span>;
+    if (c.status === 'ota-unavailable') return <span className="text-ink-40">no rate shown</span>;
+    if (c.status === 'direct-unavailable') return <span className="text-ink-60 num">{c.rate != null ? usd(c.rate) : ''}</span>;
     return (
       <>
         <span className="num text-ink">{usd(c.rate!)}</span>{' '}
         {c.status === 'in' ? <span className="grade--a">in parity</span>
-          : c.status === 'under' ? <span className="grade--f">{pct(c.diff)} below you</span>
-            : <span className="text-ink-60">{pct(c.diff)} above you</span>}
+          : c.status === 'ota-cheaper' ? <span className="grade--f">{pct(c.diff)} below you</span>
+            : c.status === 'direct-cheaper' ? <span className="text-ink-60">you’re {pct(c.diff)} cheaper</span>
+              : <span className="text-ink-40">{c.why === 'tax' ? 'not comparable: taxes shown on one side only' : 'not comparable: likely a different room'}</span>}
         {c.basis === 'room' && c.room ? <span className="block text-[12px] text-ink-40 truncate">{c.room}</span> : null}
+        {c.taxBasis === 'before-tax' && c.direct != null ? <span className="block text-[12px] text-ink-40">before taxes and fees, against your {usd(c.direct)}</span> : null}
       </>
     );
   };
   return (
     <Section id="rates" title={pn.length >= 2 ? 'Rate parity on two nights' : 'Rate parity'}
-      kicker="Your own site against Booking.com, Expedia and Priceline for the same night, read from Google’s hotel search. Within 1% is parity. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site.">
+      kicker="Your own site against Booking.com, Expedia and Priceline for the same night, read from Google’s hotel search. Within 1% is parity. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.">
       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] gap-8 items-start">
         <div>
           {!p.direct ? (
             <p className="text-ink-60 text-[14px]">We found {p.rows.length} rates for the same night and couldn’t tell which one is your own site’s, so parity couldn’t be checked.</p>
           ) : !par || par.compared === 0 ? (
             <p className="headline text-[21px] sm:text-[25px]">None of Booking.com, Expedia or Priceline showed a rate, so parity couldn’t be checked.</p>
+          ) : broken.length === 0 && cheaper.length ? (
+            <>
+              <p className="headline text-[21px] sm:text-[25px]">No major OTA undercut you. <span className="grade--a">Your own site was cheaper</span> on {cheaper.length} of {par.compared} checks.</p>
+              <p className="text-ink-60 text-[14px] mt-3">That favours direct booking, but it isn’t parity: check it’s intended, and that the OTA rate isn’t a different room, package or tax basis.</p>
+            </>
           ) : broken.length === 0 ? (
-            <p className="headline text-[21px] sm:text-[25px]">The major OTAs are <span className="grade--a">in parity</span> with your own site.</p>
+            <p className="headline text-[21px] sm:text-[25px]">The major OTAs are <span className="grade--a">in parity</span> with your own site, within 1%.</p>
           ) : (
             <>
               <p className="headline text-[21px] sm:text-[25px]">
@@ -964,7 +972,7 @@ function Correction({ audit }: { audit: Audit }) {
   );
 }
 
-export default function Report({ audit, crawl = null, live = null, market }: { audit: Audit; crawl?: unknown | null; live?: unknown | null; market: MarketView }) {
+export default function Report({ audit, crawl = null, live = null, market, changeHref = '' }: { audit: Audit; crawl?: unknown | null; live?: unknown | null; market: MarketView; changeHref?: string }) {
   const a = useMemo(() => assess(audit, crawl, live), [audit, crawl, live]);
   const fnName = (key: string) => a.functions.find((f) => f.key === key)?.name ?? '';
   const unseen = a.functions.filter((f) => f.coverage < 1 && f.notYet && !f.brandRun);
@@ -1006,6 +1014,7 @@ export default function Report({ audit, crawl = null, live = null, market }: { a
             <h1 className="text-[19px] font-semibold mt-5">{audit.hotelName}</h1>
             <p className="text-ink-60 text-[14px]">
               {[a.identity.place, a.identity.website, a.identity.bookingEngine && `books through ${a.identity.bookingEngine}`].filter(Boolean).join(' · ')}
+              {changeHref && <> · <a className="link no-print" href={changeHref}>not this hotel?</a></>}
             </p>
             {a.priorities.length > 0 && (
               <ul className="list-none m-0 p-0 mt-5 space-y-2.5">

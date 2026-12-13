@@ -13,7 +13,8 @@ export default async (req) => {
   try { body = await req.json(); } catch { return json(400, { error: 'Bad request.' }); }
   const hotel = clean(body.hotel).slice(0, 120);
   if (hotel.length < 3) return json(400, { error: 'Bad request.' });
-  const scan = await scanFor({ hotel, city: clean(body.city).slice(0, 80), state: clean(body.state).slice(0, 80) }).catch(() => null);
+  const pid = /^[A-Za-z0-9_-]{10,300}$/.test(String(body.pid ?? '')) ? String(body.pid) : '';
+  const scan = await scanFor({ hotel, city: clean(body.city).slice(0, 80), state: clean(body.state).slice(0, 80), pid }).catch(() => null);
   return json(200, { scan });
 };
 
