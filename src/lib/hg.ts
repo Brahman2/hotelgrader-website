@@ -58,6 +58,21 @@ export async function fetchSuggestions(
   return data?.success && Array.isArray(data.suggestions) ? data.suggestions : [];
 }
 
+/**
+ * Hotels by name for the "which hotel?" chooser. Tries the search box's suggestions first, then our own
+ * Maps lookup (/api/suggest, one search per name, cached a week) when those fail or come back empty.
+ */
+export async function findHotels(query: string, signal?: AbortSignal): Promise<HotelSuggestion[]> {
+  const first = await fetchSuggestions(query, signal).catch(() => [] as HotelSuggestion[]);
+  if (first.length) return first;
+  try {
+    const res = await fetch(`/api/suggest?q=${encodeURIComponent(query)}`, { signal });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.predictions) ? data.predictions : [];
+  } catch { return []; }
+}
+
 // ---------- Grade ----------
 
 export interface Metric {

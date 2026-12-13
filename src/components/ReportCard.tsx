@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HG_API, fetchLook, fetchScan, fetchSpeed, fetchSuggestions, fetchThemes, gradeUrl, parsePlace, runAudit, type Audit, type HotelSuggestion, type OwnScan } from '../lib/hg';
+import { HG_API, fetchLook, fetchScan, fetchSpeed, findHotels, fetchThemes, gradeUrl, parsePlace, runAudit, type Audit, type HotelSuggestion, type OwnScan } from '../lib/hg';
 import { assess, compSet } from '../../shared/assess.mjs';
 import { checkLink, loadUser, saveUser, sendReport, shareLink, type User } from '../lib/verify';
 import { hotelParams, track } from '../lib/track';
@@ -314,7 +314,7 @@ function Chooser({ name, reason, detail }: { name: string; reason: 'need-locatio
   const [items, setItems] = useState<HotelSuggestion[] | null>(null);
   useEffect(() => {
     const ctrl = new AbortController();
-    fetchSuggestions(name, ctrl.signal).then((x) => setItems(x)).catch(() => setItems([]));
+    findHotels(name, ctrl.signal).then((x) => setItems(x)).catch(() => setItems([]));
     track('identity_choice_shown', { hotel: name, reason });
     return () => ctrl.abort();
   }, [name, reason]);
