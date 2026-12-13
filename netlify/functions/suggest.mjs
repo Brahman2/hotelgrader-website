@@ -15,7 +15,7 @@ const LODGING = /hotel|inn|resort|motel|lodge|suites|bed|b&b|hostel|guest|villa|
 export default async (req) => {
   const q = String(new URL(req.url).searchParams.get('q') ?? '').trim().replace(/\s+/g, ' ').slice(0, 100);
   if (q.length < 3) return json(400, { error: 'Bad request.' });
-  const s = await blobStore('suggest-v1');
+  const s = await blobStore('suggest-v2');
   const key = slug(q);
   try {
     const hit = s ? await s.get(key, { type: 'json' }) : null;
@@ -25,10 +25,11 @@ export default async (req) => {
   const left = await searchesLeft();
   if (left != null && left < RESERVE) return json(200, { predictions: [], limited: true });
   const r = await search({ engine: 'google_maps', type: 'search', q, hl: 'en', gl: 'us' });
-  if (!r.ok) return json(200, { predictions: [] });
+  if (!r.ok) return json(200, { predictions: [], error: r.error });
   const list = [r.data.place_results, ...(Array.isArray(r.data.local_results) ? r.data.local_results : [])].filter(Boolean);
+  const kind = (p) => [p.type, ...(Array.isArray(p.types) ? p.types : []), p.title].flat().filter(Boolean).join(' ');
   const predictions = list
-    .filter((p) => p.place_id && p.title && LODGING.test(`${p.type ?? ''} ${(p.types ?? []).join(' ')}`))
+    .filter((p) => p.place_id && p.title && LODGING.test(kind(p)))
     .slice(0, 8)
     .map((p) => {
       // "136 E Grayson St, San Antonio, TX 78215" -> "San Antonio, TX, USA", the search box's own form.
@@ -38,8 +39,9 @@ export default async (req) => {
       const secondary = us ? [...parts.slice(0, -1), last.slice(0, 2), 'USA'].join(', ') : parts.join(', ');
       return { name: p.title, place_id: p.place_id, description: `${p.title}, ${secondary}`, secondary_text: secondary };
     });
-  try { if (s) await s.setJSON(key, { at: new Date().toISOString(), predictions }); } catch { /* best effort */ }
-  return json(200, { predictions });
+  // An empty answer isn't kept: the next visitor tries again.
+  try { if (s && predictions.length) await s.setJSON(key, { at: new Date().toISOString(), predictions }); } catch { /* best effort */ }
+  return json(200, { predictions, seen: list.length, kinds: list.slice(0, 3).map(kind) });
 };
 
 export const config = {
