@@ -39,8 +39,9 @@ export function parsePlace(s: HotelSuggestion): { city: string; state: string } 
 }
 
 /** Report card URL on this site for a selected hotel. */
-export function gradeUrl(hotel: string, city: string, state: string): string {
-  const q = new URLSearchParams({ hotel, city, state });
+export function gradeUrl(hotel: string, city: string, state: string, pid = ''): string {
+  // pid: the Google place the visitor picked, so the scan reads that exact property.
+  const q = new URLSearchParams({ hotel, city, state, ...(pid ? { pid } : {}) });
   return `/grade?${q.toString()}`;
 }
 
@@ -174,14 +175,14 @@ export interface OwnScan {
  * It comes back in stages, so this asks again while the server says more is pending, and reports each stage
  * to `onProgress` as it lands. Null when it couldn't be reached.
  */
-export async function fetchScan(hotel: string, city: string, state: string, signal?: AbortSignal, onProgress?: (scan: OwnScan) => void): Promise<OwnScan | null> {
+export async function fetchScan(hotel: string, city: string, state: string, signal?: AbortSignal, onProgress?: (scan: OwnScan) => void, pid = ''): Promise<OwnScan | null> {
   let last: OwnScan | null = null;
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const res = await fetch('/api/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hotel, city, state }),
+        body: JSON.stringify({ hotel, city, state, ...(pid ? { pid } : {}) }),
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000),
       });
       if (!res.ok) return last;

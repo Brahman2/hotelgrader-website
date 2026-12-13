@@ -6,14 +6,15 @@
 import { search } from './serpapi.mjs';
 import { sameHotel } from './prices.mjs';
 
-export async function googleProfile({ hotel, city, state }) {
+export async function googleProfile({ hotel, city, state, pid = '' }) {
   const q = [hotel, city, state].filter(Boolean).join(', ');
-  const r = await search({ engine: 'google_maps', type: 'search', q, hl: 'en', gl: 'us' });
+  // With the place the visitor picked from the search box, read that exact place: no guessing by name.
+  const r = await search(pid ? { engine: 'google_maps', place_id: pid, hl: 'en', gl: 'us' } : { engine: 'google_maps', type: 'search', q, hl: 'en', gl: 'us' });
   if (!r.ok) return { ok: false, error: r.error, searches: 0 };
   const d = r.data;
   // One clear match comes back as the place itself; otherwise as a list to pick from.
   const candidates = [d.place_results, ...(Array.isArray(d.local_results) ? d.local_results : [])].filter(Boolean);
-  const p = candidates.find((x) => sameHotel(x.title ?? '', hotel)) ?? null;
+  const p = (pid ? d.place_results : null) ?? candidates.find((x) => sameHotel(x.title ?? '', hotel)) ?? null;
   return {
     ok: true,
     searches: 1,
@@ -22,7 +23,14 @@ export async function googleProfile({ hotel, city, state }) {
     found: !!p,
     name: p?.title ?? '',
     unclaimed: p ? p.unclaimed_listing === true : null,
-    placeId: p?.place_id ?? null,
+    placeId: p?.place_id ?? (pid || null),
+    byPlaceId: !!pid,
+    // Where the place is and how to reach it: what the hotel listing is checked against (scanner/identity.mjs).
+    address: String(p?.address ?? '').slice(0, 200),
+    lat: p?.gps_coordinates?.latitude ?? null,
+    lng: p?.gps_coordinates?.longitude ?? null,
+    website: String(p?.website ?? '').slice(0, 300),
+    phone: String(p?.phone ?? '').slice(0, 40),
     type: p?.type ?? '',
     rating: p?.rating ?? null,
     reviews: p?.reviews ?? null,

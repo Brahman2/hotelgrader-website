@@ -26,6 +26,7 @@ import { themesFor } from './themes.mjs';
 import { lookFor } from './look.mjs';
 
 import { brandOf } from '../../shared/brands.mjs';
+import { matchIdentity, stripPlace } from '../../scanner/identity.mjs';
 import { blobStore, isProduction } from './blobs.mjs';
 
 /** A Facebook page among the results of a search for the hotel's name: its handle, or ''. */
@@ -130,10 +131,15 @@ export async function rivalRates(prices, target) {
  * Returns { base, crawl, live: { prices, rivals, search, ai, market, ... }, pending, limited }.
  * `base` is an empty scan in the grading API's shape, so the assessment can run on our evidence alone.
  */
-export async function scanFor({ hotel, city, state }, { fresh = true, monthly = false } = {}) {
-  const target = { hotel: String(hotel ?? '').trim(), city: String(city ?? '').trim(), state: String(state ?? '').trim() };
-  const empty = { base: null, crawl: null, live: { prices: null, search: null, ai: null, market: null, speed: null, reviews: null, themes: null, look: null, social: null, ads: null, gbp: null }, pending: false, limited: '' };
+export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, monthly = false } = {}) {
+  const c0 = String(city ?? '').trim(), s0 = String(state ?? '').trim();
+  // A town typed into the name ("Hotel Emma San Antonio") is dropped, so name checks judge the hotel's own name.
+  const target = { hotel: stripPlace(String(hotel ?? '').trim(), c0, s0), city: c0, state: s0 };
+  pid = String(pid ?? '').trim();
+  const empty = { base: null, crawl: null, live: { prices: null, search: null, ai: null, market: null, speed: null, reviews: null, themes: null, look: null, social: null, ads: null, gbp: null }, pending: false, limited: '', identity: null };
   if (!target.hotel) return empty;
+  // A name with no town and no picked place could be any of several hotels. Spend nothing: the page asks which.
+  if (!target.city && !pid) return { ...empty, identity: { status: 'need-location' } };
   const key = scanKey(target);
   const started = Date.now();
 
@@ -184,7 +190,7 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
     known && listing ? cached('review-reads-v3', key, { fresh: go, allowed: haveBudget }, () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY ? 2 : 1 })).catch(() => null) : null,
     known && ADS_ON ? cached('ad-reads-v1', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site })).catch(() => null) : null,
     // Read even when Google's hotel search can't find the hotel: a missing profile is the finding then.
-    hasKey() ? cached('gbp-reads-v1', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => googleProfile(target)).catch(() => null) : null,
+    hasKey() ? cached('gbp-reads-v2', pid ? `${key}_${pid}` : key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => googleProfile({ ...target, pid })).catch(() => null) : null,
     ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => townRanking(target, sampleNights()[0])).catch(() => null)] : []),
     ...asks.map((query) => cached('market-searches-v2', `${town}_${slug(query)}`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => marketSearch({ ...target, query })).catch(() => null)),
   ]);
@@ -198,7 +204,7 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
   const social = handles.instagram || handles.facebook
     ? await cached('social-reads-v2', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null)
     : null;
-  const missing = (site && !flagged && !crawl) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
+  const missing = (site && !flagged && !crawl) || (hasKey() && !gbp) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
   const pending = fresh && (prices?.done === false || (slow && missing));
 
   // Page speed is read from cache only: the run is too slow for this call (see /api/speed).
@@ -209,9 +215,21 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
   // The photo and positioning read likewise: cache only here, built on the side by /api/look.
   const look = await lookFor(key, null, target).catch(() => null);
 
-  const base = prices?.ok || crawl?.ok ? {
+  // Identity: the hotel listing (prices, comp set, reviews) and the Maps place (what the visitor picked)
+  // must be one property. On a conflict no grade is made; the page asks the visitor to pick the hotel.
+  const lh = prices?.hotel;
+  const identity = {
+    ...matchIdentity(lh ? { name: lh.name, lat: lh.lat, lng: lh.lng, link: lh.link, phone: lh.phone } : null,
+      gbp?.ok && gbp.found ? { name: gbp.name, lat: gbp.lat, lng: gbp.lng, website: gbp.website, phone: gbp.phone } : null),
+    name: lh?.name ?? gbp?.name ?? target.hotel, address: lh?.address || gbp?.address || '',
+    lat: lh?.lat ?? gbp?.lat ?? null, lng: lh?.lng ?? gbp?.lng ?? null,
+    token: lh?.token ?? '', placeId: gbp?.placeId ?? (pid || null), website: site || gbp?.website || '',
+    asked: target.hotel,
+  };
+  const conflict = identity.status === 'conflict';
+  const base = !conflict && (prices?.ok || crawl?.ok) ? {
     hotelName: target.hotel, city: target.city, state: target.state, categories: {},
     _meta: { ownScan: true, generatedAt: prices?.fetchedAt ?? crawl?.fetchedAt ?? new Date().toISOString() },
   } : null;
-  return { base, crawl, live: { prices, rivals: rivals?.ok ? rivals : null, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, look, social: social?.ok ? social : null, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, limited };
+  return { identity, base, crawl, live: { prices, rivals: rivals?.ok ? rivals : null, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, look, social: social?.ok ? social : null, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, limited };
 }

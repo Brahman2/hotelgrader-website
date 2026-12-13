@@ -138,8 +138,10 @@ export async function nightQuote({ token, hotel, city, state }, night) {
 }
 
 /** Lowest rate shown for hotels around this one on one night. One search. Pass a star class to list only that class. */
-export async function areaQuotes({ hotel, city, state }, night, hotelClass = null) {
-  const q = `hotels near ${[hotel, city, state].filter(Boolean).join(', ')}`;
+export async function areaQuotes({ hotel, city, state, address = '' }, night, hotelClass = null) {
+  // Anchored on the hotel's street address once we know it. A name alone can land on another town:
+  // "hotels near Hotel Emma" without a city once returned a lodge and a budget inn hundreds of miles away.
+  const q = `hotels near ${address || [hotel, city, state].filter(Boolean).join(', ')}`;
   const cls = hotelClass != null ? Math.round(hotelClass) : null;
   const r = await search({ ...common, check_in_date: night.checkIn, check_out_date: night.checkOut, q, ...(cls >= 2 && cls <= 5 ? { hotel_class: String(cls) } : {}) });
   if (!r.ok) return { ...night, ok: false, error: r.error, hotels: [], searches: 0 };
@@ -162,21 +164,22 @@ export async function scanPrices(target, { today = new Date() } = {}) {
   const [n1, n2] = sampleNights(today);
   let a, b, area;
   if (target.token) {
-    [a, b, area] = await Promise.all([nightQuote(target, n1), nightQuote(target, n2), areaQuotes(target, n1)]);
+    [a, b] = await Promise.all([nightQuote(target, n1), nightQuote(target, n2)]);
     // A stored listing id can point at the wrong hotel (a sister property, say). If Google's name for it
     // isn't the hotel asked for, drop the id and find the hotel by name instead.
     const got = [a, b].find((n) => n.ok)?.hotel?.name;
     if (got && !sameHotel(got, target.hotel)) {
       const retry = await scanPrices({ ...target, token: '' }, { today });
-      return { ...retry, searches: retry.searches + a.searches + b.searches + area.searches, ignoredToken: got };
+      return { ...retry, searches: retry.searches + a.searches + b.searches, ignoredToken: got };
     }
+    area = await areaQuotes({ ...target, address: [a, b].find((n) => n.ok)?.hotel?.address ?? '' }, n1);
   } else {
     // No listing id yet: find the hotel by name first, and spend nothing more unless Google's match is this hotel.
     a = await nightQuote(target, n1);
     if (!a.ok || !a.hotel?.token || !sameHotel(a.hotel.name, target.hotel)) {
       return { ok: false, done: true, fetchedAt: new Date().toISOString(), hotel: null, nights: [], area: null, errors: [a.ok ? 'name-mismatch' : a.error], matched: a.hotel?.name ?? '', searches: a.searches };
     }
-    [b, area] = await Promise.all([nightQuote({ ...target, token: a.hotel.token }, n2), areaQuotes(target, n1)]);
+    [b, area] = await Promise.all([nightQuote({ ...target, token: a.hotel.token }, n2), areaQuotes({ ...target, address: a.hotel.address }, n1)]);
   }
   const first = [a, b].find((n) => n.ok);
   // A comp set compares like with like, so it needs hotels in this hotel's star class. The plain
@@ -186,7 +189,7 @@ export async function scanPrices(target, { today = new Date() } = {}) {
   if (cls != null && area.ok) {
     const inClass = area.hotels.filter((h) => h.hotelClass != null && Math.abs(h.hotelClass - cls) <= 0.5).length;
     if (inClass < 4) {
-      const more = await areaQuotes(target, n1, cls);
+      const more = await areaQuotes({ ...target, address: first.hotel.address }, n1, cls);
       area.searches += more.searches;
       if (more.ok) {
         const have = new Set(area.hotels.map((h) => h.name.toLowerCase()));

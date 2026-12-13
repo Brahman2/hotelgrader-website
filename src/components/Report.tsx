@@ -972,7 +972,7 @@ function Correction({ audit }: { audit: Audit }) {
   );
 }
 
-export default function Report({ audit, crawl = null, live = null, market }: { audit: Audit; crawl?: unknown | null; live?: unknown | null; market: MarketView }) {
+export default function Report({ audit, crawl = null, live = null, market, changeHref = '' }: { audit: Audit; crawl?: unknown | null; live?: unknown | null; market: MarketView; changeHref?: string }) {
   const a = useMemo(() => assess(audit, crawl, live), [audit, crawl, live]);
   const fnName = (key: string) => a.functions.find((f) => f.key === key)?.name ?? '';
   const unseen = a.functions.filter((f) => f.coverage < 1 && f.notYet && !f.brandRun);
@@ -1014,6 +1014,7 @@ export default function Report({ audit, crawl = null, live = null, market }: { a
             <h1 className="text-[19px] font-semibold mt-5">{audit.hotelName}</h1>
             <p className="text-ink-60 text-[14px]">
               {[a.identity.place, a.identity.website, a.identity.bookingEngine && `books through ${a.identity.bookingEngine}`].filter(Boolean).join(' · ')}
+              {changeHref && <> · <a className="link no-print" href={changeHref}>not this hotel?</a></>}
             </p>
             {a.priorities.length > 0 && (
               <ul className="list-none m-0 p-0 mt-5 space-y-2.5">
