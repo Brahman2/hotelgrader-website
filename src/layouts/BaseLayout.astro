@@ -1,4 +1,5 @@
 ---
+import { createHash } from 'node:crypto';
 import '@fontsource-variable/schibsted-grotesk';
 import '../styles/global.css';
 import Header from '../components/Header.astro';
@@ -25,9 +26,8 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
 
 // Google Analytics 4 (property "hotelgrader.com"). Production builds only.
 const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
-// The tester switch. On deploy previews and branch deploys, ?test=on is enough. On the live site it
-// needs ?test=<TEST_SWITCH_KEY>; only a SHA-256 of the key is in the page, never the key itself.
-import { createHash } from 'node:crypto';
+// The tester switch. On deploy previews and branch deploys, ?test=on is enough. On the live site the
+// value must be the TEST_SWITCH_KEY env value; only a SHA-256 of the key is in the page, never the key.
 const LIVE = process.env.CONTEXT === 'production';
 const TEST_KEY_HASH = process.env.TEST_SWITCH_KEY ? createHash('sha256').update(process.env.TEST_SWITCH_KEY).digest('hex') : '';
 ---
