@@ -25,6 +25,11 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
 
 // Google Analytics 4 (property "hotelgrader.com"). Production builds only.
 const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
+// The tester switch. On deploy previews and branch deploys, ?test=on is enough. On the live site it
+// needs ?test=<TEST_SWITCH_KEY>; only a SHA-256 of the key is in the page, never the key itself.
+import { createHash } from 'node:crypto';
+const LIVE = process.env.CONTEXT === 'production';
+const TEST_KEY_HASH = process.env.TEST_SWITCH_KEY ? createHash('sha256').update(process.env.TEST_SWITCH_KEY).digest('hex') : '';
 ---
 
 <!doctype html>
@@ -147,28 +152,36 @@ const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
         });
       })();
     </script>
-    <script is:inline>
-      // Tester switch for the team. Opening any page with ?test=on unlocks both
-      // email gate in this browser and records no lead;
-      // ?test=off locks them again. There is no secret code: the gates are a
-      // lead-capture step, not security, so this protects nothing sensitive.
+    <script is:inline define:vars={{ LIVE, TEST_KEY_HASH }}>
+      // Tester switch for the team. ?test=on unlocks the email gate in this browser, records no lead and
+      // keeps analytics off; ?test=off locks it again. On deploy previews ?test=on is enough. On the live
+      // site the value must be the team's key (TEST_SWITCH_KEY): the page carries only its hash.
       (function () {
         var q = new URLSearchParams(location.search);
         var mode = q.get('test');
-        if (mode !== 'on' && mode !== 'off') return;
+        if (!mode) return;
         q.delete('test');
         var rest = q.toString();
         var clean = location.pathname + (rest ? '?' + rest : '') + location.hash;
-        try {
-          if (mode === 'on') {
-            localStorage.setItem('hg-user', JSON.stringify({ name: 'Tester', email: 'tester@hotelgrader.com', proof: 'tester' }));
-            localStorage.setItem('hg-shared', '1');
-          } else {
-            localStorage.removeItem('hg-user');
-            localStorage.removeItem('hg-shared');
-          }
-        } catch (e) {}
-        location.replace(clean);
+        function set(on) {
+          try {
+            if (on) {
+              localStorage.setItem('hg-user', JSON.stringify({ name: 'Tester', email: 'tester@hotelgrader.com', proof: 'tester' }));
+              localStorage.setItem('hg-shared', '1');
+            } else {
+              localStorage.removeItem('hg-user');
+              localStorage.removeItem('hg-shared');
+            }
+          } catch (e) {}
+          location.replace(clean);
+        }
+        if (mode === 'off') return set(false);
+        if (!LIVE && mode === 'on') return set(true);
+        if (!LIVE || !TEST_KEY_HASH || !window.crypto || !crypto.subtle) return location.replace(clean);
+        crypto.subtle.digest('SHA-256', new TextEncoder().encode(mode)).then(function (buf) {
+          var hex = Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+          if (hex === TEST_KEY_HASH) set(true); else location.replace(clean);
+        });
       })();
     </script>
   </body>

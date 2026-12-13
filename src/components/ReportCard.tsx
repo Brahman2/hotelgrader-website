@@ -284,7 +284,7 @@ function ScanScreen({ target, elapsed, ready, settled, slow, locked, market, pee
     <div className="max-w-[1120px] mx-auto grid grid-cols-1 md:grid-cols-[minmax(0,340px)_1fr] gap-6 md:gap-8 items-start">
       <div className="panel p-6 sm:p-7 md:sticky md:top-20">
         <p className="label label--accent" role="status" aria-live="polite">
-          <span className="dark-only">$ </span>{settled ? 'scan complete' : ready ? `first reading ready, still scanning (${elapsed}s)` : `scanning (${elapsed}s)`}
+          <span className="dark-only">$ </span>{settled ? 'scan complete' : ready ? `almost done, still scanning (${elapsed}s)` : `scanning (${elapsed}s)`}
         </p>
         <h1 className="headline text-[22px] sm:text-[26px] mt-2">{target.hotel}</h1>
         <ol className="steps list-none m-0 p-0 mt-6">
@@ -465,8 +465,20 @@ export default function ReportCard() {
     return () => { ctrl.abort(); window.clearInterval(tick); };
   }, [target, attempt]);
 
-  // The grade is settled once the scan's last stage is in and the two slower readings have answered.
+  // The grade is settled once the scan's last stage is in and the slower readings have answered.
   const settling = !!audit && (prelim || !speedDone || !themesDone || !lookDone);
+  // No grade is shown until it is settled, so it never jumps (a first stage once showed 100 A+ before
+  // settling at 87). The slower readings (page speed, review themes, the photo read) run as background
+  // jobs that can stall, so once the scan itself is in they get 75 seconds, then the report opens and
+  // says what is still being read.
+  const [waitOver, setWaitOver] = useState(false);
+  useEffect(() => {
+    setWaitOver(false);
+    if (!audit || prelim) return;
+    const t = window.setTimeout(() => setWaitOver(true), 75000);
+    return () => window.clearTimeout(t);
+  }, [audit, prelim]);
+  const holding = !!audit && (prelim || (settling && !waitOver));
 
   // Log the lead for every hotel an unlocked visitor grades.
   useEffect(() => {
@@ -516,7 +528,7 @@ export default function ReportCard() {
     );
   }
 
-  if (!audit || (!user && !viaLink)) {
+  if (!audit || holding || (!user && !viaLink)) {
     return (
       <ScanScreen
         shot={(speed as any)?.screenshot || ''}
@@ -587,8 +599,8 @@ export default function ReportCard() {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <span className="scan-dot" aria-hidden="true" />
             <p className="flex-1 min-w-[240px] text-[14px]">
-              <span className="font-semibold">First reading. The grade can still move.</span>{' '}
-              <span className="text-ink-60">{prelim ? 'Prices, your website and the hotels around you are in. Search, reviews and ads are still being read.' : 'Page speed, review themes and your photos are still being read.'} Usually under a minute.</span>
+              <span className="font-semibold">Still reading {[!speedDone && 'page speed', !themesDone && 'review themes', !lookDone && 'your photos'].filter(Boolean).join(', ') || 'the last checks'}.</span>{' '}
+              <span className="text-ink-60">Those checks aren’t in the grade yet. It will update when they land.</span>
             </p>
             <span className="meta tabular">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
           </div>

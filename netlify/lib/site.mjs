@@ -3,13 +3,13 @@
 
 import { scanSite, publicUrl } from '../../scanner/site.mjs';
 import { websiteOf } from '../../shared/assess.mjs';
+import { blobStore } from './blobs.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 
 async function store() {
   try {
-    const { getStore } = await import('@netlify/blobs');
-    return getStore('site-scans-v7');
+    return blobStore('site-scans-v7');
   } catch { return null; } // not on Netlify (local runs): no cache
 }
 

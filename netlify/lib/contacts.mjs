@@ -8,10 +8,10 @@
 import { createHash } from 'node:crypto';
 import { matches, sign } from './verify.mjs';
 import { scanKey } from './scan.mjs';
+import { blobStore } from './blobs.mjs';
 
 async function store() {
-  const { getStore } = await import('@netlify/blobs');
-  return getStore({ name: 'contacts', consistency: 'strong' });
+  return blobStore({ name: 'contacts', consistency: 'strong' });
 }
 
 // Default opt-in (the box starts ticked) only for the US and its territories. Everyone else, and anyone whose

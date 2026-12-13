@@ -14,6 +14,7 @@ import { lookFor } from './look.mjs';
 import { speedFor } from './speed.mjs';
 import { themesFor } from './themes.mjs';
 import { trigger } from './monthly.mjs';
+import { blobStore } from './blobs.mjs';
 
 const STORE = 'outreach';
 // Worst case for one new hotel (see PER_SCAN in scan.mjs), used against the batch's dollar cap.
@@ -21,8 +22,7 @@ export const MAX_SEARCHES_PER_HOTEL = 24;
 export const MAX_ROWS = 500;
 
 async function store() {
-  const { getStore } = await import('@netlify/blobs');
-  return getStore({ name: STORE, consistency: 'strong' });
+  return blobStore({ name: STORE, consistency: 'strong' });
 }
 const getJSON = async (key) => (await (await store()).get(key, { type: 'json' })) ?? null;
 const putJSON = async (key, v) => { await (await store()).setJSON(key, v); return true; };

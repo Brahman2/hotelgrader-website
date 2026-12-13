@@ -69,7 +69,7 @@ function rateRows(d) {
       freeCancel: p.free_cancellation === true || roomCancel ? true : p.free_cancellation === false ? false : null,
       featured,
       // The rooms this site lists, when Google shows them: what lets us compare the same room across sites.
-      rooms: (p.rooms ?? []).map((r) => ({ name: String(r.name ?? '').slice(0, 80), rate: money(r.rate_per_night) })).filter((r) => r.name && r.rate != null).slice(0, 10),
+      rooms: (p.rooms ?? []).map((r) => ({ name: String(r.name ?? '').slice(0, 80), rate: money(r.rate_per_night), beforeTax: r.rate_per_night?.extracted_before_taxes_fees ?? null })).filter((r) => r.name && r.rate != null).slice(0, 10),
     };
     const k = norm(row.source);
     const old = seen.get(k);

@@ -26,6 +26,7 @@ import { themesFor } from './themes.mjs';
 import { lookFor } from './look.mjs';
 
 import { brandOf } from '../../shared/brands.mjs';
+import { blobStore, isProduction } from './blobs.mjs';
 
 /** A Facebook page among the results of a search for the hotel's name: its handle, or ''. */
 function fbFromSearch(search, target) {
@@ -55,12 +56,12 @@ const ADS_ON = process.env.SCAN_ADS !== 'off';
 const PER_SCAN = ADS_ON ? 23 : 21;
 const WEEK = 7 * DAY;
 // New hotels scanned per day before we stop spending and lean on the grading API alone.
-const DAILY_CAP = Number(process.env.SCAN_DAILY_CAP || 20);
+// Test deploys keep their own count (see blobs.mjs) and a higher cap, for QA runs.
+const dailyCap = () => (isProduction() ? Number(process.env.SCAN_DAILY_CAP || 20) : Number(process.env.SCAN_DAILY_CAP_TEST || 60));
 
 async function store(name) {
   try {
-    const { getStore } = await import('@netlify/blobs');
-    return getStore(name);
+    return blobStore(name);
   } catch { return null; } // not on Netlify (local runs): no cache
 }
 
@@ -155,13 +156,13 @@ export async function scanFor({ hotel, city, state }, { fresh = true, monthly = 
     // The monthly re-scan has its own dollar cap (see netlify/lib/monthly.mjs), so the daily new-hotel cap doesn't apply.
     if (monthly) return true;
     const day = await dailyCount();
-    if (day.n >= DAILY_CAP) { limited = 'daily'; return false; }
+    if (day.n >= dailyCap()) { limited = 'daily'; return false; }
     await day.bump();
     return true;
   };
 
   // Round one: find the hotel and read its prices.
-  const prices = await cached('price-scans-v12', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false }, () => scanPrices({ ...target, token })).catch(() => null);
+  const prices = await cached('price-scans-v13', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false }, () => scanPrices({ ...target, token })).catch(() => null);
   const site = websiteOf(old ?? {}) || prices?.hotel?.link || '';
 
   // Round two needs the website and star class from round one. If round one just spent real time,
