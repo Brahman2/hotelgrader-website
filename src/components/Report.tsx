@@ -230,7 +230,7 @@ function Prices({ a }: { a: Assessment }) {
             : c.status === 'direct-cheaper' ? <span className="text-ink-60">you’re {pct(c.diff)} cheaper</span>
               : <span className="text-ink-40">{c.why === 'tax' ? 'not comparable: taxes shown on one side only' : 'not comparable: likely a different room'}</span>}
         {c.basis === 'room' && c.room ? <span className="block text-[12px] text-ink-40 truncate">{c.room}</span> : null}
-        {c.taxBasis === 'before-tax' ? <span className="block text-[12px] text-ink-40">before taxes and fees</span> : null}
+        {c.taxBasis === 'before-tax' && c.direct != null ? <span className="block text-[12px] text-ink-40">before taxes and fees, against your {usd(c.direct)}</span> : null}
       </>
     );
   };
