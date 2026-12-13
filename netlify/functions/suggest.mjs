@@ -24,7 +24,8 @@ export default async (req) => {
   if (!hasKey()) return json(200, { predictions: [] });
   const left = await searchesLeft();
   if (left != null && left < RESERVE) return json(200, { predictions: [], limited: true });
-  const r = await search({ engine: 'google_maps', type: 'search', q, hl: 'en', gl: 'us' });
+  // A bare name has no town, so the map is set to the whole US (zoom 4) for Maps to search in.
+  const r = await search({ engine: 'google_maps', type: 'search', q, ll: '@39.5,-98.35,4z', hl: 'en', gl: 'us' });
   if (!r.ok) return json(200, { predictions: [], error: r.error });
   const list = [r.data.place_results, ...(Array.isArray(r.data.local_results) ? r.data.local_results : [])].filter(Boolean);
   const kind = (p) => [p.type, ...(Array.isArray(p.types) ? p.types : []), p.title].flat().filter(Boolean).join(' ');
