@@ -1,6 +1,6 @@
 // Client for the live hotelgrader API (Flask on Railway).
 //
-//   GET  {HG_API}/api/hotel-autocomplete?query={q}
+//   GET  /api/autocomplete?query={q}   (our own; see netlify/functions/autocomplete.mjs)
 //        -> { success, suggestions: [{ name, description, place_id, secondary_text }] }
 //   POST {HG_API}/api/analyze-hotel-async   { hotel_name, city, state, force_refresh, role }
 //        -> { job_id, status: "pending" }            (fresh scan)
@@ -41,7 +41,8 @@ export function parsePlace(s: HotelSuggestion): { city: string; state: string } 
 /** Report card URL on this site for a selected hotel. */
 export function gradeUrl(hotel: string, city: string, state: string, pid = ''): string {
   // pid: the Google place the visitor picked, so the scan reads that exact property.
-  const q = new URLSearchParams({ hotel, city, state, ...(pid ? { pid } : {}) });
+  // Only a Google place ID is passed on; an OpenStreetMap suggestion carries its town instead.
+  const q = new URLSearchParams({ hotel, city, state, ...(/^[A-Za-z0-9_-]{10,300}$/.test(pid) && !pid.startsWith('osm-') ? { pid } : {}) });
   return `/grade?${q.toString()}`;
 }
 
@@ -50,7 +51,8 @@ export async function fetchSuggestions(
   signal?: AbortSignal,
 ): Promise<HotelSuggestion[]> {
   const res = await fetch(
-    `${HG_API}/api/hotel-autocomplete?query=${encodeURIComponent(query)}`,
+    // Our own lookup (netlify/functions/autocomplete.mjs). The Railway one's Google Cloud project was shut down.
+    `/api/autocomplete?query=${encodeURIComponent(query)}`,
     { signal },
   );
   if (!res.ok) return [];

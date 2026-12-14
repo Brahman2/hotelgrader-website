@@ -436,17 +436,17 @@ export function assess(audit, crawl = null, live = null) {
   const pRoomBasis = pRows.some((c) => c.basis === 'room');
   const pNames = (list) => joinNames([...new Set(list.map((c) => c.channel))]);
   const pUnsureLine = pUnsure.length ? ` ${pUnsure.length} more ${pUnsure.length === 1 ? 'comparison wasn’t' : 'comparisons weren’t'} scored: ${pUnsure.some((c) => c.why === 'tax') ? 'one site showed taxes and the other didn’t' : 'the gap was too wide to be the same room'}.` : '';
-  check('rates', 'parity', 'Booking.com, Expedia and Priceline don’t undercut your own rate', 40,
+  check('rates', 'parity', 'Rate parity with Booking.com, Expedia and Priceline', 40,
     pRows.length ? 1 - pBroken.length / pRows.length : null,
     !pRows.length
       ? (!direct ? 'Your own site didn’t show a rate, so there was nothing to check the OTAs against.'
         : pUnsure.length ? `Rates were found but couldn’t be compared fairly, so parity isn’t scored.${pUnsureLine}`
           : 'None of Booking.com, Expedia or Priceline showed a rate on the nights we sampled, so parity couldn’t be checked.')
       : pBroken.length
-        ? `An OTA sold below your own site on ${pBroken.length} of ${pRows.length} channel-nights. ${pBroken.slice(0, 3).map(parityLine).join(' ')}${pUnsureLine}`
+        ? `Parity losses on ${pBroken.length} of ${pRows.length} channel-nights: an OTA sold below your own site. ${pBroken.slice(0, 3).map(parityLine).join(' ')}${pUnsureLine}`
         : pCheaper.length
-          ? `No OTA undercut you. Your own site was cheaper on ${pCheaper.length} of ${pRows.length} channel-nights (${pNames(pCheaper)}), which favours direct booking${pCheaper.length < pRows.length ? '; the rest were within 1%' : ''}.${pRoomBasis ? '' : ' Lowest rate on each site; Google didn’t list rooms on both sides to match.'}${pUnsureLine}`
-          : `${pNames(pRows)} matched your own rate within 1% on every night we checked${pRoomBasis ? '' : ' (lowest rate on each site; Google didn’t list rooms on both sides to match)'}.${pUnsureLine}`,
+          ? `No parity losses. Parity wins on ${pCheaper.length} of ${pRows.length} channel-nights: your own site was lower than ${pNames(pCheaper)}, which favours direct booking${pCheaper.length < pRows.length ? '; the rest met your rate within 1%' : ''}.${pRoomBasis ? '' : ' Lowest rate on each site; Google didn’t list rooms on both sides to match.'}${pUnsureLine}`
+          : `${pNames(pRows)} met your own rate within 1% on every night we checked: in parity${pRoomBasis ? '' : ' (lowest rate on each site; Google didn’t list rooms on both sides to match)'}.${pUnsureLine}`,
     `${priceSrc}, ${pRoomBasis ? 'same room where listed' : 'lowest rate per site'}`, priceWhen);
   check('rates', 'terms', 'Same fees and cancellation terms across channels', 10, null,
     'Not observed. We compare the nightly rate; mandatory fees and cancellation terms on each channel aren’t matched yet.', '');
