@@ -29,14 +29,19 @@ async function photon(q) {
   const tags = ['tourism:hotel', 'tourism:motel', 'tourism:guest_house', 'tourism:hostel', 'tourism:apartment', 'tourism:chalet'];
   const u = new URL('https://photon.komoot.io/api/');
   u.searchParams.set('q', q);
-  u.searchParams.set('limit', '8');
+  u.searchParams.set('limit', '15');
+  // Lean toward US hotels (centre of the US), then list US results first.
+  u.searchParams.set('lat', '39.5');
+  u.searchParams.set('lon', '-98.35');
+  u.searchParams.set('location_bias_scale', '0.5');
   u.searchParams.set('lang', 'en');
   tags.forEach((t) => u.searchParams.append('osm_tag', t));
   const res = await fetch(u, { headers: { 'User-Agent': 'hotelgrader.com search' }, signal: AbortSignal.timeout(4000) });
   if (!res.ok) return null;
   const data = await res.json();
   const seen = new Set();
-  return (data.features ?? []).map((f) => f.properties ?? {}).filter((p) => p.name).map((p) => {
+  return (data.features ?? []).map((f) => f.properties ?? {}).filter((p) => p.name)
+    .sort((a, b) => (b.countrycode === 'US') - (a.countrycode === 'US')).map((p) => {
     const street = [p.housenumber, p.street].filter(Boolean).join(' ');
     const city = p.city || p.town || p.village || p.county || '';
     const us = p.countrycode === 'US';
