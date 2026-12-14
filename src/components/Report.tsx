@@ -226,8 +226,8 @@ function Prices({ a }: { a: Assessment }) {
       <>
         <span className="num text-ink">{usd(c.rate!)}</span>{' '}
         {c.status === 'in' ? <span className="grade--a">in parity</span>
-          : c.status === 'ota-cheaper' ? <span className="grade--f">{pct(c.diff)} below you</span>
-            : c.status === 'direct-cheaper' ? <span className="text-ink-60">you’re {pct(c.diff)} cheaper</span>
+          : c.status === 'ota-cheaper' ? <span className="grade--f">parity loss: {pct(c.diff)} below you</span>
+            : c.status === 'direct-cheaper' ? <span className="text-ink-60">parity win: you’re {pct(c.diff)} lower</span>
               : <span className="text-ink-40">{c.why === 'tax' ? 'not comparable: taxes shown on one side only' : 'not comparable: likely a different room'}</span>}
         {c.basis === 'room' && c.room ? <span className="block text-[12px] text-ink-40 truncate">{c.room}</span> : null}
         {c.taxBasis === 'before-tax' && c.direct != null ? <span className="block text-[12px] text-ink-40">before taxes and fees, against your {usd(c.direct)}</span> : null}
@@ -236,7 +236,7 @@ function Prices({ a }: { a: Assessment }) {
   };
   return (
     <Section id="rates" title={pn.length >= 2 ? 'Rate parity on two nights' : 'Rate parity'}
-      kicker="Your own site against Booking.com, Expedia and Priceline for the same night, read from Google’s hotel search. Within 1% is parity. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.">
+      kicker="Your own site against Booking.com, Expedia and Priceline for the same night, read from Google’s hotel search. Within 1% is parity; an OTA below your rate is a parity loss, your site below theirs a parity win. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.">
       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] gap-8 items-start">
         <div>
           {!p.direct ? (
@@ -245,8 +245,8 @@ function Prices({ a }: { a: Assessment }) {
             <p className="headline text-[21px] sm:text-[25px]">None of Booking.com, Expedia or Priceline showed a rate, so parity couldn’t be checked.</p>
           ) : broken.length === 0 && cheaper.length ? (
             <>
-              <p className="headline text-[21px] sm:text-[25px]">No major OTA undercut you. <span className="grade--a">Your own site was cheaper</span> on {cheaper.length} of {par.compared} checks.</p>
-              <p className="text-ink-60 text-[14px] mt-3">That favours direct booking, but it isn’t parity: check it’s intended, and that the OTA rate isn’t a different room, package or tax basis.</p>
+              <p className="headline text-[21px] sm:text-[25px]">No parity losses. <span className="grade--a">Parity wins</span> on {cheaper.length} of {par.compared} checks: your own site was lower.</p>
+              <p className="text-ink-60 text-[14px] mt-3">A win favours direct booking, but it’s still a rate disparity: check it’s intended, and that the OTA rate isn’t a different room, package or tax basis.</p>
             </>
           ) : broken.length === 0 ? (
             <p className="headline text-[21px] sm:text-[25px]">The major OTAs are <span className="grade--a">in parity</span> with your own site, within 1%.</p>
