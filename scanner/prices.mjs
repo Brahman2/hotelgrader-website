@@ -1,5 +1,5 @@
 // Price collector. Reads what Google's hotel search shows for one hotel on two
-// nights (a midweek night and a weekend night), and the lowest rate shown for
+// stays (a midweek night and a Friday-to-Sunday weekend), and the lowest rate shown for
 // the hotels around it on the first night. Read-only: it never opens a booking.
 //
 // What it can't see: whether two sites are selling the same room, and fees a
@@ -39,23 +39,35 @@ function isHoliday(d) {
     || (md >= 212 && md <= 217 && [5, 6, 0, 1].includes(d.getUTCDay())); // Presidents' Day weekend
 }
 
-/** The two one-night stays we price: the first Tuesday three weeks out, the first Saturday five weeks out. */
+/**
+ * The two stays we price: one night on the first Tuesday three weeks out, and two nights,
+ * Friday to Sunday, on the first weekend five weeks out. A real weekend guest books both nights,
+ * and some hotels only sell a weekend with a two-night minimum, so a lone Saturday can read as sold out.
+ */
 export function sampleNights(today = new Date()) {
   const base = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
   const next = (from, weekday) => { let d = from; while (d.getUTCDay() !== weekday) d = addDays(d, 1); return d; };
   // Step past holiday periods a week at a time: a holiday rate says little about an ordinary week.
-  const clear = (d) => { let x = d; for (let i = 0; i < 6 && isHoliday(x); i++) x = addDays(x, 7); return x; };
-  const tue = clear(next(addDays(base, 21), 2));
-  const sat = clear(next(addDays(base, 35), 6));
+  // Every night of the stay has to be clear, not just the first.
+  const clear = (d, nights) => {
+    const hit = (x) => Array.from({ length: nights }, (_, i) => addDays(x, i)).some(isHoliday);
+    let x = d; for (let i = 0; i < 6 && hit(x); i++) x = addDays(x, 7); return x;
+  };
+  const tue = clear(next(addDays(base, 21), 2), 1);
+  const fri = clear(next(addDays(base, 35), 5), 2);
   return [
-    { kind: 'midweek', checkIn: iso(tue), checkOut: iso(addDays(tue, 1)) },
-    { kind: 'weekend', checkIn: iso(sat), checkOut: iso(addDays(sat, 1)) },
+    { kind: 'midweek', nights: 1, checkIn: iso(tue), checkOut: iso(addDays(tue, 1)) },
+    { kind: 'weekend', nights: 2, checkIn: iso(fri), checkOut: iso(addDays(fri, 2)) },
   ];
 }
 
 const money = (o) => { const n = o?.extracted_lowest ?? o?.extracted_display_price; return typeof n === 'number' && n > 0 ? n : null; };
+const preTax = (o) => { const n = o?.extracted_before_taxes_fees; return typeof n === 'number' && n > 0 ? n : null; };
+// The whole stay as Google prices it (total_rate), kept beside the nightly rate. On a two-night stay
+// the total is what a guest pays and what parity is judged on; the nightly figure is an average.
+const stayTotal = (o) => ({ total: money(o?.total_rate), totalBeforeTax: preTax(o?.total_rate) });
 
-function rateRows(d) {
+export function rateRows(d) {
   const seen = new Map();
   const take = (p, featured) => {
     if (!p?.source) return;
@@ -65,11 +77,12 @@ function rateRows(d) {
     const row = {
       source: String(p.source).slice(0, 80), rate,
       beforeTax: p.rate_per_night?.extracted_before_taxes_fees ?? null,
+      ...stayTotal(p),
       official: p.official === true,
       freeCancel: p.free_cancellation === true || roomCancel ? true : p.free_cancellation === false ? false : null,
       featured,
       // The rooms this site lists, when Google shows them: what lets us compare the same room across sites.
-      rooms: (p.rooms ?? []).map((r) => ({ name: String(r.name ?? '').slice(0, 80), rate: money(r.rate_per_night), beforeTax: r.rate_per_night?.extracted_before_taxes_fees ?? null })).filter((r) => r.name && r.rate != null).slice(0, 10),
+      rooms: (p.rooms ?? []).map((r) => ({ name: String(r.name ?? '').slice(0, 80), rate: money(r.rate_per_night), beforeTax: r.rate_per_night?.extracted_before_taxes_fees ?? null, ...stayTotal(r) })).filter((r) => r.name && r.rate != null).slice(0, 10),
     };
     const k = norm(row.source);
     const old = seen.get(k);
@@ -119,7 +132,7 @@ const listRow = (p) => ({
 
 const common = { engine: 'google_hotels', adults: '2', currency: 'USD', gl: 'us', hl: 'en' };
 
-/** Rates for one hotel on one night. Pass the property token when known; otherwise it searches by name. */
+/** Rates for one hotel on one stay (one night or more; the stay says how many). Pass the property token when known; otherwise it searches by name. */
 export async function nightQuote({ token, hotel, city, state }, night) {
   const params = { ...common, check_in_date: night.checkIn, check_out_date: night.checkOut };
   let r = await search(token ? { ...params, property_token: token } : { ...params, q: [hotel, city, state].filter(Boolean).join(', ') });

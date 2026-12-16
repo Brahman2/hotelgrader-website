@@ -2,7 +2,7 @@
 // so a wrong parity conclusion fails the deploy instead of reaching a hotel.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parityRow, assess } from '../shared/assess.mjs';
+import { parityRow, parityPenalty, assess } from '../shared/assess.mjs';
 import { readFileSync } from 'node:fs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/halekulani-2026-12.json', import.meta.url), 'utf8'));
@@ -36,7 +36,7 @@ test('within $2 or 1% is in parity', () => {
 });
 
 test('an OTA more than 1% below the hotel’s own site is "ota-cheaper"', () => {
-  const row = parityRow('Expedia', night({ rate: 1000 }, [{ source: 'Expedia.com', rate: 900 }]));
+  const row = parityRow('Expedia', night({ rate: 1000 }, [{ source: 'Expedia.com', rate: 920 }]));
   assert.equal(row.status, 'ota-cheaper');
   assert.ok(row.diff < 0);
 });
@@ -107,4 +107,37 @@ test('own rate missing on every priced night is an investigation, not a verdict'
   }
   const chk = a.functions.find((f) => f.key === 'rates').checks.find((c) => c.id === 'direct-listed');
   assert.equal(chk.earned, 0);
+});
+
+// Expedia's member price sits 10% below its public rate. Seen at The Jefferson and Hotel ZaZa in the
+// December QA: exactly 10% below on Expedia, in parity elsewhere. Not a parity loss we can stand behind.
+test('Expedia almost exactly 10% below is its member price: shown, not scored', () => {
+  const row = parityRow('Expedia', night({ rate: 980 }, [{ source: 'Expedia.com', rate: 882 }]));
+  assert.equal(row.status, 'not-comparable');
+  assert.equal(row.why, 'member');
+});
+
+test('10% below on Booking.com is still a parity loss; the member rule is Expedia’s only', () => {
+  assert.equal(parityRow('Booking.com', night({ rate: 980 }, [{ source: 'Booking.com', rate: 882 }])).status, 'ota-cheaper');
+});
+
+test('Expedia 12% below is a parity loss, not a member price', () => {
+  assert.equal(parityRow('Expedia', night({ rate: 1000 }, [{ source: 'Expedia', rate: 880 }])).status, 'ota-cheaper');
+});
+
+test('a loss up to 18% counts at half weight; beyond 18% in full', () => {
+  assert.equal(parityPenalty({ status: 'ota-cheaper', diff: -0.15 }), 0.5);
+  assert.equal(parityPenalty({ status: 'ota-cheaper', diff: -0.18 }), 0.5);
+  assert.equal(parityPenalty({ status: 'ota-cheaper', diff: -0.22 }), 1);
+  assert.equal(parityPenalty({ status: 'in', diff: 0 }), 0);
+  assert.equal(parityPenalty({ status: 'direct-cheaper', diff: 0.3 }), 0);
+});
+
+test('the parity score uses the weighted losses', () => {
+  const live = structuredClone(fixture.live);
+  const a0 = assess(fixture.base, fixture.crawl, live);
+  const rows = a0.prices.parity.nights.flatMap((n) => n.channels).filter((c) => ['in', 'ota-cheaper', 'direct-cheaper'].includes(c.status));
+  const want = 1 - rows.reduce((t, c) => t + parityPenalty(c), 0) / rows.length;
+  const chk = a0.functions.find((f) => f.key === 'rates').checks.find((c) => c.id === 'parity');
+  assert.ok(Math.abs(chk.earned - Math.max(0, Math.min(1, want))) < 1e-9);
 });

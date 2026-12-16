@@ -224,19 +224,19 @@ function Prices({ a }: { a: Assessment }) {
     if (c.status === 'direct-unavailable') return <span className="text-ink-60 num">{c.rate != null ? usd(c.rate) : ''}</span>;
     return (
       <>
-        <span className="num text-ink">{usd(c.rate!)}</span>{' '}
+        <span className="num text-ink">{usd(c.rate!)}</span>{c.nights && c.nights > 1 && c.per === 'night' ? <span className="text-ink-40"> a night</span> : null}{' '}
         {c.status === 'in' ? <span className="grade--a">in parity</span>
           : c.status === 'ota-cheaper' ? <span className="grade--f">parity loss: {pct(c.diff)} below you</span>
             : c.status === 'direct-cheaper' ? <span className="text-ink-60">parity win: you’re {pct(c.diff)} lower</span>
-              : <span className="text-ink-40">{c.why === 'tax' ? 'not comparable: taxes shown on one side only' : 'not comparable: likely a different room'}</span>}
+              : <span className="text-ink-40">{c.why === 'tax' ? 'not comparable: taxes shown on one side only' : c.why === 'member' ? 'not scored: likely Expedia’s member price, 10% off' : 'not comparable: likely a different room'}</span>}
         {c.basis === 'room' && c.room ? <span className="block text-[12px] text-ink-40 truncate">{c.room}</span> : null}
         {c.taxBasis === 'before-tax' && c.direct != null ? <span className="block text-[12px] text-ink-40">before taxes and fees, against your {usd(c.direct)}</span> : null}
       </>
     );
   };
   return (
-    <Section id="rates" title={pn.length >= 2 ? 'Rate parity on two nights' : 'Rate parity'}
-      kicker="Your own site against Booking.com, Expedia and Priceline for the same night, read from Google’s hotel search. Within 1% is parity; an OTA below your rate is a parity loss, your site below theirs a parity win. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.">
+    <Section id="rates" title={pn.length >= 2 ? 'Rate parity on two stays' : 'Rate parity'}
+      kicker="Your own site against Booking.com, Expedia and Priceline for the same dates, read from Google’s hotel search: a midweek night, and a Friday-to-Sunday weekend priced as the whole two-night stay. Within 1% is parity; an OTA below your rate is a parity loss (up to 18% below counts at half weight; beyond that in full), your site below theirs a parity win. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.">
       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] gap-8 items-start">
         <div>
           {!p.direct ? (
@@ -263,7 +263,7 @@ function Prices({ a }: { a: Assessment }) {
               <thead>
                 <tr className="text-ink-60 text-left">
                   <th className="font-normal py-1.5">channel</th>
-                  {pn.map((n) => <th key={n.night ?? n.kind} className="font-normal py-1.5">{n.night ? day(n.night) : ''}{n.kind ? ` · ${n.kind}` : ''}</th>)}
+                  {pn.map((n) => <th key={n.night ?? n.kind} className="font-normal py-1.5">{n.night ? day(n.night) : ''}{n.kind ? ` · ${n.kind}` : ''}{n.nights && n.nights > 1 ? <span className="block text-[12px] text-ink-40">{n.nights} nights{n.per === 'stay' ? ', whole stay' : ', a night'}</span> : null}</th>)}
                 </tr>
               </thead>
               <tbody>
