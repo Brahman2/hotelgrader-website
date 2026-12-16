@@ -21,7 +21,7 @@ export const RADIUS = { city: 3, resort: 15, rural: 40 };
 /**
  * The ladder, strictest first.
  *   cls     star-class tolerance (null: class not checked)
- *   price   'near' within 35% of this hotel's rate, 'mid' within 50%, 'wide' half to double, 'any' no limit
+ *   price   'near' within 35% of this hotel's rate, 'mid' within 50%, 'wide' half to double, 'floor' 0.35× to 3×
  *   unknown whether a hotel with no rate or no class may pass
  *   reach   radius multiplier (Infinity: no radius, nearest first)
  */
@@ -30,9 +30,10 @@ export const RUNGS = [
   { rung: 2, cls: 0.5, price: 'near', unknown: true, reach: 1, confidence: 'High' },
   { rung: 3, cls: 1, price: 'mid', unknown: true, reach: 1, confidence: 'Medium' },
   { rung: 4, cls: 1, price: 'wide', unknown: true, reach: 2, confidence: 'Low' },
-  // Last resort: the nearest hotels within a star, whatever their rate. A luxury outlier lands here,
-  // and the Low label says the set is the best Google's list allows, not a true peer set.
-  { rung: 5, cls: 1, price: 'any', unknown: true, reach: Infinity, confidence: 'Low' },
+  // Last resort: the nearest hotels within a star, from a third of this hotel's rate up. A luxury outlier
+  // lands here, and the Low label says the set is the best Google's list allows. Nothing cheaper than that
+  // floor: a Comfort Suites is not Hotel Emma's competitor, and no comp set is better than a wrong one.
+  { rung: 5, cls: 1, price: 'floor', unknown: true, reach: Infinity, confidence: 'Low' },
 ];
 
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -46,7 +47,8 @@ export const km = (a, b) => {
 // Brands a guest would recognise from the name alone. Branded against independent is a positioning signal.
 const BRAND_WORDS = /\b(hilton|hampton|doubletree|embassy suites|homewood|home2|canopy|curio|tapestry|conrad|waldorf|marriott|courtyard|residence inn|springhill|fairfield|towneplace|sheraton|westin|w hotel|le meridien|aloft|element|four points|renaissance|autograph collection|ritz carlton|st regis|jw marriott|ac hotel|moxy|tribute portfolio|hyatt|andaz|thompson|holiday inn|crowne plaza|intercontinental|kimpton|staybridge|candlewood|avid|indigo|best western|wyndham|la quinta|days inn|super 8|ramada|microtel|travelodge|baymont|comfort inn|comfort suites|quality inn|sleep inn|cambria|clarion|econo lodge|radisson|sonesta|omni|loews|four seasons|motel 6|red roof|extended stay america|drury|woodspring|graduate|ace hotel|virgin hotels|1 hotel|nobu|margaritaville|outrigger)\b/;
 const EXTENDED = /\b(extended stay|residence inn|homewood suites|home2 suites|towneplace|staybridge|candlewood|hyatt house|element|woodspring|homestead|suites by|studio 6)\b/;
-const NOT_A_HOTEL = /\b(condo|condos|condominium|condominiums|apartment|apartments|hostel|campground|rv park|cabins)\b/;
+// Rental agencies ("Real Select Vacations at ...") and timeshare clubs list on Google beside hotels.
+const NOT_A_HOTEL = /\b(condo|condos|condominium|condominiums|apartment|apartments|hostel|campground|rv park|cabins|vacations|vacation club)\b/;
 
 /**
  * What kind of property this is, from its name, amenities and Google's description.
@@ -82,18 +84,19 @@ export function typeMatch(a, b) {
   return keys.filter((k) => sa[k] === sb[k]).reduce((t, k) => t + TYPE_WEIGHTS[k], 0) / total;
 }
 
-/** City, resort area or rural, from how many listed hotels sit within 3 km and what this hotel is. */
+/** City, resort area or rural, from how many listed hotels sit within 5 km and what this hotel is. */
 export function density(own, listed) {
-  const near = listed.filter((h) => { const d = km(own, h); return d != null && d <= RADIUS.city; }).length;
-  if (near >= 10) return 'city';
+  // Eight listed hotels within 5 km is an urban area, even where they're spread out (Houston's Museum District).
+  const near = listed.filter((h) => { const d = km(own, h); return d != null && d <= 5; }).length;
+  if (near >= 8) return 'city';
   const s = signals(own);
   return s.resort || s.beachfront ? 'resort' : 'rural';
 }
 
 const ratio = (h, ownRate) => (ownRate > 0 && h.rate > 0 ? h.rate / ownRate : null);
 function priceOk(r, band, unknown) {
-  if (band === 'any') return true;
   if (r == null) return unknown;
+  if (band === 'floor') return r >= 0.35 && r <= 3;
   if (band === 'near') return Math.abs(r - 1) <= 0.35;
   if (band === 'mid') return Math.abs(r - 1) <= 0.5;
   return r >= 0.5 && r <= 2;

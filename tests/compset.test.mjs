@@ -94,7 +94,7 @@ test('why-picked reads like a GM would say it', () => {
   assert.equal(whyPicked(own, { hotelClass: 4.5, km: 2.3, rate: 390 }, 300), '4.5-star, 2 km, rate 30% higher');
 });
 
-test('density: ten listed hotels within 3 km is a city', () => {
+test('density: eight or more listed hotels within 5 km is a city', () => {
   assert.equal(density(own, city()), 'city');
   assert.equal(density(own, []), 'rural');
   assert.equal(density({ ...own, name: 'Kona Beach Resort' }, []), 'resort');
@@ -114,4 +114,18 @@ test('a luxury outlier with no peer at its rate still gets a set, labelled Low',
   assert.equal(c.confidence, 'Low');
   assert.equal(c.rung, 5);
   assert.ok(c.top_competitors.every((x) => x.hotel_class >= 4));
+});
+
+test('the last rung never reaches below a third of the hotel’s rate: no set beats a wrong one', () => {
+  // A $960 hotel with two true peers and a field of budget hotels close by.
+  const lux = { ...own, hotelClass: 5 };
+  const peers = [h({ hotelClass: 5, rate: 380 }), h({ hotelClass: 5, rate: 430 })];
+  const budget = Array.from({ length: 6 }, () => h({ hotelClass: 4, rate: 120 }));
+  assert.equal(pickSet(lux, 960, city([...peers, ...budget])), null);
+});
+
+test('rental agencies and timeshare clubs are left out', () => {
+  assert.equal(signals({ name: 'Real Select Vacations at the Ritz-Carlton Waikiki' }).lodging, true);
+  assert.equal(signals({ name: 'Hilton Vacation Club The Modern Honolulu' }).lodging, true);
+  assert.equal(signals({ name: 'The Ritz-Carlton Residences, Waikiki Beach' }).lodging, false);
 });
