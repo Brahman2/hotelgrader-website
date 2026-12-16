@@ -21,7 +21,7 @@ export const RADIUS = { city: 3, resort: 15, rural: 40 };
 /**
  * The ladder, strictest first.
  *   cls     star-class tolerance (null: class not checked)
- *   price   'near' within 35% of this hotel's rate, 'mid' within 50%, 'wide' half to double, 'floor' 0.35× to 3×
+ *   price   'near' within 35% of this hotel's rate, 'mid' within 50%, 'wide' half to double, 'floor' a third to 3×
  *   unknown whether a hotel with no rate or no class may pass
  *   reach   radius multiplier (Infinity: no radius, nearest first)
  */
@@ -96,7 +96,7 @@ export function density(own, listed) {
 const ratio = (h, ownRate) => (ownRate > 0 && h.rate > 0 ? h.rate / ownRate : null);
 function priceOk(r, band, unknown) {
   if (r == null) return unknown;
-  if (band === 'floor') return r >= 0.35 && r <= 3;
+  if (band === 'floor') return r >= 1 / 3 && r <= 3;
   if (band === 'near') return Math.abs(r - 1) <= 0.35;
   if (band === 'mid') return Math.abs(r - 1) <= 0.5;
   return r >= 0.5 && r <= 2;
