@@ -129,3 +129,21 @@ test('rental agencies and timeshare clubs are left out', () => {
   assert.equal(signals({ name: 'Hilton Vacation Club The Modern Honolulu' }).lodging, true);
   assert.equal(signals({ name: 'The Ritz-Carlton Residences, Waikiki Beach' }).lodging, false);
 });
+
+import { townOf } from '../scanner/prices.mjs';
+test('the town for the class search comes from what was typed, or the hotel’s address', () => {
+  assert.equal(townOf({ city: 'San Antonio', state: 'TX' }), 'San Antonio, TX');
+  assert.equal(townOf({}, '136 E Grayson St, San Antonio, TX 78215'), 'San Antonio, TX');
+  assert.equal(townOf({}, '1 Lake Ave, Colorado Springs, CO 80906, United States'), 'Colorado Springs, CO');
+  assert.equal(townOf({}, 'Somewhere'), '');
+});
+
+test('hotels of the same class from across town complete a set the neighbourhood couldn’t', () => {
+  const lux = { ...own, hotelClass: 5 };
+  const near = [h({ hotelClass: 5, rate: 380 }), h({ hotelClass: 5, rate: 430 }), ...Array.from({ length: 6 }, () => h({ hotelClass: 3, rate: 120 }))];
+  assert.equal(pickSet(lux, 960, city(near)), null);
+  const town = [h({ hotelClass: 5, rate: 700, kmAway: 12 }), h({ hotelClass: 5, rate: 820, kmAway: 18 })];
+  const set = pickSet(lux, 960, city([...near, ...town]));
+  assert.ok(set && set.ranked.length >= 3);
+  assert.equal(set.confidence, 'Low');
+});
