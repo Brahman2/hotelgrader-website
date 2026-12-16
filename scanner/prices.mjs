@@ -128,6 +128,8 @@ const listRow = (p) => ({
   hotelClass: p.extracted_hotel_class ?? null,
   lat: p.gps_coordinates?.latitude ?? null, lng: p.gps_coordinates?.longitude ?? null,
   amenities: Array.isArray(p.amenities) ? p.amenities.slice(0, 40) : [],
+  // A line of Google's own description, for the comp set's type signals (resort, beachfront, all-suite).
+  description: String(p.description ?? '').slice(0, 200),
 });
 
 const common = { engine: 'google_hotels', adults: '2', currency: 'USD', gl: 'us', hl: 'en' };

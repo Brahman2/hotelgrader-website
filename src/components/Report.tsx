@@ -137,6 +137,11 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
     <Section id="choice" title="How you compare for a guest choosing"
       kicker="A separate question from the grade. A hotel can have a strong online presence and still lose a guest on price, room or location.">
       <p className="headline text-[19px] sm:text-[22px] max-w-[60ch]">{c.verdict}</p>
+      {c.ranks?.of ? (
+        <p className="meta mt-2">
+          In this set of {c.ranks.of}: {[c.ranks.rating != null ? `#${c.ranks.rating} on guest rating` : '', c.ranks.reviews != null ? `#${c.ranks.reviews} on review count` : '', c.ranks.price != null ? `#${c.ranks.price} on price, lowest first` : ''].filter(Boolean).join(' · ')}{c.confidence ? ` · ${c.confidence} confidence` : ''}
+        </p>
+      ) : null}
       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,300px)_1fr] gap-8 items-start mt-6">
         <Scanner center={market.center} blips={market.blips} scanning={false} hotel={audit.hotelName} approximate={market.approximate} />
         <div className="min-w-0">
@@ -154,7 +159,7 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
               {c.rows.map((r, i) => (
                 <tr key={r.name} className="border-t border-edge">
                   <td className="py-2">{r.you ? <span className="scanner-key scanner-key--home" /> : <span className="scanner-key">{i}</span>}</td>
-                  <td className={`py-2 pr-2 ${r.you ? 'font-semibold' : ''}`}>{r.name}{!r.you && !plotted.has(i) && market.located && <span className="text-ink-40"> (not on map)</span>}</td>
+                  <td className={`py-2 pr-2 ${r.you ? 'font-semibold' : ''}`}>{r.name}{!r.you && !plotted.has(i) && market.located && <span className="text-ink-40"> (not on map)</span>}{!r.you && r.why ? <span className="block text-[12px] text-ink-40 font-normal">{r.why}</span> : null}</td>
                   <td className={`py-2 text-right num ${r.you ? 'font-semibold' : ''}`}>{r.rating != null ? r.rating.toFixed(1) : 'n/a'}</td>
                   <td className="py-2 text-right num text-ink-60 hidden sm:table-cell">{r.reviews != null ? r.reviews.toLocaleString('en-US') : 'n/a'}</td>
                   <td className="py-2 text-right num">
@@ -196,10 +201,11 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
         <div>
           <div className="meta mb-1.5">Why these hotels</div>
           <p className="text-ink-60">
-            {c.basis === 'same-class' ? `These are the ${c.peers} hotels near you that Google lists in your star class, give or take half a star, and priced close to you for the same night. The closest on price, distance and amenities come first. `
-              : c.basis === 'near-class' ? `These are the ${c.peers} closest hotels Google lists near you within one star of your class. `
-                : c.basis === 'nearby' ? `Google doesn’t list a star class for your hotel, so these are the ${c.peers} hotels nearest to you on price and distance. `
+            {c.basis === 'same-class' ? `Hotels Google lists near you in your star class, give or take half a star${c.radiusKm ? `, within ${c.radiusKm} km` : ''}, priced close to you for the same night. `
+              : c.basis === 'near-class' ? `Too few hotels matched your class and rate closely, so these are within one star of your class${c.radiusKm ? `, within ${c.radiusKm} km` : ', nearest first'}. `
+                : c.basis === 'nearby' ? `Google doesn’t list a star class for your hotel, so these are the hotels nearest to you on price and distance. `
                   : c.setSize ? `Our model picked these ${c.peers} from ${c.setSize} hotels near you that it placed in a similar class. ` : 'Our model picked these from hotels near you. '}
+            {c.confidence ? `Ranked on price, distance, type (resort, beachfront, all-suite, extended stay, branded) and amenities. Confidence in this set: ${c.confidence}. ` : ''}
             Nearby isn’t the same as comparable. If these aren’t the hotels you lose bookings to, <a href="#correct">tell us</a>.
           </p>
         </div>
