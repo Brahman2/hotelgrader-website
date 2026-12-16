@@ -175,11 +175,15 @@ export function townOf({ city, state }, address = '') {
   return /^(usa|united states)$/i.test(st) ? (parts.length >= 4 ? `${parts[parts.length - 3]}, ${town.replace(/\s*\d{5}.*$/, '')}` : '') : `${town}, ${st}`;
 }
 
-/** Hotels of one star class anywhere in the town. One search. For a hotel whose neighbours aren't its peers. */
+/**
+ * Hotels of this star class and the one below, anywhere in the town. One search. For a hotel whose neighbours
+ * aren't its peers. The class below is included because Google rates many true luxury peers a star lower
+ * (Hotel Emma is 5-star; Hotel Valencia and Omni La Mansión are 4), and the comp set accepts a star either way.
+ */
 export async function classInTown(town, night, hotelClass) {
   const cls = Math.round(hotelClass);
   if (!town || !(cls >= 2 && cls <= 5)) return { ok: false, error: 'no-town', hotels: [], searches: 0 };
-  const r = await search({ ...common, check_in_date: night.checkIn, check_out_date: night.checkOut, q: `hotels in ${town}`, hotel_class: String(cls) });
+  const r = await search({ ...common, check_in_date: night.checkIn, check_out_date: night.checkOut, q: `hotels in ${town}`, hotel_class: [cls - 1, cls].filter((c) => c >= 2).join(',') });
   if (!r.ok) return { ok: false, error: r.error, hotels: [], searches: 0 };
   return { ok: true, hotels: (r.data.properties ?? []).map(listRow).filter((h) => h.name && h.type !== 'vacation rental'), searches: 1 };
 }
