@@ -211,6 +211,15 @@ export function compSet(audit, live = null) {
 /** The channels parity is judged against: the major OTAs. Everything else that undercuts is rate leakage. */
 export const PARITY_CHANNELS = ['Booking.com', 'Expedia', 'Priceline'];
 export const PARITY_TOL = 0.01;
+// Losses up to this size are common across the industry (promotions, packages, OTA discounts). They still
+// cost points, at half weight; a loss beyond it counts in full.
+export const PARITY_COMMON = 0.18;
+// Expedia's member prices (One Key) sit 10% below its public rate. A gap of almost exactly 10% on Expedia
+// is far more likely that member price than a public rate below yours, so it's shown and not scored.
+const MEMBER_GAP = [0.095, 0.105];
+const MEMBER_CHANNELS = ['Expedia', 'Hotels.com'];
+/** How much one parity loss counts against the score: half up to 18% below, in full beyond. */
+export const parityPenalty = (c) => (c.status !== 'ota-cheaper' ? 0 : -c.diff <= PARITY_COMMON ? 0.5 : 1);
 // Metasearch sites show other sellers' prices; they don't sell rooms, so they're never counted as leakage.
 const METASEARCH = ['KAYAK', 'momondo', 'trivago', 'Tripadvisor', 'Wego', 'goseek', 'Hotelscombined', 'Skyscanner'];
 // "Expedia.com" and "Expedia" are the same channel; "Hotels.com" stays Hotels.com.
@@ -233,7 +242,8 @@ function sameRoom(a, b) {
  *   in              within 1% (or $2) of your rate: in parity
  *   ota-cheaper     the OTA sells below your own site: the only state that breaks parity
  *   direct-cheaper  your own site is cheaper: favourable to you, and still not "in parity"
- *   not-comparable  a gap we can't trust: taxes counted on one side only, or a gap too wide to be the same room
+ *   not-comparable  a gap we can't trust: taxes counted on one side only, a gap too wide to be the same room,
+ *                   or Expedia almost exactly 10% below (its member price)
  *   ota-unavailable the OTA showed no rate that night
  *   direct-unavailable your own site showed no rate, so nothing to compare
  * Unavailable never counts as equal, and only compared rows are scored.
@@ -270,6 +280,7 @@ export function parityRow(channel, n) {
   if (oneSidedTax && Math.abs(diff) >= 0.08 && Math.abs(diff) <= 0.2) return { ...row, status: 'not-comparable', why: 'tax' };
   // Without a room match, a gap over 25% is more likely a different room or package than a different price.
   if (basis === 'lowest' && Math.abs(diff) > 0.25) return { ...row, status: 'not-comparable', why: 'room' };
+  if (diff < 0 && -diff >= MEMBER_GAP[0] && -diff <= MEMBER_GAP[1] && MEMBER_CHANNELS.some((c) => chanKey(c) === chanKey(channel))) return { ...row, status: 'not-comparable', why: 'member' };
   return { ...row, status: diff < 0 ? 'ota-cheaper' : 'direct-cheaper' };
 }
 const rootOf2 = (h) => { const p = String(h ?? '').toLowerCase().replace(/^www\./, '').split('.'); return p.length <= 2 ? p.join('.') : p.slice(/^(co|com|org|net)$/.test(p[p.length - 2]) ? -3 : -2).join('.'); };
@@ -443,9 +454,11 @@ export function assess(audit, crawl = null, live = null) {
   const pUnsure = parityNights.flatMap((n) => n.channels.filter((c) => c.status === 'not-comparable'));
   const pRoomBasis = pRows.some((c) => c.basis === 'room');
   const pNames = (list) => joinNames([...new Set(list.map((c) => c.channel))]);
-  const pUnsureLine = pUnsure.length ? ` ${pUnsure.length} more ${pUnsure.length === 1 ? 'comparison wasn’t' : 'comparisons weren’t'} scored: ${pUnsure.some((c) => c.why === 'tax') ? 'one site showed taxes and the other didn’t' : 'the gap was too wide to be the same room'}.` : '';
+  const UNSURE = { tax: 'one site showed taxes and the other didn’t', room: 'the gap was too wide to be the same room', member: 'Expedia was almost exactly 10% below, which is its member price' };
+  const pUnsureLine = pUnsure.length ? ` ${pUnsure.length} more ${pUnsure.length === 1 ? 'comparison wasn’t' : 'comparisons weren’t'} scored: ${joinNames([...new Set(pUnsure.map((c) => UNSURE[c.why]).filter(Boolean))])}.` : '';
   check('rates', 'parity', 'Rate parity with Booking.com, Expedia and Priceline', 40,
-    pRows.length ? 1 - pBroken.length / pRows.length : null,
+    // Each loss counts by size: half up to 18% below your rate, which is common; in full beyond that.
+    pRows.length ? 1 - pRows.reduce((t, c) => t + parityPenalty(c), 0) / pRows.length : null,
     !pRows.length
       ? (!direct ? 'Your own site didn’t show a rate, so there was nothing to check the OTAs against.'
         : pUnsure.length ? `Rates were found but couldn’t be compared fairly, so parity isn’t scored.${pUnsureLine}`
