@@ -88,9 +88,12 @@ export interface Assessment {
   identity: { name: string; flag: { parent: string; site: string } | null; place: string; website: string; mapsUrl: string; bookingEngine: string; hotelClass: string; classSource: 'google' | 'model'; flags: string[] };
   choice: {
     scenario: string;
-    rows: { name: string; you: boolean; rating: number | null; reviews: number | null; rate: number | null; rateNote: string }[];
+    rows: { name: string; you: boolean; rating: number | null; reviews: number | null; rate: number | null; rateNote: string; why?: string }[];
     peers: number;
     setSize: number | null;
+    confidence: 'High' | 'Medium' | 'Low' | null;
+    radiusKm: number | null;
+    ranks: { rating: number | null; reviews: number | null; price: number | null; of: number | null } | null;
     basis: 'same-class' | 'near-class' | 'nearby' | 'model';
     compared: string[];
     notCompared: string[];
@@ -169,8 +172,9 @@ export interface Assessment {
 export function assess(audit: unknown, crawl?: unknown, live?: unknown): Assessment;
 export function websiteOf(audit: unknown): string;
 export interface CompSet {
-  basis: string; ours: true; tier_label: string; rating_rank: number; total_in_set: number;
-  top_competitors: { name: string; rating: number; reviews: number; rate: number | null; lat: number | null; lng: number | null }[];
+  basis: string; ours: true; tier_label: string; rating_rank: number; review_rank: number | null; price_rank: number | null; total_in_set: number;
+  confidence: 'High' | 'Medium' | 'Low'; rung: number; density: 'city' | 'resort' | 'rural'; radius_km: number | null;
+  top_competitors: { name: string; rating: number; reviews: number; rate: number | null; lat: number | null; lng: number | null; why?: string }[];
 }
 /** Our own comparison set, or null when the grading API's set is still in use. */
 export function compSet(audit: unknown, live?: unknown): CompSet | null;

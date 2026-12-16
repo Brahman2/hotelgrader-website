@@ -6,6 +6,7 @@
 // site adds after the first price. The report says so wherever a gap is shown.
 
 import { search } from './serpapi.mjs';
+import { pickSet } from '../shared/compset.mjs';
 
 const iso = (d) => d.toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(d.getTime() + n * 86400000);
@@ -128,6 +129,8 @@ const listRow = (p) => ({
   hotelClass: p.extracted_hotel_class ?? null,
   lat: p.gps_coordinates?.latitude ?? null, lng: p.gps_coordinates?.longitude ?? null,
   amenities: Array.isArray(p.amenities) ? p.amenities.slice(0, 40) : [],
+  // A line of Google's own description, for the comp set's type signals (resort, beachfront, all-suite).
+  description: String(p.description ?? '').slice(0, 200),
 });
 
 const common = { engine: 'google_hotels', adults: '2', currency: 'USD', gl: 'us', hl: 'en' };
@@ -160,6 +163,29 @@ export async function areaQuotes({ hotel, city, state, address = '' }, night, ho
   if (!r.ok) return { ...night, ok: false, error: r.error, hotels: [], searches: 0 };
   const hotels = (r.data.properties ?? []).map(listRow).filter((h) => h.name && h.type !== 'vacation rental');
   return { ...night, ok: true, error: '', hotels, searches: 1 };
+}
+
+/** The town a hotel is in: as typed, or read from its street address ("136 E Grayson St, San Antonio, TX 78215"). */
+export function townOf({ city, state }, address = '') {
+  if (city) return [city, state].filter(Boolean).join(', ');
+  const parts = String(address).split(',').map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 3) return '';
+  const st = parts[parts.length - 1].replace(/\s*\d{5}(-\d{4})?$/, '').trim();
+  const town = parts[parts.length - 2];
+  return /^(usa|united states)$/i.test(st) ? (parts.length >= 4 ? `${parts[parts.length - 3]}, ${town.replace(/\s*\d{5}.*$/, '')}` : '') : `${town}, ${st}`;
+}
+
+/**
+ * Hotels of this star class and the one below, anywhere in the town. One search. For a hotel whose neighbours
+ * aren't its peers. The class below is included because Google rates many true luxury peers a star lower
+ * (Hotel Emma is 5-star; Hotel Valencia and Omni La Mansión are 4), and the comp set accepts a star either way.
+ */
+export async function classInTown(town, night, hotelClass) {
+  const cls = Math.round(hotelClass);
+  if (!town || !(cls >= 2 && cls <= 5)) return { ok: false, error: 'no-town', hotels: [], searches: 0 };
+  const r = await search({ ...common, check_in_date: night.checkIn, check_out_date: night.checkOut, q: `hotels in ${town}`, hotel_class: [cls - 1, cls].filter((c) => c >= 2).join(',') });
+  if (!r.ok) return { ok: false, error: r.error, hotels: [], searches: 0 };
+  return { ok: true, hotels: (r.data.properties ?? []).map(listRow).filter((h) => h.name && h.type !== 'vacation rental'), searches: 1 };
 }
 
 /** Google's own hotel search for a town, in the order it lists them. One search, shared by every hotel in the town. */
@@ -210,6 +236,23 @@ export async function scanPrices(target, { today = new Date() } = {}) {
       }
     }
   }
+  // Still no comp set from the neighbourhood (a luxury hotel among budget ones, like Hotel Emma, or a
+  // resort on its own, like The Broadmoor): look for its class across the whole town. One more search,
+  // spent only then. The comp set's own rules still decide who qualifies.
+  if (cls != null && area.ok && first?.hotel) {
+    const ownRates = (a.ok ? a.rates : []).map((r) => r.rate).filter((r) => r > 0);
+    const ownRate = ownRates.length ? Math.min(...ownRates) : null;
+    const peers = () => area.hotels.filter((h) => h.rating != null && h.reviews > 0 && !sameHotel(h.name, first.hotel.name) && !sameHotel(h.name, target.hotel));
+    if (!pickSet(first.hotel, ownRate, peers())) {
+      const town = await classInTown(townOf(target, first.hotel.address), n1, cls);
+      area.searches += town.searches;
+      if (town.ok) {
+        const have = new Set(area.hotels.map((h) => h.name.toLowerCase()));
+        area.hotels = [...area.hotels, ...town.hotels.filter((h) => !have.has(h.name.toLowerCase()))];
+        area.townSearch = true;
+      }
+    }
+  }
   const timedOut = [a, b, area].some((x) => !x.ok && x.error === 'timeout');
   return {
     ok: !!first,
@@ -218,7 +261,7 @@ export async function scanPrices(target, { today = new Date() } = {}) {
     source: 'Google hotel search',
     hotel: first?.hotel ?? null,
     nights: [a, b].map(({ hotel: _h, ...n }) => n),
-    area: area.ok ? { checkIn: area.checkIn, hotels: area.hotels } : null,
+    area: area.ok ? { checkIn: area.checkIn, hotels: area.hotels, townSearch: !!area.townSearch } : null,
     errors: [a, b, area].filter((x) => !x.ok).map((x) => x.error),
     searches: a.searches + b.searches + area.searches,
   };

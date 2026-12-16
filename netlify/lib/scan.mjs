@@ -54,7 +54,7 @@ const RESERVE = Number(process.env.SERPAPI_RESERVE || 10);
 // They aren't graded, so SCAN_ADS=off switches them off to save searches.
 const ADS_ON = process.env.SCAN_ADS !== 'off';
 // Plus up to five searches for the competitors' own rates, one per hotel in the comparison (see rivalRates), and two for Instagram and Facebook.
-const PER_SCAN = ADS_ON ? 23 : 21;
+const PER_SCAN = ADS_ON ? 24 : 22; // +1: the town-wide class search, when the neighbourhood holds no comp set
 const WEEK = 7 * DAY;
 // New hotels scanned per day before we stop spending and lean on the grading API alone.
 // Test deploys keep their own count (see blobs.mjs) and a higher cap, for QA runs.
@@ -168,7 +168,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   };
 
   // Round one: find the hotel and read its prices.
-  const prices = await cached('price-scans-v14', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false }, () => scanPrices({ ...target, token })).catch(() => null);
+  const prices = await cached('price-scans-v16', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false }, () => scanPrices({ ...target, token })).catch(() => null);
   const site = websiteOf(old ?? {}) || prices?.hotel?.link || '';
 
   // Round two needs the website and star class from round one. If round one just spent real time,

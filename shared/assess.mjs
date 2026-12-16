@@ -19,9 +19,10 @@
 // Plain JavaScript so the page (Vite) and the email function (Netlify) run the
 // same code. Types are in assess.d.mts.
 
+import { pickSet, MIN_SET } from './compset.mjs';
 import { brandOf, BRAND_RUN_PARTS, BRAND_RUN_CHECKS } from './brands.mjs';
 
-export const METHOD_VERSION = '2.6';
+export const METHOD_VERSION = '2.7';
 
 /** Importance of each function, in points out of 100. */
 export const FUNCTIONS = [
@@ -129,80 +130,51 @@ function looksLikeHotel(candidate, hotelName) {
 
 // ---------- the assessment ----------
 
-const km = (a, b) => {
-  if (a?.lat == null || a?.lng == null || b?.lat == null || b?.lng == null) return null;
-  const rad = Math.PI / 180, dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad * Math.cos(((a.lat + b.lat) / 2) * rad);
-  return Math.hypot(dLat, dLng) * 6371;
-};
 
 /**
- * Our own comparison set, built from Google's hotel listings around the hotel.
- *
- * Like for like, the way a revenue manager builds one:
- *  - Star class is a hard rule: only hotels within half a star of this one. We never pad
- *    the set with other classes; with fewer than two matches we return null.
- *  - Price (ADR) next: when both rates for the same night are known, only hotels within
- *    35% of this hotel's lowest rate, unless that leaves fewer than two.
- *  - Then the closest competitors first: nearest rate, then distance, then shared amenities.
- * When Google lists no star class for this hotel, the set falls back to the nearest hotels
- * and says so ('nearby').
+ * Our own comparison set, built from Google's hotel listings around the hotel. The selection rules live in
+ * compset.mjs (exclusions, a relaxation ladder from same class and rate outward, and the ranking); this
+ * finds the hotel's own rate, removes the hotel itself from the list, and adds the ranks the report shows.
+ * Fewer than three comparable hotels means no comp set, so no comp-set rank is shown.
  */
-const CLASS_BAND = 0.5;
 const ADR_BAND = 0.35;
-const SET_MAX = 8;
 
 export function compSet(audit, live = null) {
   const px = live?.prices?.ok ? live.prices : null;
   const own = px?.hotel;
+  if (!own || own.rating == null) return null;
   const listed = (px?.area?.hotels ?? []).filter((h) => h.name && h.rating != null && h.reviews > 0
     && !sameName(h.name, own?.name) && !sameName(h.name, audit.hotelName) && !likeName(h.name, audit.hotelName));
-  if (!own || own.rating == null) return null;
   const cls = own.hotelClass ?? null;
-
-  let pool = cls != null ? listed.filter((h) => h.hotelClass != null && Math.abs(h.hotelClass - cls) <= CLASS_BAND) : listed;
-  if (pool.length < 2) return null;
 
   // This hotel's lowest rate on the night the area was priced.
   const areaNight = (px.nights ?? []).find((n) => n.checkIn === px.area?.checkIn) ?? (px.nights ?? [])[0];
   const ownRates = (areaNight?.rates ?? []).map((r) => r.rate).filter((r) => r > 0);
   const ownRate = ownRates.length ? Math.min(...ownRates) : null;
-  const gap = (h) => (ownRate && h.rate > 0 ? Math.abs(h.rate - ownRate) / ownRate : null);
-  if (ownRate) {
-    const inBand = pool.filter((h) => gap(h) != null && gap(h) <= ADR_BAND);
-    if (inBand.length >= 2) pool = inBand;
-  }
 
-  const mine = new Set((own.amenities ?? []).map((a) => String(a).toLowerCase()));
-  const shared = (h) => {
-    const theirs = new Set((h.amenities ?? []).map((a) => String(a).toLowerCase()));
-    if (!mine.size || !theirs.size) return null;
-    let both = 0; theirs.forEach((a) => { if (mine.has(a)) both += 1; });
-    return both / (mine.size + theirs.size - both);
-  };
-  const closeness = (h) => {
-    const d = km(own, h);
-    const price = gap(h) != null ? 1 - Math.min(1, gap(h) / ADR_BAND) : 0.3;
-    const near = d != null ? 1 / (1 + d) : 0.3;
-    const amen = shared(h) ?? 0.4;
-    return 0.4 * price + 0.35 * near + 0.25 * amen;
-  };
-  const ranked = pool.map((h, i) => ({ ...h, km: km(own, h), score: closeness(h), i }))
-    .sort((a, b) => b.score - a.score || (a.km ?? 1e9) - (b.km ?? 1e9) || a.i - b.i)
-    .slice(0, SET_MAX);
+  const set = pickSet(own, ownRate, listed);
+  if (!set) return null;
+  const ranked = set.ranked;
+  const priced = ranked.filter((h) => h.rate > 0);
 
   const avg = (xs) => xs.reduce((t, x) => t + x, 0) / xs.length;
   return {
-    basis: cls != null ? 'same-class' : 'nearby', ours: true, hotel_class: cls,
+    basis: cls == null ? 'nearby' : set.classTolerance <= 0.5 ? 'same-class' : 'near-class', ours: true, hotel_class: cls,
     tier_label: cls != null ? `${cls}-star` : '',
     own_rating: own.rating, own_reviews: own.reviews ?? null, own_rate: ownRate,
     adr_band: ownRate ? ADR_BAND : null,
+    /** High, Medium or Low: how far the ladder had to relax, and whether the set reached five. */
+    confidence: set.confidence, rung: set.rung, density: set.density, radius_km: set.radiusKm,
     compset_avg_rating: Math.round(avg(ranked.map((h) => h.rating)) * 10) / 10,
     compset_avg_reviews: Math.round(avg(ranked.map((h) => h.reviews))),
+    // Three separate ranks, 1 = best: guest rating, review count, and price position (1 = lowest rate).
     rating_rank: 1 + ranked.filter((h) => h.rating > own.rating).length,
     review_rank: own.reviews != null ? 1 + ranked.filter((h) => h.reviews > own.reviews).length : null,
+    price_rank: ownRate && priced.length >= MIN_SET ? 1 + priced.filter((h) => h.rate < ownRate).length : null,
+    priced_in_set: priced.length,
     total_in_set: ranked.length + 1,
     total_nearby: listed.length,
-    top_competitors: ranked.slice(0, 5).map((h) => ({ name: h.name, token: h.token || '', rating: h.rating, reviews: h.reviews, rate: h.rate ?? null, lat: h.lat, lng: h.lng, km: h.km, hotel_class: h.hotelClass })),
+    top_competitors: ranked.slice(0, 5).map((h) => ({ name: h.name, token: h.token || '', rating: h.rating, reviews: h.reviews, rate: h.rate ?? null, lat: h.lat, lng: h.lng, km: h.km, hotel_class: h.hotelClass, why: h.why })),
   };
 }
 
@@ -936,8 +908,8 @@ export function assess(audit, crawl = null, live = null) {
       ? { name: audit.hotelName, you: true, rating: gRating, reviews: gCount, rate: ownLow, rateNote: ownNote }
       : { name: audit.hotelName, you: true, rating: gRating, reviews: gCount, rate: direct?.rate ?? lowest?.rate ?? null, rateNote: direct ? 'your site' : lowest ? `lowest found, on ${lowest.source}` : '' },
     ...rivals.map((r) => {
-      if (ownRates) { const h = rivalOwn(r.name); return { name: r.name, you: false, rating: r.rating ?? null, reviews: r.reviews ?? null, rate: h?.rate ?? null, rateNote: h ? (h.basis === 'direct' ? 'their site' : `on ${h.source}`) : '' }; }
-      const rate = areaRate(r.name); return { name: r.name, you: false, rating: r.rating ?? null, reviews: r.reviews ?? null, rate, rateNote: rate != null ? 'lowest shown' : '' };
+      if (ownRates) { const h = rivalOwn(r.name); return { name: r.name, you: false, rating: r.rating ?? null, reviews: r.reviews ?? null, rate: h?.rate ?? null, rateNote: h ? (h.basis === 'direct' ? 'their site' : `on ${h.source}`) : '', why: r.why ?? '' }; }
+      const rate = areaRate(r.name); return { name: r.name, you: false, rating: r.rating ?? null, reviews: r.reviews ?? null, rate, rateNote: rate != null ? 'lowest shown' : '', why: r.why ?? '' };
     }),
   ];
   const priced = table.filter((r) => !r.you && r.rate != null);
@@ -959,6 +931,10 @@ export function assess(audit, crawl = null, live = null) {
     rows: table,
     peers: rivals.length,
     setSize: comp?.total_in_set ?? null,
+    /** High, Medium or Low for our own set; null for the grading API's. */
+    confidence: comp?.ours ? comp.confidence ?? null : null,
+    radiusKm: comp?.ours ? comp.radius_km ?? null : null,
+    ranks: comp?.ours ? { rating: comp.rating_rank ?? null, reviews: comp.review_rank ?? null, price: comp.price_rank ?? null, of: comp.total_in_set ?? null } : null,
     /** How the set was chosen: 'same-class' | 'near-class' | 'nearby' from our own listings, or 'model' from the grading API. */
     basis: comp?.ours ? comp.basis : 'model',
     compared: priced.length >= 2 ? ['Google rating', 'Google review count', ownRates ? 'Each hotel’s own rate for the same night' : 'Lowest rate shown on Google for the same night'] : areaMedian != null ? ['Google rating', 'Google review count', 'Lowest rate shown that night across nearby hotels'] : ['Google rating', 'Google review count'],
