@@ -13,7 +13,7 @@ import { eligible, listContacts, unsubscribeLink } from './contacts.mjs';
 import { monthlyEmail, TEMPLATE_VERSION } from './email.mjs';
 import { tipFor } from './tips.mjs';
 import { blobStore } from './blobs.mjs';
-import { finishScan } from './assessments.mjs';
+import { finishScan, unquoted } from './assessments.mjs';
 import { flush } from './meter.mjs';
 
 async function store(name) {
@@ -96,11 +96,14 @@ export async function trigger(path, body = {}) {
 
 // ---------- snapshots ----------
 
-/** What one scan said about a hotel, in the small shape the monthly email compares. Null when it couldn't be graded. */
+/**
+ * What one scan said about a hotel, in the small shape the monthly email compares. Null when it couldn't be graded.
+ * It's kept, so a fix about something guests mention says how often it came up and doesn't quote one of them.
+ */
 export function snapshotOf(target, scan) {
   const audit = scan?.base && scan.live?.prices?.ok ? scan.base : null;
   if (!audit) return null;
-  const a = assess(audit, scan.crawl ?? null, scan.live ?? null);
+  const a = assess(audit, scan.crawl ?? null, { ...scan.live, themes: unquoted(scan.live.themes) });
   if (!a.graded) return null;
   const c = compSet(audit, scan.live);
   const prof = scan.live?.gbp;

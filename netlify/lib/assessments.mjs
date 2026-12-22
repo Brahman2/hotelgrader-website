@@ -32,6 +32,8 @@ export function outcomeOf(scan) {
 
 /** A list without one field of each item. */
 const without = (list, field) => (list ?? []).map(({ [field]: _, ...rest }) => rest);
+/** Review themes without the guest's phrase each one carries. The name and the count are what's graded. */
+export const unquoted = (themes) => (themes ? { ...themes, positive: without(themes.positive, 'quote'), negative: without(themes.negative, 'quote') } : null);
 
 /**
  * The readings worth keeping, with everything about people taken out.
@@ -52,7 +54,7 @@ export function evidenceOf({ base, crawl, live }) {
     live: {
       prices, rivals, ai, market, gbp, social, look,
       search: search ? { ...search, results: without(search.results, 'snippet') } : null,
-      themes: themes ? { ...themes, positive: without(themes.positive, 'quote'), negative: without(themes.negative, 'quote') } : null,
+      themes: unquoted(themes),
       speed: speed ? run : null,
       reviews: reviews ? {
         ok: !!reviews.ok, fetchedAt: reviews.fetchedAt ?? null, source: reviews.source ?? '', total: reviews.total ?? null, replied: reviews.replied ?? null, more: !!reviews.more,
