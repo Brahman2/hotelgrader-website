@@ -13,6 +13,8 @@ import { eligible, listContacts, unsubscribeLink } from './contacts.mjs';
 import { monthlyEmail, TEMPLATE_VERSION } from './email.mjs';
 import { tipFor } from './tips.mjs';
 import { blobStore } from './blobs.mjs';
+import { finishScan } from './assessments.mjs';
+import { flush } from './meter.mjs';
 
 async function store(name) {
   return blobStore({ name, consistency: 'strong' });
@@ -271,13 +273,15 @@ export async function rescanAll({ deadlineMs = 13 * 60 * 1000 } = {}) {
       if (!scan?.pending) break;
       await wait(2500);
     }
+    await finishScan(h, scan); // the assessment history, and how the scan ended
+    await flush();
     const searches = spentSince(scan, since);
     const usd = Math.round(searches * settings.costPerSearch * 1000) / 1000;
     const snap = snapshotOf({ hotel: h.hotel, city: h.city, state: h.state }, scan);
     if (snap) await saveSnapshot(key, label, snap);
     run.searches += searches;
     run.usd = Math.round((run.usd + usd) * 1000) / 1000;
-    run.hotels[key] = { status: snap ? 'done' : 'not-graded', hotel: h.hotel, searches, usd, at: new Date().toISOString(), limited: scan?.limited || '' };
+    run.hotels[key] = { status: snap ? 'done' : 'not-graded', hotel: h.hotel, searches, usd, at: new Date().toISOString(), limited: scan?.refused || '' };
     await putJSON('monthly', runKey, run); // progress survives a timeout
   }
   run.finishedAt = run.paused ? null : new Date().toISOString();

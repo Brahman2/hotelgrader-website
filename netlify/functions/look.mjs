@@ -3,7 +3,7 @@
 // background function and answers `pending: true`; the page asks again until it's in.
 
 import { clean, json } from '../lib/verify.mjs';
-import { scanFor, scanKey } from '../lib/scan.mjs';
+import { scanFor } from '../lib/scan.mjs';
 import { lookState, markLook } from '../lib/look.mjs';
 import { hasLookKey } from '../../scanner/look.mjs';
 
@@ -17,7 +17,7 @@ export default async (req) => {
   // Only for a hotel the scan already knows, so this can't be pointed at any images.
   const scan = await scanFor(target, { fresh: false }).catch(() => null);
   if (!scan?.live?.prices?.ok && !scan?.crawl?.ok) return json(200, { look: null, why: 'no-scan', pending: false });
-  const key = scanKey(target);
+  const key = scan.key;
   const { hit, running, failed } = await lookState(key);
   if (hit) return json(200, { look: hit, why: '', pending: false });
   if (failed) return json(200, { look: null, why: 'failed', pending: false });

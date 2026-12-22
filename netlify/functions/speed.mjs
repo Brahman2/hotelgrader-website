@@ -9,8 +9,10 @@ import { clean, json } from '../lib/verify.mjs';
 import { scanFor } from '../lib/scan.mjs';
 import { speedFor, speedState, markRunning } from '../lib/speed.mjs';
 import { hasSpeedKey } from '../../scanner/speed.mjs';
+import { addReading } from '../lib/assessments.mjs';
+import { flush, later } from '../lib/meter.mjs';
 
-export default async (req) => {
+export default async (req, context) => {
   if (req.method !== 'POST') return json(405, { error: 'Use POST.' });
   let body;
   try { body = await req.json(); } catch { return json(400, { error: 'Bad request.' }); }
@@ -43,6 +45,7 @@ export default async (req) => {
   // No background function here (a local run, or the plan doesn't have them): one test inline.
   const why = { reason: '' };
   const speed = await speedFor(site, { fresh: true, why }).catch(() => null);
+  later(context, async () => { await addReading(scan, 'speed', speed); await flush(); });
   return json(200, { speed, why: speed ? '' : why.reason, pending: false });
 };
 

@@ -8,13 +8,15 @@
 // Nothing here sends email. The output is a CSV for the sending tool, and Patrick reviews every row first.
 
 import { assess, compSet } from '../../shared/assess.mjs';
-import { scanFor, scanKey } from './scan.mjs';
+import { scanFor } from './scan.mjs';
 import { reportLink } from './report.mjs';
 import { lookFor } from './look.mjs';
 import { speedFor } from './speed.mjs';
 import { themesFor } from './themes.mjs';
 import { trigger } from './monthly.mjs';
 import { blobStore } from './blobs.mjs';
+import { finishScan } from './assessments.mjs';
+import { flush } from './meter.mjs';
 
 const STORE = 'outreach';
 // Worst case for one new hotel (see PER_SCAN in scan.mjs), used against the batch's dollar cap.
@@ -261,8 +263,9 @@ async function fullScan(target) {
     if (!scan?.pending) break;
     await wait(2500);
   }
-  if (!scan?.base) return scan;
-  const key = scanKey(target);
+  // Nothing found, or we ran out of searches part-way: the row is skipped or scanned again later, so no model reads yet.
+  if (!scan?.base || scan.refused) return scan;
+  const key = scan.key;
   const site = scan.crawl?.finalUrl || scan.live?.prices?.hotel?.link || '';
   await Promise.all([
     site ? speedFor(site, { fresh: true, background: true }).catch(() => null) : null,
@@ -289,10 +292,12 @@ export async function runBatch(id, { secret, deadlineMs = 12 * 60 * 1000 } = {})
     const target = { hotel: r.hotel, city: r.city, state: r.state };
     const since = new Date().toISOString();
     const scan = await fullScan(target);
+    await finishScan(target, scan); // the assessment history, and how the scan ended
+    await flush();
     const searches = spentSince(scan, since);
     const out = outreachRow(r, scan, { secret, campaign: b.campaign });
     r.out = { ...out, searches };
-    r.status = scan?.limited === 'monthly' ? 'skipped-budget' : out.status;
+    r.status = scan?.refused === 'monthly' ? 'skipped-budget' : out.status;
     b.searches += searches;
     b.usd = Math.round((b.usd + searches * b.costPerSearch) * 1000) / 1000;
     await saveBatch(b); // progress survives a timeout

@@ -8,6 +8,8 @@ import { brandOf } from '../../shared/brands.mjs';
 import { clean } from '../lib/verify.mjs';
 import { scanFor } from '../lib/scan.mjs';
 import { speedFor, markRunning } from '../lib/speed.mjs';
+import { addReading } from '../lib/assessments.mjs';
+import { flush } from '../lib/meter.mjs';
 
 export default async (req) => {
   let body;
@@ -21,4 +23,6 @@ export default async (req) => {
   const got = await speedFor(site, { fresh: true, background: true }).catch(() => null);
   // Nothing came back at all: say so, so the page stops waiting.
   if (!got) await markRunning(site, { failed: true });
+  await addReading(scan, 'speed', got);
+  await flush();
 };

@@ -7,6 +7,7 @@
 // returns what it has with pending: true, and the next call picks up the rest.
 // Searches cost money, so three limits apply: a monthly reserve, a cap on new
 // hotels per day, and a name check before anything past the first search.
+// When a limit leaves us without a hotel's prices, `limited` says which one.
 
 import { nightQuote, scanPrices, townRanking, sampleNights } from '../../scanner/prices.mjs';
 import { brandSearch } from '../../scanner/search.mjs';
@@ -28,6 +29,10 @@ import { lookFor } from './look.mjs';
 import { brandOf } from '../../shared/brands.mjs';
 import { matchIdentity, stripPlace } from '../../scanner/identity.mjs';
 import { blobStore, isProduction } from './blobs.mjs';
+import { scanKey, slug } from './keys.mjs';
+import { countOnce } from './meter.mjs';
+
+export { scanKey };
 
 /** A Facebook page among the results of a search for the hotel's name: its handle, or ''. */
 function fbFromSearch(search, target) {
@@ -66,20 +71,17 @@ async function store(name) {
   } catch { return null; } // not on Netlify (local runs): no cache
 }
 
-const slug = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-/** The cache key for one hotel. */
-export const scanKey = (t) => [slug(t.hotel), slug(t.city), slug(t.state)].join('_');
 const stampOf = (x) => x?.fetchedAt ?? x?.checkedAt;
 const freshEnough = (x, ttl = DAY) => !!stampOf(x) && Date.now() - Date.parse(stampOf(x)) < ttl;
 
-/** One cached reading. `read` runs only when the cache is stale and spending is allowed. */
+/** One cached reading. `read` runs only when the cache is stale and spending is allowed; `allowed` is handed the part already read, if any. */
 async function cached(storeName, key, { fresh, allowed, complete = () => true, ttl = DAY }, read) {
   const s = await store(storeName);
   let hit = null;
   try { hit = s ? await s.get(key, { type: 'json' }) : null; } catch { /* cache miss */ }
   const usable = freshEnough(hit, ttl) && hit.ok ? hit : null;
   if (usable && complete(usable)) return usable;
-  if (!fresh || !(await allowed())) return usable;
+  if (!fresh || !(await allowed(usable))) return usable;
   const got = await read();
   try { if (s && got?.ok) await s.setJSON(key, got); } catch { /* cache write failed: the reading still stands */ }
   return got?.ok ? got : usable ?? got;
@@ -128,15 +130,18 @@ export async function rivalRates(prices, target) {
 
 /**
  * Everything our own collectors know about one hotel.
- * Returns { base, crawl, live: { prices, rivals, search, ai, market, ... }, pending, limited }.
+ * Returns { key, identity, base, crawl, live: { prices, rivals, search, ai, market, ... }, pending, limited, refused }.
  * `base` is an empty scan in the grading API's shape, so the assessment can run on our evidence alone.
+ * `refused` is why a search was turned down in this call: 'monthly' (the plan is nearly out), 'daily' (today's
+ * new-hotel cap) or ''. `limited` is the same reason when it left us without the hotel's prices, the reading that
+ * finds the hotel in the first place, so the page can say so.
  */
 export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, monthly = false } = {}) {
   const c0 = String(city ?? '').trim(), s0 = String(state ?? '').trim();
   // A town typed into the name ("Hotel Emma San Antonio") is dropped, so name checks judge the hotel's own name.
   const target = { hotel: stripPlace(String(hotel ?? '').trim(), c0, s0), city: c0, state: s0 };
   pid = String(pid ?? '').trim();
-  const empty = { base: null, crawl: null, live: { prices: null, search: null, ai: null, market: null, speed: null, reviews: null, themes: null, look: null, social: null, ads: null, gbp: null }, pending: false, limited: '', identity: null };
+  const empty = { base: null, crawl: null, live: { prices: null, search: null, ai: null, market: null, speed: null, reviews: null, themes: null, look: null, social: null, ads: null, gbp: null }, pending: false, limited: '', refused: '', identity: null };
   if (!target.hotel) return empty;
   // A name with no town and no picked place could be any of several hotels. Spend nothing: the page asks which.
   if (!target.city && !pid) return { ...empty, identity: { status: 'need-location' } };
@@ -148,27 +153,35 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const old = await within(fetchAudit(target.hotel, target.city, target.state), 3000);
   const token = old?._meta?.booking_pricing?.identity?.hotel_identifier || '';
 
-  let budget;
-  let limited = '';
+  // Why a search was turned down, if one was. Once that happens this call spends nothing more.
+  let refused = '';
+  const refuse = async (why, left) => { refused = why; if (why === 'monthly') await budgetAlert('out', left).catch(() => false); };
+  let budget; // read once a call, however many readings ask
   const haveBudget = async () => {
     if (!hasKey()) return false;
-    if (budget === undefined) budget = await searchesLeft();
-    if (budget != null && budget < RESERVE + PER_SCAN) { limited = 'monthly'; await budgetAlert('out', budget).catch(() => false); return false; }
-    return true;
+    budget ??= searchesLeft().then((left) => (left != null && left < RESERVE + PER_SCAN ? refuse('monthly', left) : null));
+    await budget;
+    return !refused;
   };
   // Starting a new hotel also has to fit under today's cap.
-  const mayStart = async () => {
+  const mayStart = async (partial) => {
     if (!(await haveBudget())) return false;
+    // Part of its prices are in already: it was counted when it started.
+    if (partial) return true;
     // The monthly re-scan has its own dollar cap (see netlify/lib/monthly.mjs), so the daily new-hotel cap doesn't apply.
-    if (monthly) return true;
-    const day = await dailyCount();
-    if (day.n >= dailyCap()) { limited = 'daily'; return false; }
-    await day.bump();
+    if (!monthly) {
+      const day = await dailyCount();
+      if (day.n >= dailyCap()) { await refuse('daily'); return false; }
+      await day.bump();
+    }
+    countOnce('started', key);
     return true;
   };
 
   // Round one: find the hotel and read its prices.
   const prices = await cached('price-scans-v16', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false }, () => scanPrices({ ...target, token })).catch(() => null);
+  // The plan can run dry between checking what's left and asking: SerpApi says so in its answer.
+  if (!prices?.ok && (prices?.errors ?? []).some((e) => /run out of searches/i.test(e))) await refuse('monthly', 0);
   const site = websiteOf(old ?? {}) || prices?.hotel?.link || '';
 
   // Round two needs the website and star class from round one. If round one just spent real time,
@@ -205,7 +218,8 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     ? await cached('social-reads-v2', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null)
     : null;
   const missing = (site && !flagged && !crawl) || (hasKey() && !gbp) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
-  const pending = fresh && (prices?.done === false || (slow && missing));
+  // Asking again can't help once we've stopped spending.
+  const pending = fresh && !refused && (prices?.done === false || (slow && missing));
 
   // Page speed is read from cache only: the run is too slow for this call (see /api/speed).
   const speed = site && !flagged ? await speedFor(crawl?.finalUrl || site).catch(() => null) : null;
@@ -231,5 +245,5 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     hotelName: target.hotel, city: target.city, state: target.state, categories: {},
     _meta: { ownScan: true, generatedAt: prices?.fetchedAt ?? crawl?.fetchedAt ?? new Date().toISOString() },
   } : null;
-  return { identity, base, crawl, live: { prices, rivals: rivals?.ok ? rivals : null, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, look, social: social?.ok ? social : null, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, limited };
+  return { key, identity, base, crawl, live: { prices, rivals: rivals?.ok ? rivals : null, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, look, social: social?.ok ? social : null, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, limited: prices?.ok ? '' : refused, refused };
 }
