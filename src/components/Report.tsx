@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { assess, MIN_COVERAGE, type Assessment, type Check, type FunctionResult, type OwnerKey, type ParityRow, type Priority } from '../../shared/assess.mjs';
 import { OWNERS } from '../../shared/checks.mjs';
 import { fixKit, type Kit } from '../../shared/fixkit.mjs';
@@ -144,14 +144,17 @@ function Wrong({ finding }: { finding: string }) {
   const [state, setState] = useState<'closed' | 'open' | 'busy' | 'sent' | 'error'>('closed');
   const [verdict, setVerdict] = useState<Verdict>('wrong');
   const [note, setNote] = useState('');
+  // The form goes away with whatever had the keyboard's focus in it, so focus lands on what takes its place.
+  const wasOpen = useRef(false);
+  const land = (el: HTMLElement | null) => { if (el && wasOpen.current) { wasOpen.current = false; el.focus(); } };
   if (state === 'sent') {
     return (
-      <p className="basis-full text-[13.5px] text-ink-60 no-print" role="status">
+      <p ref={land} tabIndex={-1} className="basis-full text-[13.5px] text-ink-60 no-print outline-none" role="status">
         {verdict === 'fixed' ? 'Good to hear. Readings refresh once a day, so check again tomorrow to see it clear.' : 'Thanks. A person reads every one of these.'}
       </p>
     );
   }
-  if (state === 'closed') return <button type="button" className="quiet-link no-print" onClick={() => setState('open')}>This is wrong</button>;
+  if (state === 'closed') return <button ref={land} type="button" className="quiet-link no-print" onClick={() => { wasOpen.current = true; setState('open'); }}>This is wrong</button>;
   return (
     <form className="basis-full max-w-[520px] border border-edge-strong rounded p-4 no-print" onSubmit={async (e) => {
       e.preventDefault();
@@ -1298,7 +1301,7 @@ function ForView({ a, audit, owner, kit }: { a: Assessment; audit: Audit; owner:
   full.searchParams.delete('for');
   full.hash = '';
   return (
-    <div className="max-w-[860px] mx-auto">
+    <div className="report max-w-[860px] mx-auto">
       <article className="panel overflow-hidden [&>section:first-child]:border-t-0">
         <section className="px-5 sm:px-8 py-7">
           <h1 className="headline text-[27px] sm:text-[34px]">{audit.hotelName}</h1>

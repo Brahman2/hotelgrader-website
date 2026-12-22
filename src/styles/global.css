@@ -329,15 +329,18 @@ html[data-theme='dark'] .dark-pad { padding-left: 2.5rem; }
 /* "Save as PDF": the grade, the summary, every recommendation opened, and one line for each part. */
 @media print {
   @page { margin: 14mm; }
-  html { font-size: 13px; }
+  section:has(.report) { max-width: none !important; padding: 0 !important; }
   .side { display: none !important; }
   .print-only { display: block !important; }
-  .report { display: block !important; }
+  .report { display: block !important; zoom: 0.84; }
   .report .panel { border: 0; border-radius: 0; padding: 0; overflow: visible; }
-  .report .panel > section { padding: 0; }
+  .report .panel > section { padding: 18px 0; }
+  .report .panel > section:first-child { padding-top: 0; }
+  .report .code { max-height: none; overflow: visible; white-space: pre-wrap; }
   .report .panel + .panel, .report #checks { border-top: 1px solid var(--edge-strong); padding-top: 18px; }
   .report .fix, .report li { break-inside: avoid; }
-  .report h1, .report h2, .report h3 { break-after: avoid; }
+  .report .fix { padding: 14px 0; }
+  .report h1, .report h2, .report h3, .report h2 + p { break-after: avoid; }
   .report details > summary { display: none; }
 }
 
