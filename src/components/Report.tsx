@@ -96,7 +96,7 @@ function ImportanceBar({ fns }: { fns: FunctionResult[] }) {
 }
 
 /** The hotel on screen, for the feedback controls inside the report. */
-const Hotel = createContext({ hotel: '', city: '', state: '' });
+const Hotel = createContext({ hotel: '', city: '', state: '', version: '' });
 
 const EFFORT: Record<Priority['effortSize'], string> = { S: 'Small', M: 'Medium', L: 'Large' };
 const SURE: Record<Priority['confidence'], string> = { Confirmed: 'Confirmed', Likely: 'Likely', 'Needs checking': 'Check first' };
@@ -175,7 +175,7 @@ function Wrong({ finding }: { finding: string }) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3">
         <button type="submit" className="btn btn--sm" disabled={state === 'busy'}>{state === 'busy' ? 'Sending' : 'Send'}</button>
         <button type="button" className="quiet-link" onClick={() => setState('closed')}>Cancel</button>
-        {state === 'error' && <span className="text-attention text-[13px]" role="alert">That didn’t send. Try again, or email contact@hotelgrader.com.</span>}
+        {state === 'error' && <span className="text-attention text-[13px]" role="alert">That didn’t send. Try again in a minute, or email contact@hotelgrader.com.</span>}
       </div>
     </form>
   );
@@ -1041,7 +1041,6 @@ const GOAL: Record<string, string> = {
   media: 'Show the hotel well',
   speed: 'Load fast on a phone',
   brand: 'Say clearly what kind of hotel you are',
-  links: 'Be linked from the places that matter',
   social: 'Be present where guests look you up',
   contact: 'Make it easy to reach you',
   ai: 'Be named when guests ask AI',
@@ -1357,7 +1356,7 @@ export default function Report({ audit, crawl = null, live = null, market, chang
     // The notes are an extra: if they can't be written, the report still opens.
     try { return fixKit(a, { audit, crawl, live, ...(reportUrl ? { reportUrl } : {}) }); } catch (e) { console.error(e); return []; }
   }, [a, audit, crawl, live, reportUrl]);
-  const hotel = useMemo(() => ({ hotel: audit.hotelName, city: audit.city, state: audit.state }), [audit]);
+  const hotel = useMemo(() => ({ hotel: audit.hotelName, city: audit.city, state: audit.state, version: a.version }), [audit, a]);
   usePrintOpen();
 
   if (forOwner) return <Hotel.Provider value={hotel}><ForView a={a} audit={audit} owner={forOwner} kit={kits.find((k) => k.id === forOwner)} /></Hotel.Provider>;

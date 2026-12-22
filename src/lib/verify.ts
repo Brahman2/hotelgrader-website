@@ -100,7 +100,7 @@ export async function shareLink(user: User, t: { hotel: string; city: string; st
   } catch { return ''; }
 }
 
-type Hotel = { hotel: string; city: string; state: string };
+type Hotel = { hotel: string; city: string; state: string; /** The scoring method the reader was looking at. */ version?: string };
 
 /** Posts to /api/correction with the visitor's name and email when we have them. False when it couldn't be sent. */
 async function correct(t: Hotel, body: Record<string, string>): Promise<boolean> {
@@ -110,7 +110,7 @@ async function correct(t: Hotel, body: Record<string, string>): Promise<boolean>
     const res = await fetch('/api/correction', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hotel: t.hotel, city: t.city, state: t.state, name: user?.name ?? '', email: user?.email ?? '', ...body }),
+      body: JSON.stringify({ ...t, name: user?.name ?? '', email: user?.email ?? '', ...body }),
     });
     return res.ok;
   } catch { return false; }
