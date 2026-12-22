@@ -557,7 +557,9 @@ export default function ReportCard() {
     // The clock runs while readings are still arriving, and stops itself after five minutes.
     const tick = window.setInterval(() => { setElapsed(Math.round((Date.now() - started) / 1000)); if (Date.now() - started > 300000) window.clearInterval(tick); }, 1000);
     document.title = `${target.hotel} · report card · hotelgrader`;
-    track('grade_start', hotelParams(target));
+    // Opening the list a note links to isn't grading a hotel. Those are counted by for_view.
+    const count: typeof track = (...e) => { if (!forOwner) track(...e); };
+    count('grade_start', hotelParams(target));
     const where = [target.hotel, target.city, target.state] as const;
     // Our scan carries the report once it has found the hotel's listing on Google.
     const found = (s: OwnScan | null) => !!s?.base && !!(s.live as any)?.prices?.ok;
@@ -568,7 +570,7 @@ export default function ReportCard() {
       setAudit(a);
       setPrelim(false);
       const done = assess(a, s?.crawl ?? null, s?.live ?? null);
-      track('grade_complete', { ...hotelParams(target), score: done.rawScore ?? undefined, coverage: Math.round(done.coverage * 100), site_read: done.siteRead, own_only: source === 'own', seconds: Math.round((Date.now() - started) / 1000) });
+      count('grade_complete', { ...hotelParams(target), score: done.rawScore ?? undefined, coverage: Math.round(done.coverage * 100), site_read: done.siteRead, own_only: source === 'own', seconds: Math.round((Date.now() - started) / 1000) });
     };
 
     // The grade comes from our own scan, which returns in stages over about fifteen seconds. Take the first
@@ -592,7 +594,7 @@ export default function ReportCard() {
         setLive(s.live);
         setAudit(s.base);
         setPrelim(true);
-        track('grade_preview', { ...hotelParams(target), seconds: Math.round((Date.now() - started) / 1000) });
+        count('grade_preview', { ...hotelParams(target), seconds: Math.round((Date.now() - started) / 1000) });
       }
     }, target.pid || '').then(async (s) => {
       if (ctrl.signal.aborted || unsure(s)) return;
@@ -648,20 +650,22 @@ export default function ReportCard() {
 
   // Log the lead for every hotel an unlocked visitor grades.
   useEffect(() => {
-    // Testers (see the ?test=on switch in BaseLayout) don't count as leads.
-    if (target && user && user.proof !== 'tester') recordLead(user, target);
-  }, [target, user]);
+    // Testers (see the ?test=on switch in BaseLayout) don't count as leads, and neither does someone who
+    // opened the list a note links to: they aren't grading this hotel.
+    if (target && user && !forOwner && user.proof !== 'tester') recordLead(user, target);
+  }, [target, user, forOwner]);
 
   // Email the report card once per hotel to visitors who verified their address.
   useEffect(() => {
-    // Wait for the settled report, so the emailed grade matches the page.
-    if (!target || !audit || settling || !user || ['tester', 'unverified'].includes(user.proof)) return;
+    // Wait for the settled report, so the emailed grade matches the page. Never to someone who only opened
+    // the list a note links to: that page leaves the grade out, and they didn't ask for the report.
+    if (!target || !audit || settling || !user || forOwner || ['tester', 'unverified'].includes(user.proof)) return;
     const id = [target.hotel, target.city, target.state].join('|').toLowerCase();
     const mailed = readStore(MAILED_KEY).split('\n').filter(Boolean);
     if (mailed.includes(id)) return;
     writeStore(MAILED_KEY, [...mailed, id].slice(-50).join('\n'));
     void sendReport(user, target);
-  }, [target, audit, settling, user]);
+  }, [target, audit, settling, user, forOwner]);
 
   // Fetched ahead of the click, so copying stays a single tap.
   useEffect(() => {
@@ -722,6 +726,7 @@ export default function ReportCard() {
         onUnlock={(u) => {
           saveUser(u);
           setUser(u);
+          setForOwner(undefined); // a note's link that no longer opens by itself: the gate offered the whole report
           // The conversion: a visitor gave a name and email to see the grade.
           track('generate_lead', { ...hotelParams(target), method: u.proof === 'unverified' ? 'unverified' : 'email_code' });
         }}
