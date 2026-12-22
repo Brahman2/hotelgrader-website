@@ -142,3 +142,9 @@ test('a footer drawn by script is noticed, and an ordinary page’s settings are
   const plain = await crawl({ 'https://hotel.test.com/': html('<script>var settings = {"showUntilSignup":true,"restockNotificationsMailingListSignUpEnabled":false,"id":"8064612345"};</script>') });
   assert.deepEqual(plain.inScripts, { phone: false, reach: false, signup: false, h1: false });
 });
+
+test('a video a script writes into the page is seen', async () => {
+  const r = await crawl({ 'https://hotel.test.com/': html('<script>var banner = { video: `<iframe width="560" height="315" src="https://www.youtube-nocookie.com/embed/EPf0EqmW9u4?autoplay=1"></iframe>` };</script><link rel="manifest" href="/site.webmanifest">') });
+  assert.equal(r.media.video.embeds, 1);
+  assert.equal(r.media.video.files, 0);
+});
