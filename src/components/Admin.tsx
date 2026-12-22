@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 
-// The monthly report card admin. See docs/monthly-report-card.md.
+// The monthly report card admin (docs/monthly-report-card.md), with usage, feedback and deletion (docs/data.md).
 // Sign in with a code emailed to an ADMIN_EMAILS address; the session lasts 12 hours in this tab.
 
 type Status = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -58,6 +58,115 @@ function SignIn({ onIn }: { onIn: () => void }) {
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return <div className="flex justify-between gap-4 py-1.5 border-b border-edge text-[14px]"><span className="text-ink-60">{label}</span><span className="text-right">{children}</span></div>;
+}
+
+// What the scanner did and what it cost, by UTC day. Counted by netlify/lib/meter.mjs.
+type Counts = { started: number; completed: number; limited: number; searches: number; perGrade: number | null };
+type UsageReport = { days: (Counts & { day: string })[]; total: Counts; unit: Record<string, number>; searchesLeft: number | null };
+const COLUMNS = [['started', 'Scans'], ['completed', 'Completed'], ['limited', 'Limited'], ['searches', 'Searches']] as const;
+const utcDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+function UsageCells({ c }: { c: Counts }) {
+  return <>{COLUMNS.map(([k]) => <td key={k} className="num text-right pl-2">{c[k].toLocaleString('en-US')}</td>)}<td className="num text-right pl-2">{usd(c.perGrade)}</td></>;
+}
+
+function Usage() {
+  const [u, setU] = useState<UsageReport | null>(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { call('usage').then(setU).catch((err) => setMsg((err as Error).message)); }, []);
+  return (
+    <section className="panel p-5 min-w-0">
+      <h2 className="headline text-[17px] mb-2">Usage, last 14 days</h2>
+      {msg && <p className="text-[14px]">{msg}</p>}
+      {u && (
+        <>
+          <Row label="SerpAPI searches left">{u.searchesLeft == null ? 'couldn’t read' : u.searchesLeft.toLocaleString('en-US')}</Row>
+          <Row label="Cost per completed grade">{usd(u.total.perGrade)}</Row>
+          <div className="overflow-x-auto mt-3">
+            <table className="w-full text-[12px] sm:text-[13px]">
+              <thead>
+                <tr className="text-ink-60 align-bottom">
+                  <th className="text-left font-normal py-1">Day</th>
+                  {COLUMNS.map(([k, label]) => <th key={k} className="text-right font-normal py-1 pl-2">{label}</th>)}
+                  <th className="text-right font-normal py-1 pl-2">Cost per grade</th>
+                </tr>
+              </thead>
+              <tbody>
+                {u.days.map((d) => <tr key={d.day} className="border-t border-edge"><td className="py-1 whitespace-nowrap">{utcDay(d.day)}</td><UsageCells c={d} /></tr>)}
+                <tr className="border-t border-edge font-semibold"><td className="py-1">Total</td><UsageCells c={u.total} /></tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="text-[13px] text-ink-60 mt-3">Days are UTC. Scans, completed and limited count each hotel once a day. Costs count ${u.unit.searches} a search, ${u.unit.photoReads} a photo read and ${u.unit.themeReads} a themes read.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+// What visitors said about a finding or a report. Kept by netlify/lib/feedback.mjs.
+type Note = { at: string; hotel: string; city: string; state: string; finding: string; verdict: string; note: string; email?: string };
+const SAYS: Record<string, string> = { wrong: 'they say it’s wrong', intentional: 'they say it’s on purpose', fixed: 'they say it’s fixed' };
+
+function Feedback() {
+  const [list, setList] = useState<Note[] | null>(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { call('feedback').then((r) => setList(r.feedback)).catch((err) => setMsg((err as Error).message)); }, []);
+  return (
+    <section className="panel p-5 min-w-0">
+      <h2 className="headline text-[17px] mb-2">Feedback, newest 50</h2>
+      {msg && <p className="text-[14px]">{msg}</p>}
+      {list?.length === 0 && <p className="text-[13px] text-ink-60">Nothing yet.</p>}
+      {!!list?.length && (
+        <div className="overflow-y-auto max-h-[520px]">
+          {list.map((f, i) => (
+            <div key={`${f.at}-${i}`} className="border-b border-edge py-2 text-[13px]">
+              <div className="flex flex-wrap justify-between gap-x-3">
+                <span><span className="font-semibold">{f.hotel}</span> <span className="text-ink-60">{[f.city, f.state].filter(Boolean).join(', ')}</span></span>
+                <span className="meta">{day(f.at)}</span>
+              </div>
+              {(f.finding || f.verdict) && <p>{[f.finding, SAYS[f.verdict]].filter(Boolean).join(': ')}</p>}
+              {f.note && <p className="text-ink-60 whitespace-pre-wrap break-words">{f.note}</p>}
+              {f.email && <p className="text-ink-60 break-words">Left by {f.email}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function DeleteContact({ onDone }: { onDone: () => Promise<void> }) {
+  const [email, setEmail] = useState('');
+  const [again, setAgain] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setMsg('');
+    try {
+      const { email: gone, deleted: d, elsewhere } = await call('delete-contact', { email, confirm: again });
+      const what = [
+        d.contact && `their contact record (${d.hotels} ${d.hotels === 1 ? 'hotel' : 'hotels'}${d.consent ? ', and their consent' : ''})`,
+        d.feedback > 0 && `${d.feedback} feedback ${d.feedback === 1 ? 'note' : 'notes'}`,
+        d.sendRecords > 0 && `their line in ${d.sendRecords} send ${d.sendRecords === 1 ? 'record' : 'records'}`,
+      ].filter(Boolean).join(', ');
+      setMsg(`${what ? `Deleted for ${gone}: ${what}.` : `Nothing was stored here for ${gone}.`} Still to check by hand: ${elsewhere}.`);
+      setEmail(''); setAgain('');
+      await onDone();
+    } catch (err) { setMsg((err as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <form onSubmit={run} className="grid gap-2 mt-5">
+      <h3 className="headline text-[15px]">Delete a contact</h3>
+      <p className="text-[13px] text-ink-60">Removes their contact record, their consent, any feedback that carries their address and their line in past sends. It can’t be undone.</p>
+      <div className="grid sm:grid-cols-2 gap-2">
+        <label className="text-[13px]">Email<input type="email" autoComplete="off" className="input w-full mt-1" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+        <label className="text-[13px]">Type it again to confirm<input type="email" autoComplete="off" className="input w-full mt-1" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+      </div>
+      <button className="btn justify-self-start" type="submit" disabled={busy || !email || !again}>delete contact</button>
+      {msg && <p className="text-[14px]" role="status">{msg}</p>}
+    </form>
+  );
 }
 
 function Outreach() {
@@ -146,6 +255,7 @@ export default function Admin() {
   const [hotel, setHotel] = useState({ hotel: '', city: '', state: '', name: '' });
   const [preview, setPreview] = useState('');
   const [tips, setTips] = useState<{ title: string; body: string }[]>([]);
+  const [deletions, setDeletions] = useState(0); // a deletion can take feedback with it, so the list loads again
 
   const load = async () => {
     try { const r = await call('status'); setS(r); setCap(String(r.settings.capUsd)); setCps(String(r.settings.costPerSearch)); setSignedIn(true); }
@@ -209,12 +319,18 @@ export default function Admin() {
         </section>
       </div>
 
+      <div className="grid md:grid-cols-2 gap-6 items-start">
+        <Usage />
+        <Feedback key={deletions} />
+      </div>
+
       <section className="panel p-5">
         <h2 className="headline text-[17px] mb-2">Contacts</h2>
         <Row label="Total">{s.contacts.total}</Row>
         <Row label="Would get the email">{s.contacts.eligible}</Row>
         {Object.entries(s.contacts.byReason).map(([k, v]) => <Row key={k} label={k}>{String(v)}</Row>)}
-        <p className="text-[13px] text-ink-60 mt-3">EU/EEA, UK, Swiss and Canadian contacts, and anyone whose country we couldn’t tell, only count once they opt in.</p>
+        <p className="text-[13px] text-ink-60 mt-3">Only people who ticked the box themselves count. The exception is US contacts from before December 2026, when it started ticked there.</p>
+        <DeleteContact onDone={async () => { setDeletions((n) => n + 1); await load(); }} />
       </section>
 
       <section className="panel p-5">

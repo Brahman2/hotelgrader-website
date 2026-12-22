@@ -8,13 +8,12 @@
 // Nothing here sends email. The output is a CSV for the sending tool, and Patrick reviews every row first.
 
 import { assess, compSet } from '../../shared/assess.mjs';
-import { scanFor, scanKey } from './scan.mjs';
 import { reportLink } from './report.mjs';
-import { lookFor } from './look.mjs';
-import { speedFor } from './speed.mjs';
-import { themesFor } from './themes.mjs';
+import { fullScan, readsUsd } from './full-scan.mjs';
 import { trigger } from './monthly.mjs';
 import { blobStore } from './blobs.mjs';
+import { finishScan, unquoted } from './assessments.mjs';
+import { flush } from './meter.mjs';
 
 const STORE = 'outreach';
 // Worst case for one new hotel (see PER_SCAN in scan.mjs), used against the batch's dollar cap.
@@ -58,7 +57,9 @@ export function parseCsv(text) {
 
 const csvCell = (v) => {
   const s = v == null ? '' : String(v);
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  // A cell that starts like a formula would run as one in a spreadsheet. A phone number or a plain negative number is fine.
+  const safe = /^[=@\t\r]|^[+-](?![\d\s().-]*$)/.test(s) ? `'${s}` : s;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 export const toCsv = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
 
@@ -156,13 +157,16 @@ export function withUtm(link, { campaign, touch = 't1' }) {
 
 /**
  * One outreach row from a finished scan. `status` is 'ready', or why the row shouldn't be emailed:
- * 'not-found' (no Google hotel listing), 'not-graded' (too little seen to grade), 'no-safe-fix' (nothing we're sure of).
+ * 'not-found' (no Google hotel listing), 'not-graded' (too little seen to grade), 'partial-grade' (a big part went
+ * unread, and a first email shouldn't lead with a letter that could move), 'no-safe-fix' (nothing we're sure of).
  */
 export function outreachRow(p, scan, { secret, campaign }) {
   const audit = scan?.base && scan.live?.prices?.ok ? scan.base : null;
   if (!audit) return { status: 'not-found' };
-  const a = assess(audit, scan.crawl ?? null, scan.live ?? null);
+  // Without guests' own words: a row is kept, and its evidence goes into an email to someone who never asked for it.
+  const a = assess(audit, scan.crawl ?? null, scan.live ? { ...scan.live, themes: unquoted(scan.live.themes) } : null);
   if (!a.graded) return { status: 'not-graded', score: a.score ?? '', coverage: Math.round((a.coverage ?? 0) * 100) };
+  if (a.gradeState === 'partial') return { status: 'partial-grade', grade: a.letter, score: a.score, coverage: Math.round(a.coverage * 100) };
   const c = compSet(audit, scan.live);
   const { first, second } = pickFixes(a.priorities);
   const strength = a.strengths?.[0] ?? null;
@@ -242,8 +246,6 @@ export async function createBatch({ name, csv, capUsd, costPerSearch, who }) {
   return { batch: summaryOf(batch), truncated: got.truncated };
 }
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
 function spentSince(scan, sinceIso) {
   if (!scan) return 0;
   const fresh = (x) => !!x && (x.fetchedAt ?? x.checkedAt ?? '') >= sinceIso;
@@ -252,32 +254,11 @@ function spentSince(scan, sinceIso) {
   return readings.filter(fresh).reduce((n, x) => n + (Number(x.searches) || 1), 0);
 }
 
-/** The scan plus its side readings (speed, review themes, photos), so the grade matches the page. */
-async function fullScan(target) {
-  let scan = null;
-  for (let i = 0; i < 6; i++) {
-    // `monthly: true` lifts the daily new-hotel cap; the batch's own dollar cap applies instead.
-    scan = await scanFor(target, { fresh: true, monthly: true }).catch(() => null);
-    if (!scan?.pending) break;
-    await wait(2500);
-  }
-  if (!scan?.base) return scan;
-  const key = scanKey(target);
-  const site = scan.crawl?.finalUrl || scan.live?.prices?.hotel?.link || '';
-  await Promise.all([
-    site ? speedFor(site, { fresh: true, background: true }).catch(() => null) : null,
-    scan.live?.reviews?.ok ? themesFor(key, scan.live.reviews.reviews, { fresh: true }).catch(() => null) : null,
-    lookFor(key, scan, target, { fresh: true }).catch(() => null),
-  ]);
-  // Read once more from cache so the side readings are in the grade.
-  return (await scanFor(target, { fresh: false }).catch(() => null)) ?? scan;
-}
-
 /**
  * Scans the batch's queued rows within its dollar cap. Resumable: when the run nears the background
  * function's time limit it saves its place and starts itself again.
  */
-export async function runBatch(id, { secret, deadlineMs = 12 * 60 * 1000 } = {}) {
+export async function runBatch(id, { secret, origin = '', deadlineMs = 12 * 60 * 1000 } = {}) {
   const started = Date.now();
   const b = await getBatch(id);
   if (!b) return null;
@@ -285,21 +266,23 @@ export async function runBatch(id, { secret, deadlineMs = 12 * 60 * 1000 } = {})
   for (const r of b.rows) {
     if (r.status !== 'queued') continue;
     if (Date.now() - started > deadlineMs) { b.paused = true; break; }
-    if (b.usd + MAX_SEARCHES_PER_HOTEL * b.costPerSearch > b.capUsd) { b.stoppedForCap = true; r.status = 'skipped-cap'; continue; }
+    if (b.usd + MAX_SEARCHES_PER_HOTEL * b.costPerSearch > b.capUsd) { b.stoppedForCap = true; r.status = r.out?.status ?? 'skipped-cap'; continue; }
     const target = { hotel: r.hotel, city: r.city, state: r.state };
     const since = new Date().toISOString();
     const scan = await fullScan(target);
+    await finishScan(target, scan); // the assessment history, and how the scan ended
+    await flush();
     const searches = spentSince(scan, since);
     const out = outreachRow(r, scan, { secret, campaign: b.campaign });
     r.out = { ...out, searches };
-    r.status = scan?.limited === 'monthly' ? 'skipped-budget' : out.status;
+    r.status = scan?.refused === 'monthly' ? 'skipped-budget' : out.status;
     b.searches += searches;
-    b.usd = Math.round((b.usd + searches * b.costPerSearch) * 1000) / 1000;
+    b.usd = Math.round((b.usd + searches * b.costPerSearch + readsUsd(scan, since)) * 1000) / 1000;
     await saveBatch(b); // progress survives a timeout
   }
   b.finishedAt = b.paused ? null : new Date().toISOString();
   await saveBatch(b);
-  if (b.paused) await trigger('outreach-batch-background', { id: b.id });
+  if (b.paused) await trigger('outreach-batch-background', { id: b.id }, origin);
   return summaryOf(b);
 }
 
@@ -307,7 +290,11 @@ export async function runBatch(id, { secret, deadlineMs = 12 * 60 * 1000 } = {})
 export async function requeue(id, statuses = ['skipped-cap', 'skipped-budget']) {
   const b = await getBatch(id);
   if (!b) return null;
-  for (const r of b.rows) if (statuses.includes(r.status)) { r.status = 'queued'; delete r.out; }
+  for (const r of b.rows) {
+    if (!statuses.includes(r.status)) continue;
+    if (r.status.startsWith('skipped')) r.out = null; // it stopped part-way, so there is nothing to fall back on
+    r.status = 'queued';
+  }
   b.stoppedForCap = false;
   b.finishedAt = null;
   await saveBatch(b);

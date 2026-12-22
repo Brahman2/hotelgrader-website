@@ -5,6 +5,7 @@
 // Same answer shape the search box already reads: { success, suggestions: [{ name, place_id, description, secondary_text }] }.
 
 import { json } from '../lib/verify.mjs';
+import { allow, callerOf } from '../lib/limits.mjs';
 
 const STATES = { alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE', 'district of columbia': 'DC', florida: 'FL', georgia: 'GA', hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA', kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD', massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ', 'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH', oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC', 'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT', virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY', 'puerto rico': 'PR' };
 
@@ -51,17 +52,17 @@ async function photon(q) {
   }).filter((s) => !seen.has(s.description) && seen.add(s.description)).slice(0, 6);
 }
 
-export default async (req) => {
+export default async (req, context) => {
   const q = String(new URL(req.url).searchParams.get('query') ?? new URL(req.url).searchParams.get('q') ?? '').trim().slice(0, 100);
   if (q.length < 2) return json(200, { success: true, suggestions: [] });
   const key = process.env.GOOGLE_PLACES_KEY;
   let list = null;
-  if (key) list = await google(q, key).catch(() => null);
+  // Each Google lookup is paid for. Past the limit, the free search answers instead.
+  if (key && (await allow('autocomplete-from', callerOf(req, context), [{ max: 60, minutes: 1 }, { max: 600 }], { ifDown: false }))) list = await google(q, key).catch(() => null);
   if (!list?.length) list = await photon(q).catch(() => null);
   return json(200, { success: true, suggestions: list ?? [], source: key && list ? 'google-or-osm' : 'osm' });
 };
 
 export const config = {
   path: '/api/autocomplete',
-  rateLimit: { windowLimit: 60, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

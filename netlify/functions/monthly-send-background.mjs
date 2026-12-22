@@ -4,10 +4,12 @@
 // Only internal calls (signed with VERIFY_SECRET) are accepted.
 
 import { sendMonthly, validInternal } from '../lib/monthly.mjs';
+import { flush } from '../lib/meter.mjs';
 
 export default async (req) => {
   if (!validInternal(process.env.VERIFY_SECRET, req.headers.get('x-hg-internal'))) return;
   let body = {};
   try { body = await req.json(); } catch { /* no body */ }
   await sendMonthly({ forceTest: body.forceTest === true });
+  await flush(); // count the emails
 };

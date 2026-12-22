@@ -8,12 +8,17 @@ import { reportLink } from '../lib/report.mjs';
 import { logToSheet } from '../lib/sheet.mjs';
 import { recordContact } from '../lib/contacts.mjs';
 import { baselineAtUnlock } from '../lib/monthly.mjs';
+import { isProduction } from '../lib/blobs.mjs';
+import { allow } from '../lib/limits.mjs';
+import { flush, later } from '../lib/meter.mjs';
+
+const MAX_TRIES = 8;
 
 async function recordLead(lead) {
   const link = lead.hotel && process.env.VERIFY_SECRET ? reportLink(process.env.VERIFY_SECRET, lead.hotel, lead.city, lead.state) : '';
   const jobs = [logToSheet({ event: 'lead', ...lead, link })];
-  if (process.env.URL) {
-    // Same hidden form the site declares in grade.astro.
+  if (process.env.URL && isProduction()) {
+    // Same hidden form the site declares in grade.astro. URL is the live site's, so a preview leaves it alone.
     jobs.push(fetch(`${process.env.URL}/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -53,6 +58,8 @@ export default async (req, context) => {
   const exp = Number(expRaw);
   if (!EMAIL_RE.test(email) || code.length !== 6 || !exp || !sig) return json(400, { error: 'Enter the 6-digit code from the email.' });
   if (Date.now() > exp) return json(410, { error: 'That code has expired. Send a new one.' });
+  // Every try is counted before it is judged, so many at once don't get more tries than one at a time.
+  if (!(await allow('code-tries', sig, [{ max: MAX_TRIES, minutes: 60 }]))) return json(401, { error: 'That code can’t be used any more. Send a new one.' });
   if (!matches(sig, sign(secret, 'code', email, code, exp))) return json(401, { error: 'That code isn’t right. Check the email and try again.' });
 
   const lead = {
@@ -69,11 +76,10 @@ export default async (req, context) => {
     // What they saw today, so next month's email can say what changed since. Cached readings only.
     lead.hotel ? baselineAtUnlock({ hotel: lead.hotel, city: lead.city, state: lead.state }) : null,
   ]);
+  later(context, flush); // count the email to the team
   return json(200, { ok: true, proof: sign(secret, 'verified', email) });
 };
 
 export const config = {
   path: '/api/verify-code',
-  // Slows down guessing: 10 attempts a minute from one address.
-  rateLimit: { windowLimit: 10, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

@@ -27,10 +27,17 @@ export function summarize(audit, crawl = null, live = null) {
   const a = assess(audit, crawl, live);
   const c = compSet(audit, live) ?? audit._meta?.competitors;
   const p = a.prices;
+  // Six bars: the hotel's own rate always, then the cheapest of the rest.
+  const mine = (p?.rows ?? []).filter((r) => r.mine);
+  const six = [...mine, ...(p?.rows ?? []).filter((r) => !r.mine).slice(0, 6 - mine.length)].sort((x, y) => x.rate - y.rate);
   return {
     hotel: audit.hotelName,
     place: a.identity.place,
     graded: a.graded,
+    // 'partial' when a big part went unread: the letter stands, and the email says what it leaves out, as the page does.
+    gradeState: a.gradeState,
+    gaps: a.gaps,
+    confidence: a.confidence.level,
     score: a.score,
     letter: a.letter,
     coverage: Math.round(a.coverage * 100),
@@ -43,16 +50,20 @@ export function summarize(audit, crawl = null, live = null) {
       own: a.choice.rows.find((r) => r.you),
       rivals: a.choice.rows.filter((r) => !r.you).slice(0, 5),
     } : null,
-    sections: a.functions.filter((f) => f.score != null).map((f) => ({ name: f.name, score: f.score, letter: letterFor(f.score), weight: f.weight, seen: Math.round(f.coverage * 100) })),
+    // `score` is null for a part that went mostly unread, as on the page: a score from the little we saw would mislead.
+    sections: a.functions.filter((f) => f.score != null || f.word).map((f) => {
+      const score = f.coverage < 0.5 ? null : f.score;
+      return { name: f.name, score, word: f.word ? f.word.toLowerCase() : 'mostly unread', letter: score == null ? '' : letterFor(score), weight: f.weight, seen: Math.round(f.coverage * 100) };
+    }),
     fixes: a.priorities.map((x) => ({ name: x.title, kind: x.type === 'fix' ? 'Fix' : x.type === 'investigate' ? 'Check first' : 'Operations', step: x.evidence, owner: x.owner })),
     prices: p ? {
       direct: p.direct ? p.direct.rate : null,
       cheaper: p.cheaper,
       total: p.others,
       lowest: p.lowest,
-      rows: p.rows.slice(0, 6),
+      rows: six,
       second: p.nights.length >= 2 ? p.nights[1] : null,
-      max: Math.max(...p.rows.slice(0, 6).map((r) => r.rate)),
+      max: Math.max(...six.map((r) => r.rate)),
       checkIn: p.night
         ? new Date(`${p.night}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
         : '',

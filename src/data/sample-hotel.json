@@ -1,0 +1,440 @@
+{
+  "audit": {
+    "hotelName": "The Marlow Hotel",
+    "city": "Portland",
+    "state": "ME",
+    "categories": {},
+    "_meta": { "ownScan": true, "generatedAt": "2026-12-21T14:10:00.000Z" }
+  },
+  "crawl": {
+    "ok": true,
+    "url": "https://themarlow.example/",
+    "finalUrl": "https://themarlow.example/",
+    "host": "themarlow.example",
+    "status": 200,
+    "ms": 540,
+    "bytes": 212000,
+    "https": true,
+    "frameable": false,
+    "rendered": "html",
+    "words": 386,
+    "title": "The Marlow Hotel | Old Port, Portland, Maine",
+    "description": "The Marlow is an 84-room independent hotel in the Old Port, two blocks from the Portland waterfront.",
+    "h1": [],
+    "lang": "en",
+    "viewport": true,
+    "canonical": "https://themarlow.example/",
+    "noindex": false,
+    "og": { "title": "", "image": "", "description": "" },
+    "images": { "count": 26, "withAlt": 11 },
+    "photos": [],
+    "excerpt": "",
+    "schema": { "blocks": 1, "types": ["WebSite", "Organization"], "lodging": null, "faq": false },
+    "booking": {
+      "links": [
+        { "url": "https://book.themarlow.example/rooms", "text": "Book now", "engine": "book.themarlow.example", "offsite": true, "pastDate": "" },
+        { "url": "https://book.themarlow.example/rooms?arrive=2026-10-23&depart=2026-10-25", "text": "Book the two-night package", "engine": "book.themarlow.example", "offsite": true, "pastDate": "2026-10-23" }
+      ],
+      "buttons": 2,
+      "engine": "book.themarlow.example",
+      "main": "https://book.themarlow.example/rooms",
+      "stale": [
+        { "url": "https://book.themarlow.example/rooms?arrive=2026-10-23&depart=2026-10-25", "text": "Book the two-night package", "engine": "book.themarlow.example", "offsite": true, "pastDate": "2026-10-23" }
+      ],
+      "staleCount": 1,
+      "firstStep": { "url": "https://book.themarlow.example/rooms", "status": 403, "ok": false, "ms": 310, "blocked": true, "finalHost": "book.themarlow.example", "error": "", "title": "", "readable": false, "mentionsRooms": false }
+    },
+    "contact": { "phones": ["2075550142"], "emails": ["stay@themarlow.example"], "page": "https://themarlow.example/contact", "phoneInText": true },
+    "signup": { "found": false, "form": false, "link": "", "provider": "" },
+    "chat": false,
+    "pages": {
+      "rooms": "https://themarlow.example/rooms",
+      "offers": "https://themarlow.example/offers",
+      "gallery": "https://themarlow.example/gallery",
+      "faq": "",
+      "contact": "https://themarlow.example/contact",
+      "location": "https://themarlow.example/location",
+      "dining": "https://themarlow.example/bar",
+      "amenities": ""
+    },
+    "social": {
+      "facebook": { "url": "https://www.facebook.com/the-marlow-example", "handle": "the-marlow-example" },
+      "instagram": { "url": "https://www.instagram.com/the-marlow-example/", "handle": "the-marlow-example" }
+    },
+    "robots": { "found": true, "blocksAll": false, "sitemaps": ["https://themarlow.example/sitemap.xml"] },
+    "sitemap": { "found": true, "urls": 31, "url": "https://themarlow.example/sitemap.xml" },
+    "access": { "link": "https://themarlow.example/accessibility", "linkText": "Accessibility", "pageRead": true, "words": 164, "terms": ["accessible rooms", "roll-in shower"], "readFrom": "accessibility page", "widget": "" },
+    "media": {
+      "count": 24,
+      "onHome": 11,
+      "onGallery": 18,
+      "galleryRead": true,
+      "galleryUrl": "https://themarlow.example/gallery",
+      "sized": [],
+      "probed": 6,
+      "largest": 2400,
+      "hero": 2400,
+      "sharp": 5,
+      "tagged": 9,
+      "kinds": { "rooms": 7, "common": 5, "dining": 4, "setting": 4 },
+      "dated": 21,
+      "medianDate": "2024-03-20",
+      "medianMonths": 33,
+      "newest": "2025-09-18",
+      "responsive": 0,
+      "formats": { "jpg": 23, "webp": 1 },
+      "modern": 1,
+      "video": { "tags": 0, "embeds": 0, "files": 0, "og": false, "hosts": [] },
+      "tour": false
+    },
+    "llms": { "found": false },
+    "fetchedAt": "2026-12-21T14:10:06.000Z"
+  },
+  "live": {
+    "prices": {
+      "ok": true,
+      "done": true,
+      "fetchedAt": "2026-12-21T14:10:00.000Z",
+      "source": "Google hotel search",
+      "hotel": {
+        "name": "The Marlow Hotel",
+        "token": "sample-marlow",
+        "address": "31 Halfmoon Row, Portland, ME 04101",
+        "phone": "(207) 555-0142",
+        "link": "https://themarlow.example/",
+        "hotelClass": 4,
+        "rating": 4.2,
+        "reviews": 1140,
+        "lat": 43.6580,
+        "lng": -70.2547,
+        "description": "In a brick building two blocks from the waterfront, this polished hotel has 84 rooms, a lobby bar and a small fitness room. It is a short walk from shops, restaurants and the ferry.",
+        "checkIn": "4:00 PM",
+        "checkOut": "11:00 AM",
+        "photos": 9,
+        "images": [],
+        "originals": [],
+        "amenities": ["Free Wi-Fi", "Breakfast ($)", "Parking ($)", "Air conditioning", "Bar", "Room service", "Fitness center", "Pet-friendly", "Accessible", "Business center"],
+        "stars": [{ "stars": 5, "count": 632 }, { "stars": 4, "count": 270 }, { "stars": 3, "count": 118 }, { "stars": 2, "count": 56 }, { "stars": 1, "count": 64 }],
+        "topics": [
+          { "name": "Location", "mentions": 212, "positive": 196, "negative": 6 },
+          { "name": "Service", "mentions": 188, "positive": 158, "negative": 19 },
+          { "name": "Sleep", "mentions": 97, "positive": 41, "negative": 44 },
+          { "name": "Breakfast", "mentions": 71, "positive": 58, "negative": 6 },
+          { "name": "Bathroom", "mentions": 64, "positive": 38, "negative": 17 },
+          { "name": "Bar", "mentions": 52, "positive": 46, "negative": 2 },
+          { "name": "Parking", "mentions": 49, "positive": 12, "negative": 30 }
+        ],
+        "otherSites": [{ "source": "Tripadvisor", "rating": 4.1, "max": 5, "reviews": 734 }],
+        "locationRating": 4.7,
+        "ecoCertified": null,
+        "typical": { "low": 189, "high": 269 }
+      },
+      "nights": [
+        {
+          "kind": "midweek",
+          "nights": 1,
+          "checkIn": "2027-01-12",
+          "checkOut": "2027-01-13",
+          "ok": true,
+          "error": "",
+          "rates": [
+            { "source": "Booking.com", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210, "official": false, "freeCancel": true, "featured": true, "rooms": [{ "name": "Classic King", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210 }] },
+            { "source": "The Marlow Hotel", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210, "official": true, "freeCancel": true, "featured": true, "rooms": [{ "name": "Classic King", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210 }, { "name": "Corner King", "rate": 269, "beforeTax": 247, "total": 269, "totalBeforeTax": 247 }] },
+            { "source": "Hotels.com", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210, "official": false, "freeCancel": null, "featured": false, "rooms": [] },
+            { "source": "Priceline", "rate": 238, "beforeTax": 218, "total": 238, "totalBeforeTax": 218, "official": false, "freeCancel": null, "featured": false, "rooms": [] },
+            { "source": "Agoda", "rate": 241, "beforeTax": 221, "total": 241, "totalBeforeTax": 221, "official": false, "freeCancel": null, "featured": false, "rooms": [] }
+          ],
+          "rooms": [{ "name": "Classic King", "rate": 229 }, { "name": "Corner King", "rate": 269 }],
+          "searches": 1
+        },
+        {
+          "kind": "weekend",
+          "nights": 2,
+          "checkIn": "2027-01-29",
+          "checkOut": "2027-01-31",
+          "ok": true,
+          "error": "",
+          "rates": [
+            { "source": "Expedia", "rate": 269, "beforeTax": 247, "total": 538, "totalBeforeTax": 494, "official": false, "freeCancel": null, "featured": true, "rooms": [{ "name": "Classic King", "rate": 269, "beforeTax": 247, "total": 538, "totalBeforeTax": 494 }] },
+            { "source": "The Marlow Hotel", "rate": 289, "beforeTax": 265, "total": 578, "totalBeforeTax": 530, "official": true, "freeCancel": true, "featured": true, "rooms": [{ "name": "Classic King", "rate": 289, "beforeTax": 265, "total": 578, "totalBeforeTax": 530 }, { "name": "Corner King", "rate": 329, "beforeTax": 302, "total": 658, "totalBeforeTax": 604 }] },
+            { "source": "Hotels.com", "rate": 289, "beforeTax": 265, "total": 578, "totalBeforeTax": 530, "official": false, "freeCancel": null, "featured": false, "rooms": [] },
+            { "source": "Booking.com", "rate": 315, "beforeTax": null, "total": 630, "totalBeforeTax": null, "official": false, "freeCancel": true, "featured": true, "rooms": [] }
+          ],
+          "rooms": [{ "name": "Classic King", "rate": 289 }, { "name": "Corner King", "rate": 329 }],
+          "searches": 1
+        }
+      ],
+      "area": {
+        "checkIn": "2027-01-12",
+        "townSearch": false,
+        "hotels": [
+          { "name": "The Tidewright", "token": "sample-01", "type": "hotel", "rate": 259, "rating": 4.6, "reviews": 1312, "hotelClass": 4, "lat": 43.6576, "lng": -70.2498, "amenities": ["Free Wi-Fi", "Breakfast ($)", "Parking ($)", "Bar", "Fitness center", "Restaurant", "Room service", "Air conditioning"], "description": "Waterfront hotel with a restaurant and harbor-facing rooms." },
+          { "name": "Cordwainer House", "token": "sample-02", "type": "hotel", "rate": 245, "rating": 4.5, "reviews": 688, "hotelClass": 4, "lat": 43.6599, "lng": -70.2545, "amenities": ["Free Wi-Fi", "Bar", "Room service", "Air conditioning", "Pet-friendly", "Accessible"], "description": "Small hotel in a former shoe factory, with a lobby bar." },
+          { "name": "Kestrel Wharf Hotel", "token": "sample-03", "type": "hotel", "rate": 239, "rating": 4.3, "reviews": 1874, "hotelClass": 4, "lat": 43.6553, "lng": -70.2536, "amenities": ["Free Wi-Fi", "Breakfast ($)", "Parking ($)", "Bar", "Fitness center", "Room service", "Business center", "Air conditioning", "Accessible"], "description": "Hotel on the harbor with meeting rooms and a bar." },
+          { "name": "Lantern Yard Hotel", "token": "sample-04", "type": "hotel", "rate": 225, "rating": 4.4, "reviews": 956, "hotelClass": 4, "lat": 43.6573, "lng": -70.2590, "amenities": ["Free Wi-Fi", "Breakfast ($)", "Bar", "Fitness center", "Air conditioning", "Pet-friendly", "Accessible"], "description": "Downtown hotel around a brick courtyard." },
+          { "name": "Thimble Street Hotel", "token": "sample-05", "type": "hotel", "rate": 209, "rating": 4.1, "reviews": 1503, "hotelClass": 4, "lat": 43.6600, "lng": -70.2527, "amenities": ["Free Wi-Fi", "Parking ($)", "Bar", "Fitness center", "Business center", "Air conditioning"], "description": "Downtown hotel with a bar and a fitness room." },
+          { "name": "Quill and Anchor Hotel", "token": "sample-06", "type": "hotel", "rate": 199, "rating": 4.0, "reviews": 742, "hotelClass": 4, "lat": 43.6544, "lng": -70.2627, "amenities": ["Free Wi-Fi", "Parking ($)", "Bar", "Air conditioning"], "description": "Hotel near the arts district with a street-level bar." },
+          { "name": "Hotel Ansonby", "token": "sample-07", "type": "hotel", "rate": 279, "rating": 4.5, "reviews": 1120, "hotelClass": 4, "lat": 43.6498, "lng": -70.2750, "amenities": ["Free Wi-Fi", "Breakfast ($)", "Bar", "Restaurant", "Spa", "Air conditioning"], "description": "Hotel in a quiet residential district with a restaurant." },
+          { "name": "The Oakum", "token": "sample-08", "type": "hotel", "rate": 189, "rating": 3.9, "reviews": 411, "hotelClass": 4, "lat": 43.6650, "lng": -70.2470, "amenities": ["Free Wi-Fi", "Free parking", "Air conditioning"], "description": "Simple hotel on the hill above the bay." },
+          { "name": "The Winterbeck", "token": "sample-09", "type": "hotel", "rate": 389, "rating": 4.8, "reviews": 534, "hotelClass": 5, "lat": 43.6485, "lng": -70.2625, "amenities": ["Free Wi-Fi", "Restaurant", "Spa", "Bar", "Room service", "Fitness center", "Air conditioning"], "description": "Upscale hotel with a spa and a restaurant." },
+          { "name": "Pinnock House", "token": "sample-10", "type": "hotel", "rate": 149, "rating": 4.4, "reviews": 298, "hotelClass": 3, "lat": 43.6592, "lng": -70.2705, "amenities": ["Free Wi-Fi", "Free breakfast", "Free parking"], "description": "Guest house beside the park." },
+          { "name": "Dunmorrow Inn", "token": "sample-11", "type": "hotel", "rate": 99, "rating": 3.8, "reviews": 623, "hotelClass": 2, "lat": 43.6680, "lng": -70.2700, "amenities": ["Free Wi-Fi", "Free parking"], "description": "Basic inn near the highway." }
+        ]
+      },
+      "errors": [],
+      "searches": 3
+    },
+    "rivals": {
+      "ok": true,
+      "done": true,
+      "fetchedAt": "2026-12-21T14:10:09.000Z",
+      "checkIn": "2027-01-12",
+      "hotels": [
+        { "name": "The Tidewright", "token": "sample-01", "rate": 259, "basis": "direct", "source": "The Tidewright" },
+        { "name": "Cordwainer House", "token": "sample-02", "rate": 249, "basis": "direct", "source": "Cordwainer House" },
+        { "name": "Kestrel Wharf Hotel", "token": "sample-03", "rate": 239, "basis": "direct", "source": "Kestrel Wharf Hotel" },
+        { "name": "Lantern Yard Hotel", "token": "sample-04", "rate": 225, "basis": "direct", "source": "Lantern Yard Hotel" },
+        { "name": "Thimble Street Hotel", "token": "sample-05", "rate": 209, "basis": "ota", "source": "Booking.com" }
+      ]
+    },
+    "search": {
+      "ok": true,
+      "error": "",
+      "searches": 1,
+      "query": "The Marlow Hotel Portland",
+      "checkedAt": "2026-12-21T14:10:08.000Z",
+      "siteHost": "themarlow.example",
+      "results": [
+        { "position": 1, "title": "The Marlow Hotel | Old Port, Portland, Maine", "link": "https://themarlow.example/", "domain": "themarlow.example", "owner": "you", "snippet": "The Marlow is an 84-room independent hotel in the Old Port, two blocks from the Portland waterfront." },
+        { "position": 2, "title": "The Marlow Hotel, Portland", "link": "https://www.booking.com/", "domain": "booking.com", "owner": "ota", "snippet": "" },
+        { "position": 3, "title": "The Marlow Hotel: reviews and photos", "link": "https://www.tripadvisor.com/", "domain": "tripadvisor.com", "owner": "review", "snippet": "" },
+        { "position": 4, "title": "The Marlow Hotel in Portland", "link": "https://www.expedia.com/", "domain": "expedia.com", "owner": "ota", "snippet": "" },
+        { "position": 5, "title": "The Marlow Hotel", "link": "https://www.facebook.com/", "domain": "facebook.com", "owner": "social", "snippet": "" },
+        { "position": 6, "title": "The Marlow Hotel, Portland, Maine", "link": "https://www.hotels.com/", "domain": "hotels.com", "owner": "ota", "snippet": "" }
+      ],
+      "found": true,
+      "location": "Portland, Maine, United States",
+      "brandRank": 1,
+      "hasKnowledgePanel": true,
+      "panel": { "title": "The Marlow Hotel", "type": "4-star hotel", "rating": 4.2, "reviews": 1140, "phone": "(207) 555-0142", "address": "31 Halfmoon Row, Portland, ME 04101", "website": "https://themarlow.example/" },
+      "ads": [{ "position": 1, "title": "The Marlow Hotel, Portland", "link": "https://staydeals.example/", "domain": "staydeals.example", "owner": "ota", "snippet": "" }],
+      "adsByOthers": 1,
+      "ownAd": false,
+      "questions": [],
+      "localPack": []
+    },
+    "gbp": {
+      "ok": true,
+      "searches": 1,
+      "checkedAt": "2026-12-21T14:10:05.000Z",
+      "query": "The Marlow Hotel, Portland, ME",
+      "found": true,
+      "name": "The Marlow Hotel",
+      "unclaimed": false,
+      "placeId": "sample-marlow",
+      "byPlaceId": true,
+      "address": "31 Halfmoon Row, Portland, ME 04101",
+      "lat": 43.6580,
+      "lng": -70.2547,
+      "website": "https://themarlow.example/",
+      "phone": "(207) 555-0142",
+      "type": "Hotel",
+      "rating": 4.2,
+      "reviews": 1140,
+      "photoTabs": []
+    },
+    "reviews": {
+      "ok": true,
+      "error": "",
+      "searches": 2,
+      "fetchedAt": "2026-12-21T14:10:11.000Z",
+      "source": "Google reviews, newest first",
+      "reviews": [
+        { "source": "Google", "rating": 5, "when": "a week ago", "days": 8, "text": "Two blocks from the water and we walked everywhere. The front desk knew our names by day two.", "reply": { "when": "6 days ago", "text": "Thank you both. We hope to see you again." }, "sub": null },
+        { "source": "Google", "rating": 3, "when": "a week ago", "days": 11, "text": "Lovely lobby, but the bins were emptied under our window at five in the morning.", "reply": null, "sub": null },
+        { "source": "Google", "rating": 5, "when": "2 weeks ago", "days": 14, "text": "Comfortable bed, strong shower and a good breakfast. We will be back.", "reply": { "when": "2 weeks ago", "text": "Glad you slept well. See you next time." }, "sub": null },
+        { "source": "Google", "rating": 4, "when": "2 weeks ago", "days": 19, "text": "Great location and kind staff. The room was smaller than it looked in the photos.", "reply": null, "sub": null },
+        { "source": "Google", "rating": 2, "when": "3 weeks ago", "days": 23, "text": "Street noise kept us up both nights and nobody offered another room.", "reply": null, "sub": null },
+        { "source": "Google", "rating": 5, "when": "3 weeks ago", "days": 27, "text": "The staff went out of their way when our flight was late.", "reply": { "when": "3 weeks ago", "text": "Thank you. The night team will be pleased to read this." }, "sub": null },
+        { "source": "Google", "rating": 4, "when": "a month ago", "days": 33, "text": "Good bar and an easy walk to dinner, but a small room for the price.", "reply": null, "sub": null },
+        { "source": "Google", "rating": 5, "when": "a month ago", "days": 38, "text": "Spotless room and a very comfortable bed. The front desk could not have been nicer.", "reply": { "when": "a month ago", "text": "Thank you for the kind words." }, "sub": null },
+        { "source": "Google", "rating": 3, "when": "a month ago", "days": 44, "text": "Nice hotel on a loud corner. Ask for a room at the back.", "reply": null, "sub": null },
+        { "source": "Google", "rating": 4, "when": "a month ago", "days": 51, "text": "Breakfast was excellent. Parking took some finding.", "reply": null, "sub": null },
+        { "source": "Google", "rating": 5, "when": "a month ago", "days": 57, "text": "Perfect spot for a weekend on foot. Kind staff and a quiet room at the back.", "reply": { "when": "a month ago", "text": "Thank you. The back rooms are our favorites too." }, "sub": null },
+        { "source": "Google", "rating": 4, "when": "2 months ago", "days": 64, "text": "Clean, simple and well run. We would stay again.", "reply": null, "sub": null }
+      ],
+      "total": 12,
+      "replied": 5,
+      "more": true
+    },
+    "themes": {
+      "ok": true,
+      "error": "",
+      "fetchedAt": "2026-12-21T14:10:30.000Z",
+      "read": 12,
+      "positive": [
+        { "theme": "Kind, helpful staff", "mentions": 5, "quote": "The staff went out of their way when our flight was late." },
+        { "theme": "Easy to walk everywhere", "mentions": 4, "quote": "Two blocks from the water and we walked everywhere." },
+        { "theme": "Clean, comfortable rooms", "mentions": 3, "quote": "Spotless room and a very comfortable bed." },
+        { "theme": "Good breakfast", "mentions": 2, "quote": "Breakfast was excellent." }
+      ],
+      "negative": [
+        { "theme": "Street noise at night", "mentions": 3, "quote": "Street noise kept us up both nights", "severity": "moderate" },
+        { "theme": "Small rooms", "mentions": 2, "quote": "a small room for the price", "severity": "minor" }
+      ]
+    },
+    "speed": {
+      "ok": true,
+      "error": "",
+      "fetchedAt": "2026-12-21T14:10:40.000Z",
+      "url": "https://themarlow.example/",
+      "mobile": { "score": 54, "fcp": 2700, "lcp": 5200, "tbt": 380, "cls": 0.06, "si": 4900, "bytes": 5900000 },
+      "desktop": { "score": 88, "fcp": 700, "lcp": 1600, "tbt": 70, "cls": 0.02, "si": 1200, "bytes": 6100000 },
+      "field": null,
+      "access": {
+        "score": 86,
+        "ran": 41,
+        "failedCount": 3,
+        "failed": [
+          { "id": "image-alt", "title": "Image elements do not have [alt] attributes", "elements": 15, "weight": 10 },
+          { "id": "color-contrast", "title": "Background and foreground colors do not have a sufficient contrast ratio.", "elements": 8, "weight": 7 },
+          { "id": "link-name", "title": "Links do not have a discernible name", "elements": 3, "weight": 7 }
+        ]
+      },
+      "screenshot": ""
+    },
+    "look": {
+      "ok": true,
+      "error": "",
+      "fetchedAt": "2026-12-21T14:10:45.000Z",
+      "photos": [
+        { "n": 1, "src": "listing", "url": "", "w": 2400, "h": 1600, "bytes": 610000, "subject": "exterior", "issues": [], "note": "brick front from across the street" },
+        { "n": 2, "src": "listing", "url": "", "w": 2400, "h": 1600, "bytes": 540000, "subject": "guest room", "issues": [], "note": "king room by day" },
+        { "n": 3, "src": "listing", "url": "", "w": 1600, "h": 1067, "bytes": 320000, "subject": "guest room", "issues": ["too dark"], "note": "curtains closed and lamps off" },
+        { "n": 4, "src": "listing", "url": "", "w": 2400, "h": 1600, "bytes": 580000, "subject": "lobby", "issues": [], "note": "front desk and seating" },
+        { "n": 5, "src": "listing", "url": "", "w": 2048, "h": 1365, "bytes": 450000, "subject": "dining", "issues": [], "note": "tables set for breakfast" },
+        { "n": 1, "src": "site", "url": "", "w": 2400, "h": 1350, "bytes": 700000, "subject": "view", "issues": [], "note": "harbor from an upper floor" },
+        { "n": 2, "src": "site", "url": "", "w": 1800, "h": 1200, "bytes": 390000, "subject": "guest room", "issues": [], "note": "corner room with a desk" },
+        { "n": 3, "src": "site", "url": "", "w": 900, "h": 600, "bytes": 96000, "subject": "neighborhood", "issues": [], "note": "shops along a brick street" }
+      ],
+      "skipped": [],
+      "positioning": { "suits": "anyone visiting Portland for work or pleasure", "reasons": ["two blocks from the waterfront"], "clarity": "vague" }
+    },
+    "social": {
+      "ok": true,
+      "checkedAt": "2026-12-21T14:10:14.000Z",
+      "searches": 2,
+      "instagram": { "ok": true, "checkedAt": "2026-12-21T14:10:14.000Z", "username": "the-marlow-example", "name": "The Marlow Hotel", "followers": 4180, "verified": false, "private": false, "link": "", "lastPost": "2026-10-16", "postsRead": 12, "posts90": 3, "videos": 2 },
+      "facebook": { "ok": true, "checkedAt": "2026-12-21T14:10:14.000Z", "name": "The Marlow Hotel", "url": "https://www.facebook.com/the-marlow-example", "followers": 2310, "likes": 2240, "verified": false, "category": "Hotel", "links": ["https://themarlow.example/"] }
+    },
+    "market": {
+      "asked": ["hotels in Portland", "best hotels in Portland", "4 star hotels in Portland"],
+      "readings": [
+        {
+          "ok": true,
+          "error": "",
+          "searches": 1,
+          "kind": "hotels",
+          "query": "hotels in Portland, ME",
+          "checkedAt": "2026-12-20T16:32:00.000Z",
+          "night": "2027-01-12",
+          "list": [
+            { "position": 1, "name": "The Tidewright", "rating": 4.6, "reviews": 1312, "hotelClass": 4 },
+            { "position": 2, "name": "Kestrel Wharf Hotel", "rating": 4.3, "reviews": 1874, "hotelClass": 4 },
+            { "position": 3, "name": "Cordwainer House", "rating": 4.5, "reviews": 688, "hotelClass": 4 },
+            { "position": 4, "name": "Thimble Street Hotel", "rating": 4.1, "reviews": 1503, "hotelClass": 4 },
+            { "position": 5, "name": "Pinnock House", "rating": 4.4, "reviews": 298, "hotelClass": 3 },
+            { "position": 6, "name": "Lantern Yard Hotel", "rating": 4.4, "reviews": 956, "hotelClass": 4 },
+            { "position": 7, "name": "The Winterbeck", "rating": 4.8, "reviews": 534, "hotelClass": 5 },
+            { "position": 8, "name": "Quill and Anchor Hotel", "rating": 4.0, "reviews": 742, "hotelClass": 4 },
+            { "position": 9, "name": "The Marlow Hotel", "rating": 4.2, "reviews": 1140, "hotelClass": 4 },
+            { "position": 10, "name": "Hotel Ansonby", "rating": 4.5, "reviews": 1120, "hotelClass": 4 },
+            { "position": 11, "name": "The Oakum", "rating": 3.9, "reviews": 411, "hotelClass": 4 },
+            { "position": 12, "name": "Dunmorrow Inn", "rating": 3.8, "reviews": 623, "hotelClass": 2 }
+          ]
+        },
+        {
+          "ok": true,
+          "error": "",
+          "searches": 1,
+          "kind": "web",
+          "query": "hotels in Portland",
+          "location": "Portland, Maine, United States",
+          "checkedAt": "2026-12-20T16:32:00.000Z",
+          "readable": true,
+          "ads": 3,
+          "results": [
+            { "position": 1, "title": "Hotels in Portland, Maine", "domain": "tripadvisor.com", "owner": "review" },
+            { "position": 2, "title": "Portland hotels", "domain": "booking.com", "owner": "ota" },
+            { "position": 3, "title": "Portland, Maine hotel deals", "domain": "expedia.com", "owner": "ota" },
+            { "position": 4, "title": "Hotels in Portland", "domain": "hotels.com", "owner": "ota" },
+            { "position": 5, "title": "Portland hotels compared", "domain": "kayak.com", "owner": "ota" },
+            { "position": 6, "title": "Where to stay in Portland", "domain": "cityguide.example", "owner": "other" }
+          ]
+        },
+        {
+          "ok": true,
+          "error": "",
+          "searches": 1,
+          "kind": "web",
+          "query": "best hotels in Portland",
+          "location": "Portland, Maine, United States",
+          "checkedAt": "2026-12-20T16:32:00.000Z",
+          "readable": true,
+          "ads": 2,
+          "results": [
+            { "position": 1, "title": "The best hotels in Portland, Maine", "domain": "tripadvisor.com", "owner": "review" },
+            { "position": 2, "title": "Nine places to stay in Portland", "domain": "travelpages.example", "owner": "other" },
+            { "position": 3, "title": "The best Portland hotels", "domain": "expedia.com", "owner": "ota" },
+            { "position": 4, "title": "Best hotels in Portland", "domain": "booking.com", "owner": "ota" },
+            { "position": 5, "title": "The Tidewright", "domain": "thetidewright.example", "owner": "other" },
+            { "position": 6, "title": "Best Portland hotels", "domain": "kayak.com", "owner": "ota" }
+          ]
+        },
+        {
+          "ok": true,
+          "error": "",
+          "searches": 1,
+          "kind": "web",
+          "query": "4 star hotels in Portland",
+          "location": "Portland, Maine, United States",
+          "checkedAt": "2026-12-20T16:32:00.000Z",
+          "readable": true,
+          "ads": 2,
+          "results": [
+            { "position": 1, "title": "4-star hotels in Portland", "domain": "expedia.com", "owner": "ota" },
+            { "position": 2, "title": "4-star hotels in Portland", "domain": "booking.com", "owner": "ota" },
+            { "position": 3, "title": "4-star hotels in Portland", "domain": "hotels.com", "owner": "ota" },
+            { "position": 4, "title": "4-star hotels in Portland, Maine", "domain": "tripadvisor.com", "owner": "review" },
+            { "position": 5, "title": "Portland 4-star hotels", "domain": "kayak.com", "owner": "ota" },
+            { "position": 6, "title": "Kestrel Wharf Hotel", "domain": "kestrelwharf.example", "owner": "other" }
+          ]
+        }
+      ]
+    },
+    "ai": {
+      "ok": true,
+      "error": "",
+      "searches": 1,
+      "fetchedAt": "2026-12-21T14:10:20.000Z",
+      "records": [
+        {
+          "surface": "Google AI Mode",
+          "model": "google-ai-mode",
+          "intent": "class-discovery",
+          "query": "What are the best 4-star hotels in Portland, ME? Name specific hotels.",
+          "fetched_at": "2026-12-21T14:10:20.000Z",
+          "ok": true,
+          "response_text": "Three 4-star hotels come up most often in Portland. Lantern Yard Hotel is downtown, around a brick courtyard. Cordwainer House is a smaller hotel in a former shoe factory. Kestrel Wharf Hotel is on the harbor and has the most meeting space of the three.",
+          "sources": ["tripadvisor.com", "travelpages.example"]
+        }
+      ]
+    },
+    "ads": {
+      "ok": true,
+      "checkedAt": "2026-12-21T14:10:16.000Z",
+      "google": { "ok": true, "error": "", "searches": 1, "checkedAt": "2026-12-21T14:10:16.000Z", "domain": "themarlow.example", "total": 0, "recent": 0, "lastShown": "", "advertisers": [], "formats": [] },
+      "meta": { "ok": true, "error": "", "searches": 1, "checkedAt": "2026-12-21T14:10:16.000Z", "query": "The Marlow Hotel", "ads": [] }
+    }
+  }
+}

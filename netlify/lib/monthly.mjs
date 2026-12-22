@@ -9,10 +9,13 @@ import { assess, compSet } from '../../shared/assess.mjs';
 import { scanFor, scanKey } from './scan.mjs';
 import { sendMail, sign, matches } from './verify.mjs';
 import { reportLink } from './report.mjs';
-import { eligible, listContacts, unsubscribeLink } from './contacts.mjs';
+import { eligible, idOf, listContacts, unsubscribeLink } from './contacts.mjs';
 import { monthlyEmail, TEMPLATE_VERSION } from './email.mjs';
 import { tipFor } from './tips.mjs';
 import { blobStore } from './blobs.mjs';
+import { finishScan, unquoted } from './assessments.mjs';
+import { flush } from './meter.mjs';
+import { fullScan, readsUsd } from './full-scan.mjs';
 
 async function store(name) {
   return blobStore({ name, consistency: 'strong' });
@@ -82,9 +85,9 @@ export const internalToken = (secret) => dayToken(secret, new Date());
 /** Today's token, or yesterday's (a call made just before midnight UTC). */
 export const validInternal = (secret, t) => !!t && (matches(t, dayToken(secret, new Date())) || matches(t, dayToken(secret, new Date(Date.now() - 864e5))));
 
-export async function trigger(path, body = {}) {
+export async function trigger(path, body = {}, origin = '') {
   // The deploy this code is running on (a preview while testing), so its own background functions answer.
-  const base = (process.env.DEPLOY_PRIME_URL || process.env.URL || 'https://hotelgrader.com').replace(/\/$/, '');
+  const base = (origin || process.env.URL || 'https://hotelgrader.com').replace(/\/$/, '');
   await fetch(`${base}/.netlify/functions/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-hg-internal': internalToken(process.env.VERIFY_SECRET) },
@@ -94,11 +97,14 @@ export async function trigger(path, body = {}) {
 
 // ---------- snapshots ----------
 
-/** What one scan said about a hotel, in the small shape the monthly email compares. Null when it couldn't be graded. */
+/**
+ * What one scan said about a hotel, in the small shape the monthly email compares. Null when it couldn't be graded.
+ * It's kept, so a fix about something guests mention says how often it came up and doesn't quote one of them.
+ */
 export function snapshotOf(target, scan) {
   const audit = scan?.base && scan.live?.prices?.ok ? scan.base : null;
   if (!audit) return null;
-  const a = assess(audit, scan.crawl ?? null, scan.live ?? null);
+  const a = assess(audit, scan.crawl ?? null, { ...scan.live, themes: unquoted(scan.live.themes) });
   if (!a.graded) return null;
   const c = compSet(audit, scan.live);
   const prof = scan.live?.gbp;
@@ -106,6 +112,8 @@ export function snapshotOf(target, scan) {
     hotel: target.hotel, city: target.city, state: target.state,
     at: new Date().toISOString(), version: a.version,
     score: a.score, letter: a.letter, coverage: Math.round(a.coverage * 100),
+    // The big parts that went unread, when the grade is partial. Empty for a full grade.
+    unread: a.gaps.map((g) => g.name),
     hotelClass: c?.hotel_class ?? scan.live?.prices?.hotel?.hotelClass ?? null,
     sections: a.functions.filter((f) => f.score != null).map((f) => ({ key: f.key, name: f.name, score: f.score, coverage: Math.round(f.coverage * 100) })),
     rank: c?.rating_rank != null ? { place: c.rating_rank, total: c.total_in_set, basis: c.basis } : null,
@@ -145,6 +153,8 @@ export async function baselineAtUnlock(target) {
 
 // ---------- what changed ----------
 
+/** "an A", "an F", "a B+". */
+const article = (letter) => (/^[AF]/.test(String(letter)) ? 'an' : 'a');
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 
 /**
@@ -157,9 +167,9 @@ export function changesBetween(prev, cur, since = 'last month') {
   const sameMethod = prev.version === cur.version;
   const sameReach = prev.coverage != null && cur.coverage != null && Math.abs(prev.coverage - cur.coverage) <= 3;
   if (!sameMethod) {
-    items.push({ tone: 'neutral', text: `We improved how we grade (method v${prev.version} to v${cur.version}), so your score isn’t directly comparable to last time. Under the new method you’re a ${cur.letter} (${cur.score}).` });
+    items.push({ tone: 'neutral', text: `We improved how we grade (method v${prev.version} to v${cur.version}), so your score isn’t directly comparable to last time. Under the new method you’re ${article(cur.letter)} ${cur.letter} (${cur.score}).` });
   } else if (!sameReach) {
-    items.push({ tone: 'neutral', text: `We could read ${cur.coverage > prev.coverage ? 'more' : 'less'} of your hotel’s online presence this time (${prev.coverage}% to ${cur.coverage}% of the checks), so the score isn’t directly comparable. You’re a ${cur.letter} (${cur.score}).` });
+    items.push({ tone: 'neutral', text: `We could read ${cur.coverage > prev.coverage ? 'more' : 'less'} of your hotel’s online presence this time (${prev.coverage}% to ${cur.coverage}% of the checks), so the score isn’t directly comparable. You’re ${article(cur.letter)} ${cur.letter} (${cur.score}).` });
   } else if (cur.score !== prev.score) {
     items.push({ tone: cur.score > prev.score ? 'good' : 'bad', text: `Your score went ${cur.score > prev.score ? 'up' : 'down'} from ${prev.score} to ${cur.score}${cur.letter !== prev.letter ? `, from ${prev.letter} to ${cur.letter}` : ''}.` });
   }
@@ -220,9 +230,9 @@ export function buildEmail({ contact, snap, prev, since, sendDate, test = false,
 const mailbox = (v) => { const m = String(v || '').match(/<([^>]+)>/); return (m ? m[1] : String(v || '')).trim() || 'hello@hotelgrader.com'; };
 
 /** Sends one monthly email with one-click unsubscribe headers (RFC 8058). */
-export async function sendMonthlyMail({ to, mail, unsubscribe }) {
+export async function sendMonthlyMail({ to, mail, unsubscribe, once = '' }) {
   return sendMail({
-    to, subject: mail.subject, text: mail.text, html: mail.html,
+    once, to, subject: mail.subject, text: mail.text, html: mail.html,
     headers: {
       'List-Unsubscribe': `<${unsubscribe}>, <mailto:${mailbox(process.env.REPLY_TO)}?subject=unsubscribe>`,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
@@ -247,7 +257,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
  * Re-scans every hotel any contact unlocked, within the spend cap, and saves each as this issue's snapshot.
  * Resumable: the cron runs it on several days and each run skips hotels already done for the issue.
  */
-export async function rescanAll({ deadlineMs = 13 * 60 * 1000 } = {}) {
+export async function rescanAll({ deadlineMs = 12 * 60 * 1000, origin = '' } = {}) {
   const started = Date.now();
   const settings = await getSettings();
   const label = issueMonth();
@@ -265,19 +275,16 @@ export async function rescanAll({ deadlineMs = 13 * 60 * 1000 } = {}) {
     const worst = MAX_SEARCHES_PER_HOTEL * settings.costPerSearch;
     if (run.usd + worst > settings.capUsd) { run.stoppedForCap = true; run.hotels[key] = { status: 'skipped-cap', hotel: h.hotel, at: new Date().toISOString() }; continue; }
     const since = new Date().toISOString();
-    let scan = null;
-    for (let i = 0; i < 6; i++) {
-      scan = await scanFor({ hotel: h.hotel, city: h.city, state: h.state }, { fresh: true, monthly: true }).catch(() => null);
-      if (!scan?.pending) break;
-      await wait(2500);
-    }
+    const scan = await fullScan({ hotel: h.hotel, city: h.city, state: h.state });
+    await finishScan(h, scan); // the assessment history, and how the scan ended
+    await flush();
     const searches = spentSince(scan, since);
-    const usd = Math.round(searches * settings.costPerSearch * 1000) / 1000;
+    const usd = Math.round((searches * settings.costPerSearch + readsUsd(scan, since)) * 1000) / 1000;
     const snap = snapshotOf({ hotel: h.hotel, city: h.city, state: h.state }, scan);
     if (snap) await saveSnapshot(key, label, snap);
     run.searches += searches;
     run.usd = Math.round((run.usd + usd) * 1000) / 1000;
-    run.hotels[key] = { status: snap ? 'done' : 'not-graded', hotel: h.hotel, searches, usd, at: new Date().toISOString(), limited: scan?.limited || '' };
+    run.hotels[key] = { status: snap ? 'done' : 'not-graded', hotel: h.hotel, searches, usd, at: new Date().toISOString(), limited: scan?.refused || '' };
     await putJSON('monthly', runKey, run); // progress survives a timeout
   }
   run.finishedAt = run.paused ? null : new Date().toISOString();
@@ -316,7 +323,7 @@ export async function sendMonthly({ forceTest = false, deadlineMs = 13 * 60 * 10
       const { snap: prev, since } = await previousFor(h, label);
       const { mail, unsubscribe } = buildEmail({ contact: c, snap, prev, since, sendDate, test: !live, testTo });
       const to = live ? c.email : testTo;
-      const ok = await sendMonthlyMail({ to, mail, unsubscribe });
+      const ok = await sendMonthlyMail({ to, mail, unsubscribe, once: live ? `monthly-${label}-${idOf(c.email)}` : '' });
       if (ok) { run.sent[c.email] = { at: new Date().toISOString(), hotel: h.hotel, to }; run.count += 1; if (!live) testSent += 1; }
       else run.skipped[c.email] = 'send failed';
     } catch (err) {

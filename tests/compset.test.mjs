@@ -90,8 +90,9 @@ test('signals: "& Suites" isn’t all-suite; brands and extended stay are read f
 });
 
 test('why-picked reads like a GM would say it', () => {
-  assert.equal(whyPicked(own, { hotelClass: 4, km: 0.42, rate: 310 }, 300), '4-star, 0.4 km, similar rate');
-  assert.equal(whyPicked(own, { hotelClass: 4.5, km: 2.3, rate: 390 }, 300), '4.5-star, 2 km, rate 30% higher');
+  // The rate gap isn't here: the report works it out from the two rates it prints, so the words can't disagree with them.
+  assert.equal(whyPicked(own, { hotelClass: 4, km: 0.42, rate: 310 }), '4-star, 0.4 km');
+  assert.equal(whyPicked(own, { hotelClass: 4.5, km: 2.3, rate: 390 }), '4.5-star, 2 km');
 });
 
 test('density: eight or more listed hotels within 5 km is a city', () => {

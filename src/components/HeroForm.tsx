@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { gradeUrl, fetchSuggestions, parsePlace, type HotelSuggestion } from '../lib/hg';
+import { track } from '../lib/track';
 
 // Live hotel search. Suggestions come from the hotelgrader API; picking one
 // opens the free report card (/grade) for that hotel.
@@ -18,6 +19,8 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }
   const abortRef = useRef<AbortController | null>(null);
   const debounceRef = useRef<number>();
   const pickedRef = useRef(false);
+  const searchedRef = useRef(false);
+  const itemsForRef = useRef(''); // what was typed when the suggestions on hand were fetched
   const rootRef = useRef<HTMLFormElement>(null);
 
   const pick = (s: HotelSuggestion) => {
@@ -45,10 +48,12 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }
     }
     setBusy(true);
     debounceRef.current = window.setTimeout(async () => {
+      if (!searchedRef.current) { searchedRef.current = true; track('search_start'); } // once a visit, and never what was typed
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       try {
         const found = await fetchSuggestions(q, ctrl.signal);
+        itemsForRef.current = q;
         setItems(found);
         setOpen(found.length > 0);
         setHi(found.length ? 0 : -1);
@@ -72,16 +77,24 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (open && hi >= 0 && items[hi]) return pick(items[hi]);
-    if (items.length > 0) return pick(items[0]);
-    // Button pressed before suggestions arrived: resolve the query ourselves
-    // so the report card always gets a real hotel with city and state.
     const q = value.trim();
     if (q.length < 2) return;
+    // Only suggestions for what is in the box now. Those for the last search would open another hotel.
+    if (itemsForRef.current === q && items.length > 0) {
+      if (open && hi >= 0 && items[hi]) return pick(items[hi]);
+      if (items.length === 1) return pick(items[0]);
+      setOpen(true);
+      setHi(0);
+      return;
+    }
+    // Button pressed before suggestions arrived: resolve the query ourselves
+    // so the report card always gets a real hotel with city and state.
     setBusy(true);
     try {
       const found = await fetchSuggestions(q);
-      if (found.length > 0) return pick(found[0]);
+      if (found.length === 1) return pick(found[0]);
+      // Several hotels fit and none was on screen yet: show them, and let the visitor say which one is theirs.
+      if (found.length > 1) { itemsForRef.current = q; setItems(found); setOpen(true); setHi(0); return; }
     } catch {
       /* fall through */
     } finally {

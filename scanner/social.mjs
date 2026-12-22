@@ -20,7 +20,7 @@ const postDate = (p) => {
 
 export async function instagramProfile(handle) {
   const id = String(handle ?? '').replace(/^@/, '').trim();
-  if (!/^[A-Za-z0-9._]{1,30}$/.test(id) || /^(p|reel|explore|stories)$/i.test(id)) return { ok: false, error: 'bad-handle', searches: 0 };
+  if (!/^[A-Za-z0-9._]{1,30}$/.test(id) || /^(p|reel|reels|explore|stories|about|accounts|tv)$/i.test(id)) return { ok: false, error: 'bad-handle', searches: 0 };
   const r = await search({ engine: 'instagram_profile', profile_id: id });
   if (!r.ok) return { ok: false, error: r.error, searches: 0 };
   const p = r.data.profile_results ?? {};
@@ -30,7 +30,10 @@ export async function instagramProfile(handle) {
     ok: !!p.username, searches: 1, checkedAt: new Date().toISOString(),
     username: p.username ?? id, name: String(p.full_name ?? '').slice(0, 80), followers: count(p.followers), verified: !!p.is_verified, private: !!p.is_private,
     link: p.external_url ?? (p.bio_links ?? [])[0]?.url ?? '',
-    lastPost: dates[0] ?? null, postsRead: posts.length,
+    // A bio can carry several links, and any one of them may be the hotel's site.
+    links: [...new Set([p.external_url, ...(p.bio_links ?? []).map((b) => b?.url)].filter(Boolean))].slice(0, 8),
+    // Posts that came back, and the ones among them whose date we could read.
+    lastPost: dates[0] ?? null, postsSeen: Array.isArray(p.posts) ? p.posts.length : null, postsRead: posts.length,
     posts90: dates.filter((d) => Date.now() - Date.parse(d) < 90 * 864e5).length,
     videos: posts.filter((x) => x.video).length,
   };
@@ -38,7 +41,7 @@ export async function instagramProfile(handle) {
 
 export async function facebookProfile(handle) {
   const id = String(handle ?? '').trim();
-  if (!id || /^(profile\.php|pages|groups|events|people)$/i.test(id)) return { ok: false, error: 'bad-handle', searches: 0 };
+  if (!id || /^(profile\.php|pages|groups|events|people|about|p|login|share|sharer|watch|hashtag|photo|photos|help|policies|privacy)$/i.test(id)) return { ok: false, error: 'bad-handle', searches: 0 };
   const r = await search({ engine: 'facebook_profile', profile_id: id });
   if (!r.ok) return { ok: false, error: r.error, searches: 0 };
   const p = r.data.profile_results ?? {};

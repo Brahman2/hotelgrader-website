@@ -14,16 +14,20 @@ async function store() {
   return blobStore({ name: 'contacts', consistency: 'strong' });
 }
 
-// Default opt-in (the box starts ticked) only for the US and its territories. Everyone else, and anyone whose
-// country we can't tell, gets the monthly email only after ticking the box themselves.
+// The monthly box starts empty for everyone, and only the visitor's own tick signs them up. Until December 2026 it
+// started ticked in the US and its territories. Contacts from then who left it ticked still count, in those places only.
 const DEFAULT_OPT_IN = new Set(['US', 'PR', 'GU', 'VI', 'AS', 'MP', 'UM']);
 
-/** True when a contact from this country gets the monthly email only after an explicit opt-in. */
+/** True when a contact from this country needs a tick of their own, however old their record is. */
 export const needsOptIn = (country) => !DEFAULT_OPT_IN.has(String(country || '').toUpperCase());
+
+/** The consent a submitted monthly box gives. Only a box the visitor ticked themselves counts. */
+export const consentFrom = ({ optIn, explicit, at, source, country }) => ({ monthly: optIn === true && explicit === true, explicit: explicit === true, at, source, country: country || '' });
 
 export const MAX_HOTELS = 5;
 
-const idOf = (email) => createHash('sha256').update(String(email).trim().toLowerCase()).digest('hex').slice(0, 32);
+/** The contact's key: a hash of their address. */
+export const idOf = (email) => createHash('sha256').update(String(email).trim().toLowerCase()).digest('hex').slice(0, 32);
 
 /** The contact, or null when there is none. Throws when the store can't be read, so callers never overwrite on a failed read. */
 export async function getContact(email) {
@@ -55,11 +59,9 @@ export async function recordContact({ email, name, hotel, city, state, country, 
   if (name) c.name = name;
   if (country && !c.country) c.country = String(country).toUpperCase();
   if (typeof optIn === 'boolean') {
-    // Where the law asks for an opt-in, only a box the visitor ticked themselves counts.
-    const monthly = needsOptIn(c.country) ? optIn && explicit : optIn;
-    c.consent = { monthly, explicit: !!explicit, at: now, source, country: c.country || '' };
-    // Only a deliberate tick undoes an earlier unsubscribe.
-    if (monthly && explicit) c.unsubscribed = false;
+    c.consent = consentFrom({ optIn, explicit, at: now, source, country: c.country });
+    // Only a tick of their own undoes an earlier unsubscribe.
+    if (c.consent.monthly) c.unsubscribed = false;
   }
   if (hotel && c.hotels.length < MAX_HOTELS) {
     const key = scanKey({ hotel, city, state });
@@ -77,7 +79,7 @@ export async function listContacts() {
   return all.filter(Boolean);
 }
 
-/** Whether this contact may get the monthly email: not unsubscribed, and consent recorded (explicit where the law asks). */
+/** Whether this contact may get the monthly email: not unsubscribed, and consent recorded (see DEFAULT_OPT_IN). */
 export function eligible(c) {
   if (!c || c.unsubscribed || !c.hotels?.length || !c.consent) return false;
   return needsOptIn(c.country) ? c.consent.monthly === true && c.consent.explicit === true : c.consent.monthly === true;

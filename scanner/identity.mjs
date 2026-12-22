@@ -48,7 +48,7 @@ export function stripPlace(hotel, city, state) {
     for (const t of tails) {
       const re = new RegExp(`[\\s,–-]+${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
       const rest = name.replace(re, '').trim();
-      if (re.test(name) && rest.length >= 3) name = rest;
+      if (re.test(name) && rest.length >= 3 && distinct(rest).size && !/\b(at|of|in|on|de|del)(\s+\S+)?$/i.test(rest)) name = rest;
     }
     if (name === before) break;
   }

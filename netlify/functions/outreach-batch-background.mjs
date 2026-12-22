@@ -12,5 +12,5 @@ export default async (req) => {
   try { body = await req.json(); } catch { return; }
   const id = typeof body?.id === 'string' ? body.id.slice(0, 80) : '';
   if (!id) return;
-  await runBatch(id, { secret });
+  await runBatch(id, { secret, origin: new URL(req.url).origin });
 };

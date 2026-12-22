@@ -60,6 +60,16 @@ export async function fetchSuggestions(
   return data?.success && Array.isArray(data.suggestions) ? data.suggestions : [];
 }
 
+/** A signal that stops when the caller cancels or after `ms`. (AbortSignal.any would do it, but Safari only has that from 17.4.) */
+export function stopAfter(ms: number, signal?: AbortSignal): AbortSignal {
+  const c = new AbortController();
+  const stop = () => c.abort();
+  const timer = setTimeout(stop, ms);
+  c.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
+  return c.signal;
+}
+
 /**
  * Hotels by name for the "which hotel?" chooser. Tries the search box's suggestions first, then our own
  * Maps lookup (/api/suggest, one search per name, cached a week) when those fail or come back empty.
@@ -86,36 +96,6 @@ export interface Metric {
   recommendation?: string;
   /** Raw facts the API collected for this metric. Shape varies by metric. */
   verified_data?: Record<string, any> | null;
-}
-
-/** True when a metric has real data behind it this scan. */
-export function isMeasured(m: Metric): boolean {
-  return !!m.verified && m.score != null && !/not collected|no data/i.test(m.insight ?? '');
-}
-
-/**
- * Findings that contradict the rest of the scan, by name. They are left out of
- * the report instead of being shown next to the data that disproves them.
- *  - Review Volume is scored on an absolute scale, so it can read 100 while the
- *    hotel has fewer Google reviews than most of its comp set.
- *  - Recommendation Position repeats AI Mention Rate when no assistant named the
- *    hotel: one result, counted twice.
- */
-export function contradicted(audit: Audit): Set<string> {
-  const out = new Set<string>();
-  const c = audit._meta?.competitors;
-  if (c?.review_rank != null && c.total_in_set != null && c.review_rank > c.total_in_set / 2) out.add('Review Volume');
-  const ai = audit.categories?.searchAndAI?.metrics ?? [];
-  const mention = ai.find((m) => /ai mention rate/i.test(m.name));
-  if (mention && isMeasured(mention) && mention.score === 0) out.add('Recommendation Position');
-  return out;
-}
-
-/** The summary sentence, minus any strength the scan itself contradicts. */
-export function keyFindingFor(audit: Audit): string {
-  const text = audit.executiveSummary?.keyFinding ?? '';
-  const hide = contradicted(audit);
-  return text.split(/(?<=\.)\s+/).filter((s) => ![...hide].some((n) => s.includes(n))).join(' ');
 }
 
 export interface Category {
@@ -200,7 +180,7 @@ export async function fetchScan(hotel: string, city: string, state: string, sign
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hotel, city, state, ...(pid ? { pid } : {}) }),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000),
+        signal: stopAfter(25000, signal),
       });
       if (!res.ok) return last;
       const scan = ((await res.json())?.scan ?? null) as OwnScan | null;
@@ -225,7 +205,7 @@ export async function fetchSpeed(hotel: string, city: string, state: string, sig
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hotel, city, state }),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(32000)]) : AbortSignal.timeout(32000),
+        signal: stopAfter(32000, signal),
       });
       if (!res.ok) return last;
       const body = await res.json();
@@ -246,7 +226,7 @@ export async function fetchLook(hotel: string, city: string, state: string, sign
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hotel, city, state }),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
+        signal: stopAfter(20000, signal),
       });
       if (!res.ok) return null;
       const body = await res.json();
@@ -266,7 +246,7 @@ export async function fetchThemes(hotel: string, city: string, state: string, si
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ hotel, city, state }),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(35000)]) : AbortSignal.timeout(35000),
+      signal: stopAfter(35000, signal),
     });
     if (!res.ok) return null;
     return (await res.json())?.themes ?? null;
@@ -276,39 +256,47 @@ export async function fetchThemes(hotel: string, city: string, state: string, si
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Run a scan and resolve with the finished audit. Rejects on API errors or
- * after ~4 minutes.
+ * Ask the older grading API and resolve with the finished audit. It's only used when our own scan found no
+ * listing at all, so it gets a minute, not the four it used to have: a visitor who waited for our scan and
+ * got nothing shouldn't be kept waiting twice. Rejects on API errors, or once `maxWait` is up.
  */
 export async function runAudit(
   hotel: string,
   city: string,
   state: string,
   signal?: AbortSignal,
+  maxWait = 60000,
 ): Promise<Audit> {
-  const start = await fetch(`${HG_API}/api/analyze-hotel-async`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ hotel_name: hotel, city, state, force_refresh: false, role: 'general_manager' }),
-    signal,
-  });
-  const started = await start.json().catch(() => ({}));
-  if (!start.ok || !started.success) {
-    throw new Error(started.message || started.error || 'The scan could not start.');
-  }
-  if (started.status === 'completed' && started.data) return started.data as Audit;
-  if (!started.job_id) throw new Error('The scan could not start.');
-
-  const deadline = Date.now() + 4 * 60 * 1000;
-  while (Date.now() < deadline) {
-    await sleep(2500);
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const res = await fetch(`${HG_API}/api/job-status/${started.job_id}`, { signal });
-    if (!res.ok) continue;
-    const job = await res.json();
-    if (job.status === 'completed' && job.result) return job.result as Audit;
-    if (job.status === 'failed' || job.error_message) {
-      throw new Error(job.error_message || 'The scan failed.');
+  const stop = stopAfter(maxWait, signal);
+  try {
+    const start = await fetch(`${HG_API}/api/analyze-hotel-async`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hotel_name: hotel, city, state, force_refresh: false, role: 'general_manager' }),
+      signal: stop,
+    });
+    const started = await start.json().catch(() => ({}));
+    if (!start.ok || !started.success) {
+      throw new Error(started.message || started.error || 'The scan could not start.');
     }
+    if (started.status === 'completed' && started.data) return started.data as Audit;
+    if (!started.job_id) throw new Error('The scan could not start.');
+
+    while (!stop.aborted) {
+      await sleep(2500);
+      if (stop.aborted) break;
+      const res = await fetch(`${HG_API}/api/job-status/${started.job_id}`, { signal: stop });
+      if (!res.ok) continue;
+      const job = await res.json();
+      if (job.status === 'completed' && job.result) return job.result as Audit;
+      if (job.status === 'failed' || job.error_message) {
+        throw new Error(job.error_message || 'The scan failed.');
+      }
+    }
+    throw new Error('The scan timed out.');
+  } catch (e) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (stop.aborted) throw new Error('The scan timed out.');
+    throw e;
   }
-  throw new Error('The scan is taking longer than usual. Try again in a minute.');
 }

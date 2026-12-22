@@ -106,7 +106,9 @@ test('own rate missing on every priced night is an investigation, not a verdict'
     assert.doesNotMatch(p.title, /get .*listed/i);
   }
   const chk = a.functions.find((f) => f.key === 'rates').checks.find((c) => c.id === 'direct-listed');
-  assert.equal(chk.earned, 0);
+  // Two dates are a small sample and the cause can't be seen from outside, so it costs less than half the check.
+  assert.equal(chk.earned, 0.4);
+  assert.match(chk.observed, /We can’t tell which from outside/);
 });
 
 // Expedia's member price sits 10% below its public rate. Seen at The Jefferson and Hotel ZaZa in the
@@ -140,4 +142,37 @@ test('the parity score uses the weighted losses', () => {
   const want = 1 - rows.reduce((t, c) => t + parityPenalty(c), 0) / rows.length;
   const chk = a0.functions.find((f) => f.key === 'rates').checks.find((c) => c.id === 'parity');
   assert.ok(Math.abs(chk.earned - Math.max(0, Math.min(1, want))) < 1e-9);
+});
+
+const priced = (own, others) => {
+  const f = JSON.parse(JSON.stringify(fixture));
+  const n = f.live.prices.nights[0];
+  const seller = (source, rate, beforeTax, more = {}) => ({ source, rate, beforeTax, total: null, totalBeforeTax: null, official: false, freeCancel: null, featured: false, rooms: [], ...more });
+  n.rates = [seller('Official site', own[0], own[1], { official: true }), ...others.map((o) => seller(...o))];
+  f.live.prices.nights = [n];
+  return assess(f.base, f.crawl, f.live);
+};
+
+test('a parity loss says when the rates are before taxes and fees, and your own listed rate says when it includes them', () => {
+  const a = priced([230, 200], [['Booking.com', 207, 180], ['Priceline', 212, 184]]);
+  const p = a.priorities.find((x) => x.id === 'parity');
+  assert.match(p.evidence, /^Before taxes and fees, Booking\.com was 10% below your site .*\$180 against your \$200\. Priceline was 8% below/);
+  assert.equal(p.evidence.match(/taxes and fees/g).length, 1);
+  const own = a.functions.find((f) => f.key === 'rates').checks.find((c) => c.id === 'direct-listed');
+  assert.match(own.observed, /at \$230 on .*, with taxes and fees\.$/);
+});
+
+test('with no price before tax, nothing is said about taxes', () => {
+  const a = priced([200, null], [['Booking.com', 180, null]]);
+  assert.doesNotMatch(JSON.stringify([a.priorities.find((x) => x.id === 'parity').evidence, a.functions.find((f) => f.key === 'rates').checks.find((c) => c.id === 'direct-listed').observed]), /taxes/);
+});
+
+test('a small site is only called cheaper when taxes can’t explain the gap', () => {
+  const same = (own) => ['Booking.com', 'Priceline'].map((x) => [x, ...own]);
+  const leaks = (own, others) => priced(own, [...same(own), ...others]).prices.leakage.map((l) => l.source);
+  assert.deepEqual(leaks([230, 200], [['Sample Stays', 200, null]]), [], 'taxes known on one side, and a tax-sized gap');
+  assert.deepEqual(leaks([230, 200], [['Sample Stays', 200, 200]]), [], 'the same rate before tax');
+  assert.deepEqual(leaks([230, 200], [['Sample Stays', 160, null]]), ['Sample Stays'], 'too wide to be taxes');
+  assert.deepEqual(leaks([230, 200], [['Sample Stays', 207, 180]]), ['Sample Stays'], 'lower before tax as well');
+  assert.deepEqual(leaks([230, null], [['Sample Stays', 200, null]]), ['Sample Stays'], 'taxes unknown on both sides: the prices as shown');
 });

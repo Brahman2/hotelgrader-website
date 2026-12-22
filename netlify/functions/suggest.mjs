@@ -5,6 +5,8 @@
 
 import { json } from '../lib/verify.mjs';
 import { blobStore } from '../lib/blobs.mjs';
+import { allow, callerOf } from '../lib/limits.mjs';
+import { flush, later } from '../lib/meter.mjs';
 import { search, hasKey, searchesLeft } from '../../scanner/serpapi.mjs';
 
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -12,7 +14,7 @@ const RESERVE = Number(process.env.SERPAPI_RESERVE || 200);
 const slug = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const LODGING = /hotel|inn|resort|motel|lodge|suites|bed|b&b|hostel|guest|villa|cottage|cabin|vacation|apartment|condo|retreat/i;
 
-export default async (req) => {
+export default async (req, context) => {
   const q = String(new URL(req.url).searchParams.get('q') ?? '').trim().replace(/\s+/g, ' ').slice(0, 100);
   if (q.length < 3) return json(400, { error: 'Bad request.' });
   const s = await blobStore('suggest-v2');
@@ -24,8 +26,13 @@ export default async (req) => {
   if (!hasKey()) return json(200, { predictions: [] });
   const left = await searchesLeft();
   if (left != null && left < RESERVE) return json(200, { predictions: [], limited: true });
+  // Each new name costs a search: so many a minute from one network, and so many a day for the whole site.
+  const within = (await allow('suggest-from', callerOf(req, context), [{ max: 10, minutes: 1 }, { max: 60 }], { ifDown: false }))
+    && (await allow('suggest', 'site', [{ max: Number(process.env.SUGGEST_DAILY_CAP || 150) }], { ifDown: false }));
+  if (!within) return json(200, { predictions: [], limited: true });
   // A bare name has no town, so the map is set to the whole US (zoom 4) for Maps to search in.
   const r = await search({ engine: 'google_maps', type: 'search', q, ll: '@39.5,-98.35,4z', hl: 'en', gl: 'us' });
+  later(context, flush); // count the search
   if (!r.ok) return json(200, { predictions: [], error: r.error });
   const list = [r.data.place_results, ...(Array.isArray(r.data.local_results) ? r.data.local_results : [])].filter(Boolean);
   const kind = (p) => [p.type, ...(Array.isArray(p.types) ? p.types : []), p.title].flat().filter(Boolean).join(' ');
@@ -47,5 +54,4 @@ export default async (req) => {
 
 export const config = {
   path: '/api/suggest',
-  rateLimit: { windowLimit: 10, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };
