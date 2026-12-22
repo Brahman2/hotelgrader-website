@@ -106,6 +106,8 @@ export function snapshotOf(target, scan) {
     hotel: target.hotel, city: target.city, state: target.state,
     at: new Date().toISOString(), version: a.version,
     score: a.score, letter: a.letter, coverage: Math.round(a.coverage * 100),
+    // The big parts that went unread, when the grade is partial. Empty for a full grade.
+    unread: a.gaps.map((g) => g.name),
     hotelClass: c?.hotel_class ?? scan.live?.prices?.hotel?.hotelClass ?? null,
     sections: a.functions.filter((f) => f.score != null).map((f) => ({ key: f.key, name: f.name, score: f.score, coverage: Math.round(f.coverage * 100) })),
     rank: c?.rating_rank != null ? { place: c.rating_rank, total: c.total_in_set, basis: c.basis } : null,

@@ -27,15 +27,14 @@ export default async (req) => {
 
   // Cached readings only: the email never spends a search of its own. It scores the same evidence the page did.
   const scan = await scanFor({ hotel, city, state }, { fresh: false }).catch(() => null);
-  // The grade comes from our own scan when it found the hotel's listing and saw enough to grade, as on the page.
-  let audit = scan?.base && scan.live?.prices?.ok ? scan.base : null;
-  let summary = audit ? summarize(audit, scan.crawl ?? null, scan.live ?? null) : null;
-  if (!summary?.graded) {
-    // Otherwise the older grading API carried it.
-    audit = (await fetchAudit(hotel, city, state).catch(() => null)) ?? audit;
-    if (!audit) return json(409, { error: 'That report isn’t ready yet.' });
-    summary = summarize(audit, scan?.crawl ?? null, scan?.live ?? null);
-  }
+  // Two different properties behind one name: the page asks which one instead of grading, so there is nothing to send.
+  if (scan?.identity?.status === 'conflict') return json(409, { error: 'That report isn’t ready yet.' });
+  // As on the page: once our own scan has found the hotel's listing the report is ours, with a letter or without one.
+  // The older grading API only carries a hotel whose listing we didn't find.
+  const own = scan?.base && scan.live?.prices?.ok ? scan.base : null;
+  const audit = own ?? (await fetchAudit(hotel, city, state).catch(() => null));
+  if (!audit) return json(409, { error: 'That report isn’t ready yet.' });
+  const summary = summarize(audit, scan?.crawl ?? null, scan?.live ?? null);
   const link = reportLink(secret, hotel, city, state);
   const name = clean(body.name).slice(0, 60);
   const mail = reportEmail({ theme: clean(body.theme), name: name || 'there', summary, link });

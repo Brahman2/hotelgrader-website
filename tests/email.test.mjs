@@ -1,0 +1,74 @@
+// What the emails say about a grade. They have to match the page: a partial grade is never sent as a plain letter,
+// and a hotel we couldn't grade never gets one.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { reportEmail, monthlyEmail } from '../netlify/lib/email.mjs';
+import { summarize } from '../netlify/lib/report.mjs';
+import { snapshotOf } from '../netlify/lib/monthly.mjs';
+import { outreachRow } from '../netlify/lib/outreach.mjs';
+
+const real = JSON.parse(readFileSync(new URL('./fixtures/halekulani-2026-12.json', import.meta.url)));
+const copy = (x) => JSON.parse(JSON.stringify(x));
+/** The saved reading with the photo read and page speed filled in, so nothing big is missing. */
+const full = () => {
+  const r = copy(real);
+  r.live.speed = { ok: true, fetchedAt: '2026-12-16T00:00:00Z', mobile: { score: 82 }, desktop: { score: 95 }, field: null };
+  const subjects = ['guest room', 'bathroom', 'view', 'exterior', 'pool'];
+  r.live.look = { ok: true, fetchedAt: '2026-12-16T00:00:00Z', photos: Array.from({ length: 10 }, (_, i) => ({ n: i + 1, src: 'listing', subject: subjects[i % 5], issues: [], note: '' })), positioning: null };
+  return r;
+};
+/** The same hotel with its website turning us away. */
+const turnedAway = () => { const r = full(); r.crawl = { ok: false, error: 'http-403' }; return r; };
+/** Only the listing was read. */
+const thin = () => { const r = copy(real); r.crawl = null; r.live = { prices: r.live.prices }; return r; };
+
+const report = (r) => reportEmail({ theme: 'light', name: 'Sam Lee', summary: summarize(r.base, r.crawl, r.live), link: 'https://hotelgrader.com/grade/?k=x' });
+const monthly = (r) => {
+  const snap = snapshotOf({ hotel: 'Test Hotel', city: 'Austin', state: 'TX' }, r);
+  return snap && monthlyEmail({ name: 'Sam Lee', snap, prev: null, changes: { first: true, items: [], since: '' }, tip: null, link: 'https://hotelgrader.com/grade/', unsubscribe: 'https://hotelgrader.com/api/unsubscribe', postal: '', month: new Date('2026-12-01T12:00:00Z') });
+};
+
+test('a full grade goes out as a plain letter', () => {
+  const m = report(full());
+  for (const s of [m.subject, m.html, m.text]) assert.doesNotMatch(s, /partial/i);
+  assert.match(m.subject, /\(\d+\/100\) on hotelgrader$/);
+  assert.match(m.html, /Confidence: High\. Based on \d+% of the assessment/);
+});
+
+test('a partial grade says so in the subject, the preview line, the email and the plain text', () => {
+  const m = report(turnedAway());
+  assert.match(m.subject, /\(\d+\/100, partial\) on hotelgrader$/);
+  assert.match(m.html, /\(partial grade\)/);
+  assert.match(m.html, /execution grade, partial/);
+  for (const s of [m.html, m.text]) {
+    assert.match(s, /Partial grade\./);
+    assert.match(s, /your website didn(’|&rsquo;|&#8217;|&#39;|')t answer our scanner, or turned it away/);
+    assert.match(s, /% of the grade, so the letter rests on the rest and could move either way/);
+  }
+});
+
+test('a hotel we couldn’t grade gets no letter', () => {
+  const s = summarize(thin().base, null, thin().live);
+  assert.equal(s.graded, false);
+  const m = report(thin());
+  assert.doesNotMatch(m.subject, /\/100/);
+  assert.match(m.html, /Not enough evidence for a grade yet/);
+  assert.doesNotMatch(m.html, /Partial grade|Confidence:/);
+});
+
+test('the monthly email marks a partial grade too, and is not sent without a grade', () => {
+  assert.doesNotMatch(monthly(full()).html, /partial/i);
+  const m = monthly(turnedAway());
+  assert.match(m.subject, /\(partial grade\)$/);
+  for (const s of [m.html, m.text]) assert.match(s, /Partial grade: we couldn(’|&#39;|')t read .+ this month/);
+  assert.equal(monthly(thin()), null);
+});
+
+test('a partial grade never goes on the outreach list', () => {
+  const row = (r) => outreachRow({ hotel: 'Test Hotel', city: 'Austin', state: 'TX' }, r, { secret: 'test', campaign: 'c' });
+  assert.equal(row(turnedAway()).status, 'partial-grade');
+  assert.equal(row(turnedAway()).fix1, undefined);
+  assert.equal(row(thin()).status, 'not-graded');
+  assert.ok(['ready', 'no-safe-fix'].includes(row(full()).status));
+});

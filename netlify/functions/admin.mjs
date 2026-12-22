@@ -187,7 +187,7 @@ export default async (req) => {
   if (action === 'outreach-rescan') {
     // Puts rows back in the queue and starts the run: after a cap stop, or to refresh every row before sending.
     const all = body.all === true;
-    const got = await requeue(clean(body.id), all ? ['ready', 'no-safe-fix', 'not-graded', 'not-found', 'skipped-cap', 'skipped-budget'] : ['skipped-cap', 'skipped-budget']);
+    const got = await requeue(clean(body.id), all ? ['ready', 'no-safe-fix', 'not-graded', 'partial-grade', 'not-found', 'skipped-cap', 'skipped-budget'] : ['skipped-cap', 'skipped-budget']);
     if (!got) return json(404, { error: 'No such batch.' });
     await trigger('outreach-batch-background', { id: got.id });
     return json(202, { batch: got });

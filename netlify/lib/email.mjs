@@ -79,9 +79,20 @@ function bar(t, score, letter) {
 const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const num = (n) => (n == null ? '-' : Number(n).toLocaleString('en-US'));
 
+const listed = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/** What a partial grade leaves out, in the page's words. '' when the grade is full, or when there isn't one. */
+function partialNote(s) {
+  if (s.gradeState !== 'partial' || !s.gaps?.length) return '';
+  const one = s.gaps.length === 1;
+  const share = s.gaps.reduce((n, g) => n + g.weight, 0);
+  return `We couldn't read ${one ? '' : 'these parts. '}${s.gaps.map((g) => `${g.name}: ${g.why}`).join(' ')} ${one ? 'It carries' : 'They carry'} ${share}% of the grade, so the letter rests on the rest and could move either way.`;
+}
+
 /** The report card email: the grade, then the same substance as the page. */
 export function reportEmail({ theme, name: fullName, summary: s, link }) {
   const name = firstWord(fullName);
+  const partial = partialNote(s);
   const t = themeOf(theme);
   const lead = tone(t, s.letter);
   const label = (txt) => `<p style="margin:26px 0 12px;padding-top:20px;border-top:1px solid ${t.edge};font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:${t.muted};">${e(txt)}</p>`;
@@ -91,7 +102,7 @@ export function reportEmail({ theme, name: fullName, summary: s, link }) {
   const cover = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;"><tr>
 <td width="${Math.max(2, s.coverage)}%" style="background:${t.accent};height:8px;font-size:0;line-height:0;">&nbsp;</td>
 <td style="background:${t.edge};height:8px;font-size:0;line-height:0;">&nbsp;</td></tr></table>
-<p style="margin:6px 0 0;font-size:12.5px;color:${t.muted};">Based on ${s.coverage}% of the assessment, weighted by importance. The rest couldn't be seen from outside and isn't guessed.</p>`;
+<p style="margin:6px 0 0;font-size:12.5px;color:${t.muted};">${s.graded && s.confidence ? `Confidence: ${s.confidence}. ` : ''}Based on ${s.coverage}% of the assessment, weighted by importance. The rest couldn't be seen from outside and isn't guessed.</p>`;
 
   const sections = s.sections.map((x) => `<tr>
 <td style="padding:6px 10px 6px 0;font-size:13.5px;color:${t.ink};">${e(x.name)} <span style="color:${t.faint};font-size:12px;">${x.weight} pts, ${x.seen}% seen</span></td>
@@ -208,14 +219,15 @@ ${tile('Page weight', v.bytes ? `${(v.bytes / 1048576).toFixed(1)}MB` : '-', t.i
       + `<p style="margin:8px 0 0;font-size:12px;color:${t.faint};">Sites that showed a rate on Google's hotel search across the ${l.nights === 1 ? 'night' : `${l.nights} nights`} we sampled. A site with no rate shown may list you and be sold out or closed for those dates.</p>`;
   }
 
-  const html = shell(t, s.graded ? `${s.hotel}: ${s.letter}, ${s.score} out of 100` : `${s.hotel}: your hotelgrader report`, `
+  const html = shell(t, s.graded ? `${s.hotel}: ${s.letter}, ${s.score} out of 100${partial ? ' (partial grade)' : ''}` : `${s.hotel}: your hotelgrader report`, `
 <p style="margin:0 0 4px;color:${t.accent};font-size:13px;">report card</p>
 <h1 style="margin:0;font-family:${t.font};font-size:24px;line-height:1.2;font-weight:600;letter-spacing:-0.5px;color:${t.ink};">${e(s.hotel)}</h1>
 ${s.place ? `<p style="margin:2px 0 0;color:${t.muted};">${e(s.place)}</p>` : ''}
 ${s.graded ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0 6px;"><tr>
 <td valign="bottom" style="font-family:${t.font};font-size:96px;line-height:0.9;font-weight:700;letter-spacing:-4px;color:${lead};">${e(s.letter.charAt(0))}<span style="font-size:52px;vertical-align:36px;letter-spacing:0;">${e(s.letter.slice(1))}</span></td>
-<td valign="bottom" style="padding:0 0 10px 18px;font-family:${t.num};font-size:18px;color:${t.muted};">${s.score} / 100<br><span style="font-family:${t.font};font-size:12px;">execution grade</span></td></tr></table>` : `<p style="margin:18px 0 0;font-weight:600;">Not enough evidence for a grade yet.</p>`}
+<td valign="bottom" style="padding:0 0 10px 18px;font-family:${t.num};font-size:18px;color:${t.muted};">${s.score} / 100<br><span style="font-family:${t.font};font-size:12px;">execution grade${partial ? ', partial' : ''}</span></td></tr></table>` : `<p style="margin:18px 0 0;font-weight:600;">Not enough evidence for a grade yet.</p>`}
 ${cover}
+${partial ? `<p style="margin:12px 0 0;font-size:13.5px;"><span style="font-weight:600;">Partial grade.</span> <span style="color:${t.muted};">${e(partial)}</span></p>` : ''}
 ${s.flag ? `<p style="margin:12px 0 0;font-size:13px;color:${t.muted};"><span style="color:${t.ink};font-weight:600;">Graded as a ${e(s.flag.parent)} hotel.</span> Your website, booking engine and page speed are run by ${e(s.flag.parent)} on ${e(s.flag.site)}, so they're left out of the grade. What's graded is what the property controls.</p>` : ''}
 ${s.keyFinding ? `<p style="margin:14px 0 0;">${e(s.keyFinding)}</p>` : ''}
 ${s.rank ? `<p style="margin:10px 0 0;color:${t.muted};"><span style="color:${t.ink};font-weight:600;">#${s.rank.place} of ${s.rank.total}</span> on Google rating in your comp set.</p>` : ''}
@@ -237,6 +249,7 @@ ${market}
   const text = [
     `${s.hotel}${s.place ? ` (${s.place})` : ''}`,
     s.graded ? `Execution grade: ${s.letter}, ${s.score} out of 100, based on ${s.coverage}% of the assessment` : 'Not enough evidence for a grade yet.',
+    partial ? `Partial grade. ${partial}` : '',
     s.keyFinding || '',
     s.rank ? `#${s.rank.place} of ${s.rank.total} on Google rating in your comp set.` : '',
     '',
@@ -256,7 +269,7 @@ ${market}
     `Open the full report: ${link}`,
   ].filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
 
-  return { subject: s.graded ? `${s.hotel}: ${s.letter} (${s.score}/100) on hotelgrader` : `${s.hotel}: your hotelgrader report`, html, text };
+  return { subject: s.graded ? `${s.hotel}: ${s.letter} (${s.score}/100${partial ? ', partial' : ''}) on hotelgrader` : `${s.hotel}: your hotelgrader report`, html, text };
 }
 
 // ---------- the monthly report card ----------
@@ -288,6 +301,7 @@ export function monthlyEmail({ name: fullName, snap: s, prev, changes, tip, othe
   // rule (same room type and rate plan against Booking.com, Expedia and Priceline).
   const fix = s.fixes[0] ?? null;
   const unanswered = s.recent?.lowUnanswered ?? null;
+  const partial = s.unread?.length ? `Partial grade: we couldn't read ${listed(s.unread)} this month, so the letter could move either way.` : '';
   const toneOf = (x) => (x === 'good' ? t.grade.A : x === 'bad' ? t.grade.F : t.muted);
   const h = (label) => `<p style="margin:26px 0 8px;padding-top:20px;border-top:1px solid ${t.edge};font-size:13px;font-weight:600;color:${t.muted};">${e(label)}</p>`;
 
@@ -308,7 +322,8 @@ ${h('What’s changed')}${changed}
 ${h('Your grade')}
 <table role="presentation" cellpadding="0" cellspacing="0"><tr>
 <td valign="bottom" style="font-family:${t.num};font-size:64px;line-height:0.9;font-weight:700;color:${tone(t, s.letter)};">${e(s.letter)}</td>
-<td valign="bottom" style="padding:0 0 6px 14px;font-family:${t.num};font-size:17px;color:${t.muted};">${s.score} / 100${dTxt ? `<br><span style="font-size:13px;color:${delta > 0 ? t.grade.A : delta < 0 ? t.grade.F : t.muted};">${e(dTxt)}</span>` : ''}</td></tr></table>
+<td valign="bottom" style="padding:0 0 6px 14px;font-family:${t.num};font-size:17px;color:${t.muted};">${s.score} / 100${dTxt ? `<br><span style="font-size:13px;color:${delta > 0 ? t.grade.A : delta < 0 ? t.grade.F : t.muted};">${e(dTxt)}</span>` : ''}</td></tr></table>${partial ? `
+<p style="margin:10px 0 0;font-size:13.5px;color:${t.muted};">${e(partial)}</p>` : ''}
 ${s.rank ? `${h('Your comp set')}<p style="margin:0;"><span style="font-family:${t.num};font-size:22px;font-weight:600;">#${s.rank.place}</span> <span style="color:${t.muted};">of ${s.rank.total} on Google rating${s.hotelClass ? ` among ${s.hotelClass}-star hotels near you priced like you` : ' among the hotels near you'}${rankMove ? `. <span style="color:${rankMove > 0 ? t.grade.A : t.grade.F};">${rankMove > 0 ? `Up ${rankMove}` : `Down ${-rankMove}`} since ${sinceTxt}.</span>` : '.'}</span></p>` : ''}
 ${unanswered != null ? `${h('Reviews waiting on you')}<p style="margin:0;">${e(reviewLine(s.recent)).replace(/^(\d+)/, `<span style="font-family:${t.num};font-size:22px;font-weight:600;color:${unanswered ? t.grade.F : t.ink};">$1</span>`)}</p>` : ''}
 ${fix ? `${h('One fix for this month')}<p style="margin:0;font-weight:600;">${e(fix.title)}</p><p style="margin:4px 0 0;color:${t.muted};">${e(fix.evidence)}</p>${fix.outcome ? `<p style="margin:8px 0 0;"><span style="color:${t.muted};">Done looks like:</span> ${e(fix.outcome)}</p>` : ''}${fix.owner ? `<p style="margin:6px 0 0;font-size:13px;color:${t.faint};">Usually done by: ${e(fix.owner)}</p>` : ''}` : ''}
@@ -331,6 +346,7 @@ ${others.length ? `<p style="margin:14px 0 0;font-size:13px;color:${t.faint};">Y
     '',
     '',
     `Your grade: ${s.letter} (${s.score}/100)${dTxt ? `, ${dTxt}` : ''}`,
+    partial || null,
     s.rank ? `Your comp set: #${s.rank.place} of ${s.rank.total} on Google rating` : null,
     unanswered != null ? `Reviews waiting on you: ${reviewLine(s.recent)}` : null,
     fix ? `\nOne fix for this month: ${fix.title}\n${fix.evidence}${fix.outcome ? `\nDone looks like: ${fix.outcome}` : ''}` : null,
@@ -342,7 +358,7 @@ ${others.length ? `<p style="margin:14px 0 0;font-size:13px;color:${t.faint};">Y
     postal || null,
   ].filter((l) => l != null).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 
-  const subject = `${test ? '[TEST] ' : ''}${s.hotel}: ${s.letter} in ${mon}${delta ? ` (${delta > 0 ? '+' : ''}${delta})` : ''}`;
+  const subject = `${test ? '[TEST] ' : ''}${s.hotel}: ${s.letter} in ${mon}${partial ? ' (partial grade)' : delta ? ` (${delta > 0 ? '+' : ''}${delta})` : ''}`;
   return { subject, html, text };
 }
 

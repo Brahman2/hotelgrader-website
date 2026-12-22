@@ -31,6 +31,10 @@ export function summarize(audit, crawl = null, live = null) {
     hotel: audit.hotelName,
     place: a.identity.place,
     graded: a.graded,
+    // 'partial' when a big part went unread: the letter stands, and the email says what it leaves out, as the page does.
+    gradeState: a.gradeState,
+    gaps: a.gaps,
+    confidence: a.confidence.level,
     score: a.score,
     letter: a.letter,
     coverage: Math.round(a.coverage * 100),

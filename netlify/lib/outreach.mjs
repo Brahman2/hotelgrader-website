@@ -156,13 +156,15 @@ export function withUtm(link, { campaign, touch = 't1' }) {
 
 /**
  * One outreach row from a finished scan. `status` is 'ready', or why the row shouldn't be emailed:
- * 'not-found' (no Google hotel listing), 'not-graded' (too little seen to grade), 'no-safe-fix' (nothing we're sure of).
+ * 'not-found' (no Google hotel listing), 'not-graded' (too little seen to grade), 'partial-grade' (a big part went
+ * unread, and a first email shouldn't lead with a letter that could move), 'no-safe-fix' (nothing we're sure of).
  */
 export function outreachRow(p, scan, { secret, campaign }) {
   const audit = scan?.base && scan.live?.prices?.ok ? scan.base : null;
   if (!audit) return { status: 'not-found' };
   const a = assess(audit, scan.crawl ?? null, scan.live ?? null);
   if (!a.graded) return { status: 'not-graded', score: a.score ?? '', coverage: Math.round((a.coverage ?? 0) * 100) };
+  if (a.gradeState === 'partial') return { status: 'partial-grade', grade: a.letter, score: a.score, coverage: Math.round(a.coverage * 100) };
   const c = compSet(audit, scan.live);
   const { first, second } = pickFixes(a.priorities);
   const strength = a.strengths?.[0] ?? null;

@@ -17,6 +17,7 @@ Nothing here sends email. A batch scans hotels and writes a CSV. Patrick reviews
 - **Email 1:** Confirmed or Likely only, never "Needs checking". Low effort first, and among those the ones a GM can check in a minute (`QUICK`: stale booking links, name in the title, own rate on Google, photo gaps, Google profile basics…). Never rate parity.
 - **Email 2:** rate parity when the grader is sure of it, else the next safe fix.
 - A row with no safe fix is `no-safe-fix`: don't email it.
+- A row whose grade is partial (a big part of the hotel went unread) is `partial-grade`: don't email it. Scan it again another day.
 
 The rank is the hotel's Google rating rank in its comp set (`rating_rank` of `total_in_set`), not a grade rank, since the other hotels in the set aren't graded. Copy should say "your Google rating ranks 3rd of 6", not "you came in 3rd".
 
