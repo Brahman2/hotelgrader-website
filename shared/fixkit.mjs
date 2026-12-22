@@ -69,12 +69,12 @@ const stay = (n) => (!day(n?.night) ? 'the night we checked' : n.nights > 1 ? `$
 const hostOf = (u) => String(u ?? '').trim().match(/^(?:https?:\/\/)?(?:[^/@?#\s]*@)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?(?:[/?#]|$)/i)?.[1].toLowerCase().replace(/^www\./, '').slice(0, 80) ?? '';
 /** An address short enough to read: no scheme, no query. */
 const address = (u) => (hostOf(u) ? hostOf(u) + clean(String(u).trim().replace(/^https?:\/\//i, '').replace(/^[^/?#]*/, '').replace(/[?#].*$/, ''), 40).replace(/\/$/, '') : '');
-/** The last part of a file's address, as its owner would know it. */
+/** The last part of a file's address, as its owner would know it. '' for a picture written into the page itself. */
 function fileName(u) {
-  const last = String(u ?? '').replace(/[?#].*$/, '').split('/').pop();
+  const last = /^data:/i.test(String(u)) ? '' : String(u ?? '').replace(/[?#].*$/, '').split('/').pop();
   let name = last;
   try { name = decodeURIComponent(last); } catch { /* not encoded the way we expect: shown as it is */ }
-  return clean(noLinks(name), 40) || 'unnamed';
+  return clean(noLinks(name), 40);
 }
 const webUrl = (u) => (/^https?:\/\/[^\s<>"]+$/i.test(String(u ?? '')) ? String(u) : '');
 
@@ -205,13 +205,14 @@ function websiteFindings({ audit, web, live, flag, failed, has, hotel, checks })
   const narrow = (look?.photos ?? []).filter((p) => p.src === 'site' && p.w && p.w < 1000);
   const heavy = (look?.skipped ?? []).filter((p) => p.src === 'site' && p.reason === 'too-heavy');
   if (failed('media.site-images', 0.85) && narrow.length + heavy.length) {
-    const these = (xs, are, tell) => xs.length > 0 && `${num(xs.length)} ${plural(xs.length, 'photo is', 'photos are')} ${are}: ${list(xs.slice(0, 3).map((p) => `${fileName(p.url)}${tell(p)}`))}${xs.length > 3 ? `, plus ${num(xs.length - 3)} more` : ''}.`;
+    const these = (xs, are, tell) => xs.length > 0 && `${num(xs.length)} ${plural(xs.length, 'photo is', 'photos are')} ${are}: ${list(xs.slice(0, 3).map((p) => `${fileName(p.url) || (p.n ? `website photo ${p.n} in the report` : 'unnamed')}${tell(p)}`))}${xs.length > 3 ? `, plus ${num(xs.length - 3)} more` : ''}.`;
+    const one = narrow.length + heavy.length === 1;
     const said = [these(narrow, 'under 1,000 pixels wide', (p) => ` (${Number(p.w)})`), these(heavy, 'over 4.5 MB', (p) => (p.bytes ? ` (${(p.bytes / 1048576).toFixed(1)} MB)` : ''))].filter(Boolean);
     out.push({
       check: 'media.site-images', sure: true,
       saw: `On our site, ${said.map((x, i) => (i ? cap(x) : x)).join(' ')}`,
-      more: 'Tell me which originals you need from us.',
-      done: `each one is ${[narrow.length && 'at least 1,000 pixels wide', heavy.length && 'under 4.5 MB'].filter(Boolean).join(' and ')}.`,
+      more: one ? 'Tell me if you need the original.' : 'Tell me which originals you need from us.',
+      done: `${one ? 'it' : 'each one'} is ${[narrow.length && 'at least 1,000 pixels wide', heavy.length && 'under 4.5 MB'].filter(Boolean).join(' and ')}.`,
       small: { act: [narrow.length && `replace ${num(narrow.length)} ${plural(narrow.length, 'photo')} under 1,000 pixels wide`, heavy.length && `shrink ${num(heavy.length)} over 4.5 MB`].filter(Boolean).join(' and ') },
     });
   }
@@ -388,7 +389,7 @@ function marketingFindings({ a, web, live, flag, failed, has, host, checks }) {
   if (m?.read >= 5 && weak.length) {
     out.push({
       fix: 'photo-quality', sure: false, minor: weak.length < 2,
-      saw: `Photos that look weak to software, numbered as in the report: ${list(weak.slice(0, 4).map((p) => `${p.src === 'site' ? `website photo ${p.n}, ${fileName(p.url)}` : `listing photo ${p.n}`} (${p.issues.map((i) => clean(i, 24)).join(', ')})`))}${weak.length > 4 ? `, plus ${num(weak.length - 4)} more` : ''}.`,
+      saw: `Photos that look weak to software, numbered as in the report: ${list(weak.slice(0, 4).map((p) => `${p.src === 'site' ? [`website photo ${p.n}`, fileName(p.url)].filter(Boolean).join(', ') : `listing photo ${p.n}`} (${p.issues.map((i) => clean(i, 24)).join(', ')})`))}${weak.length > 4 ? `, plus ${num(weak.length - 4)} more` : ''}.`,
       done: 'each one is reshot or swapped, or you’ve looked and think it’s fine.',
       small: { act: `look again at ${num(weak.length)} ${plural(weak.length, 'photo')} software marked as weak` },
     });

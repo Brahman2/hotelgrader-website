@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { assess } from '../shared/assess.mjs';
 import { FIXES } from '../shared/checks.mjs';
 import { fixKit } from '../shared/fixkit.mjs';
+import { freshSample } from '../src/data/sample.mjs';
 
 const LINK = 'https://hotelgrader.com/grade/?hotel=Example%20Harbor%20Hotel&city=Anytown&state=ME&k=0123456789abcdef0123456789abcdef';
 const SITE = 'https://www.exampleharbor.example';
@@ -165,6 +166,21 @@ function sound(kits, a) {
 }
 
 const everyHotel = { wellKept, neglectedSite, busyDesk, flagged };
+/** The public sample report shows these notes to anyone, with line drawings where the photos would be. */
+const sample = () => {
+  const { audit, crawl, live } = freshSample(JSON.parse(readFileSync(new URL('../src/data/sample-hotel.json', import.meta.url), 'utf8')));
+  return { base: audit, crawl, live };
+};
+
+test('the public sample’s notes are fit to show, and a photo with no file name goes by its number', () => {
+  const r = sample();
+  const kits = kitsFor(r);
+  sound(kits, read(r));
+  for (const k of kits) assert.doesNotMatch(says(k), /svg|xmlns|data:|unnamed/i, k.id);
+  const { saw, done } = to(kits, 'web').items.find((i) => i.id === 'media.site-images');
+  assert.match(saw, /^On our site, one photo is under 1,000 pixels wide: website photo \d+ in the report \(\d+\)\. Tell me if you need the original\.$/);
+  assert.equal(done, 'It is at least 1,000 pixels wide.');
+});
 
 test('every note is short, plain, addressed to one person and holds only what we saw', () => {
   for (const make of Object.values(everyHotel)) for (const link of [LINK, undefined, 'javascript:alert(1)']) {
