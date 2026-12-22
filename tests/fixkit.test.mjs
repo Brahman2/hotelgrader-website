@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { assess } from '../shared/assess.mjs';
 import { FIXES } from '../shared/checks.mjs';
 import { fixKit } from '../shared/fixkit.mjs';
+import { freshSample } from '../src/data/sample.mjs';
 
 const LINK = 'https://hotelgrader.com/grade/?hotel=Example%20Harbor%20Hotel&city=Anytown&state=ME&k=0123456789abcdef0123456789abcdef';
 const SITE = 'https://www.exampleharbor.example';
@@ -165,6 +166,21 @@ function sound(kits, a) {
 }
 
 const everyHotel = { wellKept, neglectedSite, busyDesk, flagged };
+/** The public sample report shows these notes to anyone, with line drawings where the photos would be. */
+const sample = () => {
+  const { audit, crawl, live } = freshSample(JSON.parse(readFileSync(new URL('../src/data/sample-hotel.json', import.meta.url), 'utf8')));
+  return { base: audit, crawl, live };
+};
+
+test('the public sample’s notes are fit to show, and a photo with no file name goes by its number', () => {
+  const r = sample();
+  const kits = kitsFor(r);
+  sound(kits, read(r));
+  for (const k of kits) assert.doesNotMatch(says(k), /svg|xmlns|data:|unnamed/i, k.id);
+  const { saw, done } = to(kits, 'web').items.find((i) => i.id === 'media.site-images');
+  assert.match(saw, /^On our site, one photo is under 1,000 pixels wide: website photo \d+ in the report \(\d+\)\. Tell me if you need the original\.$/);
+  assert.equal(done, 'It is at least 1,000 pixels wide.');
+});
 
 test('every note is short, plain, addressed to one person and holds only what we saw', () => {
   for (const make of Object.values(everyHotel)) for (const link of [LINK, undefined, 'javascript:alert(1)']) {
@@ -382,6 +398,21 @@ test('a different number on Google is a line to check, never a note of its own',
   assert.ok(!to(tollFree(busyDesk(), true), 'marketing').covers.includes(line), 'the page’s scripts hold a number we can’t read');
 });
 
+// Numbers kept for fiction where a country has some, and ones nobody can be given where it hasn't.
+test('one number written two ways is never called different', () => {
+  const differs = (google, site) => {
+    const r = busyDesk();
+    r.live.prices.hotel.phone = google;
+    r.crawl.contact.phones = [site]; // the crawl keeps the digits of a link and nothing else, so an extension runs on
+    return to(kitsFor(r), 'marketing').items.some((i) => /tap-to-call/.test(i.saw));
+  };
+  for (const [google, site] of [
+    ['(207) 555-0142', '+12075550142'], ['(207) 555-0142', '20755501425'], ['(207) 555-0142', '+120755501421234'], ['(207) 555-0142', '+1888555'],
+    ['+33 1 99 00 12 34', '0199001234'], ['+44 20 7946 0958', '02079460958'], ['+44 20 7946 0958', '+4402079460958'], ['+49 30 23125 123', '+4903023125123'], ['+34 123 456 789', '123456789'], ['+45 12 34 56 78', '12345678'], ['+354 123 4567', '1234567'],
+  ]) assert.equal(differs(google, site), false, `${google} and ${site}`);
+  for (const [google, site] of [['(207) 555-0142', '8005550199'], ['+33 1 99 00 12 34', '0199005678']]) assert.equal(differs(google, site), true, `${google} and ${site}`);
+});
+
 test('general manager: the short list that is theirs, last', () => {
   const kits = kitsFor(busyDesk());
   assert.equal(kits[kits.length - 1].id, 'gm');
@@ -457,6 +488,32 @@ test('the Hotel block says FILL IN when the listing wasn’t read, and never gue
   const abroad = neglectedSite();
   abroad.live.prices.hotel.address = 'Calle Ejemplo 5, 28999 Madrid, Spain';
   assert.equal(block(to(kitsFor(abroad), 'web').code[0]).address, 'Calle Ejemplo 5, 28999 Madrid, Spain');
+});
+
+test('the Hotel block’s phone number is a real one or FILL IN', () => {
+  const phone = (site, google = '(207) 555-0142') => {
+    const r = neglectedSite();
+    r.crawl.contact.phones = [site];
+    r.live.prices.hotel.phone = google;
+    return block(to(kitsFor(r), 'web').code[0]).telephone;
+  };
+  assert.equal(phone('+18005550199'), '+1-800-555-0199', 'the site’s own number wins');
+  assert.equal(phone('20755501425'), '+1-207-555-0142', 'an extension run on to it is not part of it');
+  assert.equal(phone('80055501995'), 'FILL IN');
+  const abroad = neglectedSite();
+  Object.assign(abroad.live.prices.hotel, { address: 'Calle Ejemplo 5, 28999 Madrid, Spain', phone: '+34 123 456 789' });
+  abroad.crawl.contact.phones = ['123456789'];
+  assert.equal(block(to(kitsFor(abroad), 'web').code[0]).telephone, '+34 123 456 789');
+});
+
+test('a page in another language: nothing the scan couldn’t tell, and no English title to paste', () => {
+  const r = neglectedSite();
+  r.crawl.english = false;
+  Object.assign(r.crawl.booking, { links: [], buttons: 0, main: null, engine: '', engines: [], stale: [], staleCount: 0, firstStep: null });
+  const web = to(kitsFor(r), 'web');
+  assert.doesNotMatch(says(web), /booking link|contact link|a way to write to us/i);
+  assert.ok(web.covers.some((c) => /meta description/i.test(c)), 'it is still missing');
+  assert.deepEqual(web.code.map((c) => c.title), ['Hotel structured data']);
 });
 
 test('the suggested title and description name the hotel and fit', () => {
