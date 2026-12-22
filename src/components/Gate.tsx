@@ -25,15 +25,11 @@ export default function Gate({ target, ready, onUnlock, title, blurb, wantsMonth
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [resent, setResent] = useState(false);
-  // The monthly report card box. Unticked until the server confirms the visitor is somewhere a default
-  // opt-in is allowed (the US); elsewhere only the visitor's own tick counts. `touched` records that tick.
+  // The monthly report card box. It starts empty for everyone, everywhere: only the visitor's own tick signs
+  // them up. The one exception is someone who just pressed "get this every month", which is that same choice.
+  // `touched` records that the choice was theirs.
   const [monthly, setMonthly] = useState(wantsMonthly);
   const [touched, setTouched] = useState(wantsMonthly);
-  useEffect(() => {
-    fetch('/api/geo').then((r) => (r.ok ? r.json() : null))
-      .then((g) => { if (g?.optInRequired === false) setMonthly((m) => (touched ? m : true)); })
-      .catch(() => { /* stays unticked */ });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const codeRef = useRef<HTMLInputElement>(null);
 
   // Put the cursor in the code box as soon as it appears.
