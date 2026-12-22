@@ -7,7 +7,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { CODE_TTL_MS, EMAIL_RE, clean, json, matches, sendMail, sign } from '../lib/verify.mjs';
 import { codeEmail, TEMPLATE_VERSION } from '../lib/email.mjs';
 import { TIPS } from '../lib/tips.mjs';
-import { eligibilityReason, eligible, listContacts } from '../lib/contacts.mjs';
+import { eligibilityReason, eligible, idOf, listContacts } from '../lib/contacts.mjs';
 import { scanFor, scanKey } from '../lib/scan.mjs';
 import { searchesLeft } from '../../scanner/serpapi.mjs';
 import {
@@ -16,6 +16,9 @@ import {
 } from '../lib/monthly.mjs';
 import { batchCsv, createBatch, getBatch, listBatches, requeue, summaryOf } from '../lib/outreach.mjs';
 import { blobStore } from '../lib/blobs.mjs';
+import { flush, later, usage } from '../lib/meter.mjs';
+import { listFeedback } from '../lib/feedback.mjs';
+import { ELSEWHERE, eraseContact } from '../lib/erase.mjs';
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const MAX_TRIES = 5;
@@ -46,7 +49,7 @@ async function sample(target) {
   return { snap, prev, mail, unsubscribe };
 }
 
-export default async (req) => {
+const handle = async (req) => {
   if (req.method !== 'POST') return json(405, { error: 'Use POST.' });
   const secret = process.env.VERIFY_SECRET;
   if (!secret) return json(503, { error: 'VERIFY_SECRET is not set.' });
@@ -160,6 +163,26 @@ export default async (req) => {
     return json(202, { ok: true });
   }
 
+  // ----- usage, feedback and deletion (see docs/data.md) -----
+  if (action === 'usage') {
+    try {
+      const [counts, left] = await Promise.all([usage(14), searchesLeft()]);
+      return json(200, { ...counts, searchesLeft: left });
+    } catch { return json(502, { error: 'The usage counts couldn’t be read. Try again.' }); }
+  }
+  if (action === 'feedback') {
+    try { return json(200, { feedback: await listFeedback(50) }); } catch { return json(502, { error: 'The feedback couldn’t be read. Try again.' }); }
+  }
+  if (action === 'delete-contact') {
+    const email = clean(body.email).toLowerCase();
+    if (!EMAIL_RE.test(email)) return json(400, { error: 'Enter the email address to delete.' });
+    // Typed twice, because it can't be undone.
+    if (clean(body.confirm).toLowerCase() !== email) return json(400, { error: 'The two addresses don’t match. Nothing was deleted.' });
+    try {
+      return json(200, { email, deleted: await eraseContact(email, idOf(email)), elsewhere: ELSEWHERE });
+    } catch { return json(502, { error: 'That stopped part-way, so some of it may still be there. Run it again.' }); }
+  }
+
   // ----- outreach batches (see docs/outreach.md). Scans only; nothing here sends email. -----
   if (action === 'outreach-list') {
     return json(200, { batches: await listBatches(), costPerSearch: settings.costPerSearch });
@@ -193,6 +216,12 @@ export default async (req) => {
     return json(202, { batch: got });
   }
   return json(400, { error: 'Unknown action.' });
+};
+
+export default async (req, context) => {
+  const res = await handle(req);
+  later(context, flush); // count the emails this sent: sign-in codes and samples
+  return res;
 };
 
 export const config = {

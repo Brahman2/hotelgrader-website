@@ -23,7 +23,8 @@ export const needsOptIn = (country) => !DEFAULT_OPT_IN.has(String(country || '')
 
 export const MAX_HOTELS = 5;
 
-const idOf = (email) => createHash('sha256').update(String(email).trim().toLowerCase()).digest('hex').slice(0, 32);
+/** The contact's key: a hash of their address. */
+export const idOf = (email) => createHash('sha256').update(String(email).trim().toLowerCase()).digest('hex').slice(0, 32);
 
 /** The contact, or null when there is none. Throws when the store can't be read, so callers never overwrite on a failed read. */
 export async function getContact(email) {
