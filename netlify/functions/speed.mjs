@@ -21,7 +21,7 @@ export default async (req, context) => {
   if (target.hotel.length < 3) return json(400, { error: 'Bad request.' });
   // Only for a hotel the scan already knows, so this can't be pointed at any address.
   const scan = await scanFor(target, { fresh: false }).catch(() => null);
-  const site = scan?.crawl?.finalUrl || scan?.crawl?.url || scan?.identity?.website || '';
+  const site = scan?.crawl?.elsewhere ? '' : scan?.crawl?.finalUrl || scan?.crawl?.url || scan?.identity?.website || '';
   if (!site) return json(200, { speed: null, why: 'no-site', pending: false });
   // A flagged hotel's page is on its brand's website. Its speed isn't the hotel's to fix, so it isn't tested.
   if (brandOf(site)) return json(200, { speed: null, why: 'brand-site', pending: false });

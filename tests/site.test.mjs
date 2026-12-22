@@ -146,10 +146,10 @@ test('hotel markup with a mistake in its code is told apart from no markup', asy
 
 test('a footer drawn by script is noticed, and an ordinary page’s settings are not mistaken for one', async () => {
   const drawn = await crawl({ 'https://hotel.test.com/': html('<script>window.footer = { news: { title: `Stay Connected` } }; window.footerNewsLetter = { title: `Join`, placeholder: `Email Address` }; window.info = "<a href=\\"tel:954-555-0100\\">call<\\/a> <a href=\\"mailto:info@test.com\\">write<\\/a><h1 style=\\"color:#fff\\">Hotel Test<\\/h1>";</script>') });
-  assert.deepEqual(drawn.inScripts, { phone: true, reach: true, signup: true, h1: true });
+  assert.deepEqual(drawn.inScripts, { phone: true, reach: true, signup: true, h1: true, schema: false });
   assert.equal(drawn.contact.phones.length, 0);
   const plain = await crawl({ 'https://hotel.test.com/': html('<script>var settings = {"showUntilSignup":true,"restockNotificationsMailingListSignUpEnabled":false,"id":"8064612345"};</script>') });
-  assert.deepEqual(plain.inScripts, { phone: false, reach: false, signup: false, h1: false });
+  assert.deepEqual(plain.inScripts, { phone: false, reach: false, signup: false, h1: false, schema: false });
 });
 
 test('a video a script writes into the page is seen', async () => {
@@ -316,6 +316,7 @@ test('a film in the background is a video, whoever plays it', async () => {
   const warm = await at('<link rel="preconnect" href="https://player.vimeo.com">');
   assert.deepEqual([warm.embeds, warm.hint], [0, false]);
   assert.equal((await at('<div class="hero-video"></div>')).hint, true);
+  assert.equal((await at('<script>const slide = (x) => x.film ? "<video controls src=" + x.film + ">" : x.photo;</script>')).hint, true);
 });
 
 test('a gallery that fills itself after loading is not counted as a small one', async () => {
@@ -340,4 +341,25 @@ test('a photo is as old as the earlier of its two dates', async () => {
 test('an empty photo address is not a photo', async () => {
   const r = await crawl({ 'https://hotel.test.com/': html('<div data-bg=""></div><div style="background-image: url(#)"></div><img src="/img/lobby-by-the-river.jpg">') });
   assert.equal(r.media.count, 1);
+});
+
+test('a rewards club, a tool that opens over the page and a help page each stop us saying there is none', async () => {
+  const at = async (body) => (await crawl({ 'https://hotel.test.com/': html(body) })).inScripts;
+  for (const body of ['<a href="/join">Sign Up & Unlock Rewards</a>', '<button>Join Quill Rewards</button>', '<script src="https://chimpstatic.com/mcjs-connected/js/users/1/2.js"></script>']) assert.equal((await at(body)).signup, true, body);
+  for (const body of ['<a href="/help">Need Help?</a>', '<a href="/support">Support</a>', '<a href="/care">Guest Services</a>']) assert.equal((await at(body)).reach, true, body);
+  const plain = await at('<a href="/spa">Join us for dinner</a><a href="/causes">Support local artists</a>');
+  assert.deepEqual([plain.signup, plain.reach], [false, false]);
+});
+
+test('hotel markup that a script adds later is not called missing', async () => {
+  const later = await crawl({ 'https://hotel.test.com/': html('<script>const s = document.createElement("script"); s.type = "application/ld+json"; s.text = window.data; document.head.append(s);</script>') });
+  assert.equal(later.schema.lodging, null);
+  assert.equal(later.inScripts.schema, true);
+});
+
+test('the crawl keeps each word on the page once, plainly spelled', async () => {
+  const r = await crawl({ 'https://hotel.test.com/': html('<h1>Hôtel Quillhaven</h1><img src="/a.jpg" alt="The Quillhaven garden">') });
+  const said = r.said.split(' ');
+  assert.ok(['hotel', 'quillhaven', 'garden', 'river'].every((w) => said.includes(w)));
+  assert.equal(new Set(said).size, said.length);
 });

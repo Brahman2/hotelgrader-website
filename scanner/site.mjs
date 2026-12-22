@@ -48,6 +48,10 @@ const SIGNUP_PROVIDERS = [[/list-manage\.com|mailchimp/i, 'Mailchimp'], [/klaviy
 // Words that say a frame, or the page behind a link, is an email signup.
 const SIGNUP_WORDS = 'news-?letter|\\be-?news\\b|subscrib|mailing[\\s_-]?list|e-?mail[\\s_-]?(sign|list|club|offers)|sign[\\s_-]?up[\\s_-]?form';
 const SIGNUP_NAME = new RegExp(SIGNUP_WORDS, 'i');
+// Tools that open a signup over the page. We see the tool, not what it shows.
+const POPUP_TOOL = /chimpstatic\.com|omappapi\.com|optinmonster|\bprivy\.com|sumo\.com|justuno|wisepops|poptin|mailerlite|activecampaign|convertkit|omnisend|getdrip|hellobar|sleeknote|attn\.tv/i;
+// Joining a rewards club takes an email address, so a manager may well count it as a signup.
+const REWARDS = /\b(join|enroll?|sign[\s-]?up|register)\b[^.!?]{0,40}\b(rewards?|loyalty|perks|members?(hip)?|club)\b/i;
 // The same words standing on their own. Site builders carry settings such as "stockMailingListEnabled" on every page.
 const SIGNUP_HINT = new RegExp(`(?<![a-z])(${SIGNUP_WORDS})`, 'i');
 
@@ -171,6 +175,8 @@ function inScripts(root) {
     reach: /mailto:|["']\/[\w-]*contact[\w-]*\/?["']/i.test(code),
     signup: /newsletter[^]{0,400}?placeholder["'`\s:=]{1,6}[^"'`]{0,20}e-?mail/i.test(code),
     h1: /<h1[\s>]/i.test(code),
+    // Structured data that a script adds once the page is open.
+    schema: /application\/ld\+json/i.test(code),
   };
 }
 /** Whether robots.txt keeps Google out of the whole site: its own group if there is one, else the group for everyone, disallows / and allows nothing back. */
@@ -415,8 +421,9 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   const hidden = inScripts(root);
   hidden.reach ||= /data-cfemail|email-protection|data-mailbox/i.test(home.body);
   // Any mention in the page's code is enough to stop us saying there is none. A script's own .subscribe() is not a mention.
-  hidden.signup ||= /sign[\s-]?up (to|for)/i.test(bodyText) || SIGNUP_HINT.test(home.body.replace(/[.\w]*subscribe\w*\s*\(/gi, '')) || /<input[^>]{0,400}type=["']?email/i.test(home.body);
-  hidden.reach ||= ld.some((o) => o.email) || anchors.some((a) => /^(connect|connect with us|get in touch|reach us|find us|email us|visit us)$/i.test(a.text));
+  hidden.signup ||= /sign[\s-]?up (to|for)/i.test(bodyText) || SIGNUP_HINT.test(home.body.replace(/[.\w]*subscribe\w*\s*\(/gi, '')) || /<input[^>]{0,400}type=["']?email/i.test(home.body)
+    || POPUP_TOOL.test(home.body) || anchors.some((a) => REWARDS.test(a.text)) || root.querySelectorAll('button').some((b) => REWARDS.test(saysText(b)));
+  hidden.reach ||= ld.some((o) => o.email) || anchors.some((a) => /^(connect|connect with us|get in touch|reach us|find us|email us|visit us|(need )?help\??|help (cent(er|re)|desk)|support|(customer|guest) (care|services?|support|relations))$/i.test(a.text));
   hidden.phone ||= ld.some((o) => o.telephone) || /["']telephone["']\s*:\s*["'][^"']{6}/i.test(home.body);
 
   // ---- social profiles the hotel itself links to ----
@@ -525,6 +532,8 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     photos,
     // The opening words of the home page, for the read of who the hotel is for.
     excerpt: bodyText.slice(0, 2500),
+    // Every word on the page once, to check that it is about this hotel at all.
+    said: [...new Set(`${bodyText} ${images.map((i) => i.getAttribute('alt') ?? '').join(' ')}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z0-9]{2,}/g) ?? [])].slice(0, 4000).join(' '),
     schema,
     booking: { links: bookLinks.slice(0, 25), buttons: bookLinks.filter((l) => !l.inside).length, scripted: scripted.length, scriptedText: scripted[0] ?? '', ownPage, engine, engines, main, stale: stale.slice(0, 10), staleCount: stale.length, firstStep },
     contact: { phones: tel.slice(0, 4), emails: mail.slice(0, 4), page: pages.contact, phoneInText: showsPhone(bodyText) },

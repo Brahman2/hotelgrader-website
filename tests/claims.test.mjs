@@ -71,7 +71,7 @@ test('the reply rate says which reviews it counted', () => {
   const review = (days, reply = null) => ({ source: 'Google', rating: 5, when: '', days, text: 'Lovely.', reply });
   const r = withLook(good);
   const say = (reviews) => { r.live.reviews = { ok: true, reviews, fetchedAt: '2026-12-20T00:00:00Z' }; return check(run(r), 'reputation', 'responses').observed; };
-  assert.equal(say([...[1, 2, 3].map((d) => review(d)), ...Array.from({ length: 12 }, () => review(14))]), 'None of the 12 newest reviews that are at least a week old has a reply (0%).');
+  assert.equal(say([...[1, 2, 3].map((d) => review(d)), ...Array.from({ length: 12 }, () => review(14))]), 'None of the 12 newest reviews that are at least a week old has a reply.');
   assert.equal(say(Array.from({ length: 10 }, (_, i) => review(20, i < 1 ? 'Thank you.' : null))), '1 of the 10 newest reviews we read has a reply (10%).');
 });
 
@@ -315,4 +315,16 @@ test('a finding outside the grade is never given a value in it', () => {
   assert.equal(p.graded, false);
   assert.match(p.evidence, /It isn’t part of your grade\.$/);
   assert.ok(run(copy()).priorities.filter((x) => x.id !== 'leakage').every((x) => x.graded === undefined));
+});
+
+test('when the listed website opens a page about something else, nothing on it is held against the hotel', () => {
+  const r = copy();
+  r.crawl = { ok: false, elsewhere: 'group.example', error: 'the page it opened, on group.example, never names your hotel', url: 'https://old.example/', fetchedAt: '2026-12-22T00:00:00Z' };
+  const a = run(r);
+  const web = a.functions.flatMap((f) => f.checks).filter((c) => /group\.example/.test(c.observed));
+  assert.ok(web.length >= 6, 'the website checks say why they were left out');
+  assert.ok(web.every((c) => c.earned == null));
+  assert.match(a.siteNote, /opened a page on group\.example that never names your hotel/);
+  assert.notEqual(a.gradeState, 'full');
+  assert.ok(!a.priorities.some((p) => ['schema', 'title', 'booking-links', 'signup', 'video'].includes(p.id)), a.priorities.map((p) => p.id).join(' '));
 });

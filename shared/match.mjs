@@ -82,6 +82,8 @@ export function namedIn(text, name, place = '') {
   }
   const short = words([...forms].reverse().find((f) => own(words(f)).length) ?? name).filter((w, i) => i || w !== 'the');
   const mine = own(short);
+  // "Hotel Quill" for Marlow's Quill Hotel: part of its own name, said as a name. Hotels shorten and change theirs, so likely, not surely.
+  if (mine.length > 1 && mine.some((w) => new RegExp(`\\b(hotel|inn|motel|lodge|resort)\\s+${w}\\b|\\b${w}\\s+(hotel|inn|motel|lodge|resort)\\b`, 'i').test(raw))) return null;
   if (mine.length === 1 ? capitals(mine[0]).length > 0 : mine.length > 1 && mine.every((w) => said.includes(w))) return null;
   // A hotel named for its town, under another word for hotel: "The Quillhaven Hotel" for the Quillhaven Motel. Likely, not surely.
   const plainName = short.filter((w) => !FILLER.has(w) && !LODGING.has(w)).join('\\s+');
@@ -90,6 +92,35 @@ export function namedIn(text, name, place = '') {
   const pair = short.slice(0, 2);
   if (own(pair).length === 1 && pair.some((w) => /^(hotel|resort)s?$/.test(w) || LODGING.has(w)) && inARow(said, pair)) return null;
   return false;
+}
+
+/**
+ * Whether the page a web address opened is about this hotel at all: false when not one word of the hotel's own name is on
+ * it or in its address, null when we can't say. An old address can open the front page of a whole group, and what that
+ * page lacks says nothing about the hotel. `crawl.said` is every word on the page.
+ */
+export function aboutHotel(crawl, name, place = '') {
+  if (!crawl?.ok || !crawl.said || crawl.rendered === 'script') return null;
+  const town = new Set(words(place));
+  const all = words(name).filter((w) => !FILLER.has(w));
+  const own = all.filter((w) => !LODGING.has(w) && !town.has(w));
+  // Run together, so a name the site writes in two words or one still matches.
+  const page = words(`${crawl.said} ${crawl.title} ${crawl.finalUrl}`).join('');
+  const look = own.length ? own : all;
+  return look.length ? look.some((w) => page.includes(w)) : null;
+}
+
+/**
+ * What a hotel's scan may use of a crawl. An old address can forward to the front page of a whole group. When not one
+ * word of the hotel's name is on the page it opened, nothing there is this hotel's: not its faults, not its Instagram.
+ */
+export function forHotel(crawl, about) {
+  if (!crawl?.ok) return crawl;
+  if (about && aboutHotel(crawl, about.hotel, `${about.city ?? ''} ${about.state ?? ''}`) === false) {
+    return { ok: false, elsewhere: crawl.host, error: `the page it opened, on ${crawl.host}, never names your hotel`, url: crawl.url, fetchedAt: crawl.fetchedAt };
+  }
+  const { said, ...rest } = crawl; // only needed for the question above, and long
+  return rest;
 }
 
 /**

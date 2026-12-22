@@ -182,7 +182,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const [rivals, crawl, search0, ai, reviews, ads, gbp, ...market] = await Promise.all([
     known && prices.area ? cached('rival-rates-v2', key, { fresh: go, allowed: haveBudget }, () => rivalRates(prices, target)).catch(() => null) : null,
     // A flagged hotel's page is on its brand's website, which blocks readers like ours and which the hotel doesn't run: skip it.
-    site && !flagged ? crawlFor(site, { fresh: go }).catch(() => null) : null,
+    site && !flagged ? crawlFor(site, { fresh: go, about: target }).catch(() => null) : null,
     known ? cached('brand-searches-v2', key, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
     known ? cached('ai-answers-v3', key, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
     known && listing ? cached('review-reads-v3', key, { fresh: go, allowed: haveBudget }, () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY ? 2 : 1 })).catch(() => null) : null,
@@ -212,7 +212,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const pending = fresh && !refused && (prices?.done === false || (slow && missing));
 
   // Page speed is read from cache only: the run is too slow for this call (see /api/speed).
-  const speed = site && !flagged ? await speedFor(crawl?.finalUrl || site).catch(() => null) : null;
+  const speed = site && !flagged && !crawl?.elsewhere ? await speedFor(crawl?.finalUrl || site).catch(() => null) : null;
 
   // Review themes likewise: read from cache here, built on the side by /api/themes.
   const themes = reviews?.ok ? await themesFor(key, reviews.reviews).catch(() => null) : null;

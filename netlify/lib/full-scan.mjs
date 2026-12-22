@@ -28,7 +28,7 @@ export async function fullScan(target) {
   // Nothing found, or we ran out of searches part-way: the row is skipped or scanned again later, so no model reads yet.
   if (!scan?.base || scan.refused) return scan;
   const key = scan.key;
-  const site = scan.crawl?.finalUrl || scan.identity?.website || '';
+  const site = scan.crawl?.elsewhere ? '' : scan.crawl?.finalUrl || scan.identity?.website || '';
   await Promise.all([
     site ? speedFor(site, { fresh: true, background: true }).catch(() => null) : null,
     scan.live?.reviews?.ok ? themesFor(key, scan.live.reviews.reviews, { fresh: true, batch: true }).catch(() => null) : null,

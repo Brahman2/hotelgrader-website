@@ -44,6 +44,8 @@ const PLAYS = /youtube(-nocookie)?\.com\/(embed\/|watch\?)|youtu\.be\/[\w-]{6}|p
 const PLAYER_TAG = /\bwistia_(async|embed)|\bdata-spotlightr|\bdata-(vimeo|youtube|yt|wistia)(-video)?(-id|-url|-src)?=["']?[\w/:.-]{6}/i;
 // Signs of a video we can't follow. Enough to stop us saying there is none.
 const VIDEO_HINT = /\b(background|bg|hero|banner|header)[-_ ]?video\b|\bvideo[-_ ]?(bg|background|hero|banner|header|loop)\b|media_?type["']?\s*[:=]\s*["']video/i;
+// A script that can write a video into the page, from a list we don't have.
+const WRITES_VIDEO = /<video[\s>]|createElement\(["']video/i;
 const TOUR = /matterport\.com|my\.matterport|kuula\.co|cupix|360 ?(tour|view)|virtual tour|panoee|eyespy360|tourmkr|3dvista/i;
 
 const tidy = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -251,6 +253,7 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
 
   // Video and virtual tours anywhere on the pages we read.
   const html = `${homeHtml}\n${galleryHtml}`;
+  const code = [home, gallery].filter(Boolean).flatMap((d) => d.querySelectorAll('script').map((s) => s.rawText)).join('\n');
   // Frames in the page, and frames a script holds and writes in later: some builders keep the main video there.
   const written = [...html.replace(/\\([/"'])/g, '$1').matchAll(/<iframe\b[^>]{0,2000}?\ssrc=["']([^"']+)/gi)].map((m) => m[1]);
   const frames = [...new Set([...[home, gallery].filter(Boolean).flatMap((r) => r.querySelectorAll('iframe[src], iframe[data-src]').map((f) => f.getAttribute('src') || f.getAttribute('data-src') || '')), ...written])];
@@ -297,7 +300,7 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
     formats,
     modern: all.filter((p) => fmt(p) === 'webp' || fmt(p) === 'avif').length,
     // Video.
-    video: { tags: videoTags, embeds: embeds.length + players, hint: VIDEO_HINT.test(html), files: mp4, og: ogVideo, hosts: [...new Set(embeds.map((u) => { try { return new URL(abs(u, base)).hostname.replace(/^www\.|^player\.|^fast\./, ''); } catch { return ''; } }).filter(Boolean))] },
+    video: { tags: videoTags, embeds: embeds.length + players, hint: VIDEO_HINT.test(html) || WRITES_VIDEO.test(code), files: mp4, og: ogVideo, hosts: [...new Set(embeds.map((u) => { try { return new URL(abs(u, base)).hostname.replace(/^www\.|^player\.|^fast\./, ''); } catch { return ''; } }).filter(Boolean))] },
     tour: TOUR.test(html) || frames.some((u) => TOUR.test(u)),
   };
 }

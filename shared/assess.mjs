@@ -304,6 +304,8 @@ export function assess(audit, crawl = null, live = null) {
   const webSolid = !!web && web.rendered !== 'script';
   // The same for a page in another language: the booking, contact and signup checks look for English words.
   const webWords = webSolid && web.english !== false;
+  // The address Google lists opened a page about something else.
+  const noSite = crawl?.elsewhere ? `The website Google lists for you opened a page on ${crawl.elsewhere} that never names your hotel, so this isn’t scored.` : NO_SITE;
   const meta = audit._meta ?? {};
   const when = meta.generatedAt ?? null;
   // The Google profile as the grading API read it, or the basics from our own listing read when it didn't.
@@ -408,7 +410,7 @@ export function assess(audit, crawl = null, live = null) {
   } else {
     check('booking', 'engine',
       links ? (links.main ? 1 : 0) : null,
-      links ? (links.main ? `Booking links lead to ${links.engine || hostOf(links.main)}.` : 'No booking link was found on the home page.') : NO_SITE,
+      links ? (links.main ? `Booking links lead to ${links.engine || hostOf(links.main)}.` : 'No booking link was found on the home page.') : noSite,
       'Crawl of your home page', { when: links?.checked_at });
     check('booking', 'buttons',
       links && links.buttons != null ? (links.buttons > 0 ? staleScore(links.stale_buttons ?? 0, links.buttons) : 0) : null,
@@ -416,10 +418,10 @@ export function assess(audit, crawl = null, live = null) {
         ? (links.buttons > 0
           ? (links.stale_buttons > 0 ? `${links.stale_buttons} of ${links.buttons} booking buttons ${links.stale_buttons === 1 ? 'carries' : 'carry'} a check-in date that has already passed${staleDate ? ` (${niceDay(staleDate)})` : ''}.` : `${links.buttons} booking ${links.buttons === 1 ? 'button found, and it isn’t' : 'buttons found, none'} out of date.`)
           : 'No booking buttons found on the home page.')
-        : NO_SITE,
+        : noSite,
       'Crawl of your home page', { when: links?.checked_at });
     check('booking', 'first-step', null, 'We couldn’t read your website this scan, so we had no booking link to open.', '');
-    check('booking', 'mobile-ready', null, NO_SITE, '');
+    check('booking', 'mobile-ready', null, noSite, '');
     check('booking', 'journey', null,
       'We don’t step through the booking engine yet, and we never make a booking to test one.', '');
   }
@@ -561,9 +563,10 @@ export function assess(audit, crawl = null, live = null) {
     : sent?.response_stats;
   const rsWhich = rs ? `${rs.total_responded === 0 ? 'None' : rs.total_responded} of the ${rs.total_reviews} newest reviews ${rs.aged ? 'that are at least a week old' : 'we read'}` : '';
   const rsHave = rs?.total_responded === 0 || rs?.total_responded === 1 ? 'has' : 'have';
+  const rsShare = rs?.total_responded ? ` (${Math.round(rs.response_rate)}%)` : '';
   check('reputation', 'responses',
     rs && rs.total_reviews >= 10 ? scale(rs.response_rate, [[0, 0], [25, 0.3], [50, 0.6], [80, 1]]) : null,
-    rs && rs.total_reviews >= 10 ? `${rsWhich} ${rsHave} a reply (${Math.round(rs.response_rate)}%).` : 'Too few reviews read to tell.',
+    rs && rs.total_reviews >= 10 ? `${rsWhich} ${rsHave} a reply${rsShare}.` : 'Too few reviews read to tell.',
     rs?.ours ? 'Your newest Google reviews, read by our scanner' : 'Recent Google and Tripadvisor reviews', rs?.ours ? { when: rv.fetchedAt } : {});
   // Themes grouped from our own review read when we have them, in the shape the grading API used.
   const th = live?.themes?.ok ? live.themes : null;
@@ -594,7 +597,7 @@ export function assess(audit, crawl = null, live = null) {
   // Our own crawl is the better reading of the page when we have one.
   const DRAWN = 'Your home page, or part of it, is drawn by script, so we couldn’t tell. Not scored.';
   const gc = web ? {
-    schema_lodging: web.schema.lodging ? true : webSolid ? false : null,
+    schema_lodging: web.schema.lodging ? true : webSolid && !web.inScripts?.schema ? false : null,
     h1_present: web.h1.length > 0 ? true : webSolid && !web.inScripts?.h1 ? false : null,
     meta_description: web.description ? true : webSolid ? false : null,
     og_tags: web.og.title || web.og.image ? true : webSolid ? false : null,
@@ -602,7 +605,7 @@ export function assess(audit, crawl = null, live = null) {
   const geoWhen = web ? web.fetchedAt : geo?.fetched_at;
   const geoCheck = (id, key, yes, no) => check('discovery', id,
     gc && gc[key] != null ? (gc[key] ? 1 : 0) : null,
-    gc && gc[key] != null ? (gc[key] ? yes : no) : web ? DRAWN : NO_SITE,
+    gc && gc[key] != null ? (gc[key] ? yes : no) : web ? DRAWN : noSite,
     'Your home page', { when: geoWhen });
   // A page that calls itself a local business tells search engines something, but not that it is a hotel.
   const markup = !web || web.schema.lodging ? '' : web.schema.broken ? 'broken' : web.schema.types.includes('LocalBusiness') ? 'local' : '';
@@ -623,7 +626,7 @@ export function assess(audit, crawl = null, live = null) {
         : web.sitemap.found ? `Nothing blocks Google, and a sitemap lists ${web.sitemap.urls} ${web.sitemap.urls === 1 ? 'entry' : 'entries'}.` : web.sitemap.unsure ? 'Nothing blocks Google. Your site didn’t answer when we asked for its sitemap, so this isn’t scored.' : 'Nothing blocks Google, but no sitemap was found.',
       'robots.txt and sitemap on your site', { when: web.fetchedAt });
   } else {
-    check('discovery', 'crawlable', null, NO_SITE, '');
+    check('discovery', 'crawlable', null, noSite, '');
   }
   // Searches without the hotel's name ("hotels in Honolulu"): where Google's own hotel list places you, in the
   // whole list and among hotels of your star class. Open web results go to OTAs and guides for nearly every
@@ -782,7 +785,7 @@ export function assess(audit, crawl = null, live = null) {
   check('media', 'site-count',
     // Without a gallery page we have only counted the home page, which says little about the rest of the site.
     !md ? null : md.count >= 30 ? 1 : md.galleryRead && !md.galleryThin && webSolid ? scale(md.count, [[0, 0], [5, 0.3], [15, 0.7], [30, 1]]) : null,
-    !md ? (web ? 'This reading of your site predates our photo count.' : NO_SITE)
+    !md ? (web ? 'This reading of your site predates our photo count.' : noSite)
       : md.galleryThin && md.count < 30 ? 'Your gallery page adds its photos after it loads, so we couldn’t count them. Not scored.'
       : webSolid || md.count >= 30
         ? `${md.count >= 30 ? '30 or more' : md.count} different ${md.count === 1 ? 'photo' : 'photos'} found on your home page${md.galleryRead ? ' and gallery page' : ''}.${md.galleryRead || md.count >= 30 ? '' : ' We saw no gallery page linked from it, so we can’t count the rest of your site. Not scored.'}`
@@ -796,7 +799,7 @@ export function assess(audit, crawl = null, live = null) {
     datedWell ? scale(md.medianMonths, [[18, 1], [36, 0.5], [60, 0]]) : null,
     datedWell
       ? `Of the ${md.dated} photo files on your site that carry a date, half are from ${monthYear(md.medianDate)} or earlier${md.medianMonths > 0 ? `, ${nOf(md.medianMonths, 'month')} ago` : ''}. A site move can reset file dates, so the photos may be older than this.`
-      : !md ? (web ? 'Not read this scan.' : NO_SITE) : md.dated ? `Only ${md.dated} of the ${agePool} photo files we looked at ${md.dated === 1 ? 'carries' : 'carry'} a date, too few to say how old your photos are. Not scored.` : 'None of the photo files we looked at carries a date, so we can’t say how old they are. Not scored.',
+      : !md ? (web ? 'Not read this scan.' : noSite) : md.dated ? `Only ${md.dated} of the ${agePool} photo files we looked at ${md.dated === 1 ? 'carries' : 'carry'} a date, too few to say how old your photos are. Not scored.` : 'None of the photo files we looked at carries a date, so we can’t say how old they are. Not scored.',
     'The photo files on your site', mediaWhen);
   const siteVideo = !!md && (md.video.tags + md.video.embeds + md.video.files > 0 || md.video.og);
   check('media', 'video',
@@ -805,7 +808,7 @@ export function assess(audit, crawl = null, live = null) {
       : tabVideo ? 'Your Google listing has video, but your own site has none on the pages we read.'
         : md && webSolid && md.video.hint ? 'Your page’s code mentions a video, but we couldn’t see one, so this isn’t scored.'
         : md && webSolid ? `No video on the pages we read.${md.tour ? ' There is a virtual tour.' : ''}`
-          : md ? 'Your site is built by script, so we couldn’t look for video.' : web ? 'Not read this scan.' : NO_SITE,
+          : md ? 'Your site is built by script, so we couldn’t look for video.' : web ? 'Not read this scan.' : noSite,
     tabVideo && !siteVideo ? 'Google Maps' : mediaSrc, mediaWhen);
 
   // --- Page speed (4) ---
@@ -939,7 +942,7 @@ export function assess(audit, crawl = null, live = null) {
     check('contact', 'programme', null,
       'Private. It can’t be seen from outside, so it isn’t scored.', '');
   } else {
-    for (const id of ['phone', 'reach', 'signup']) check('contact', id, null, NO_SITE, '');
+    for (const id of ['phone', 'reach', 'signup']) check('contact', id, null, noSite, '');
     check('contact', 'programme', null, 'Private. It can’t be seen from outside, so it isn’t scored.', '');
   }
 
@@ -999,7 +1002,7 @@ export function assess(audit, crawl = null, live = null) {
 
   // How much to trust the letter. A big part that went mostly unread makes it partial, whatever the total says.
   const gapWhy = {
-    booking: !site && !web ? 'we found no website on the hotel’s Google listing.' : crawl && !crawl.ok ? 'your website didn’t answer our scanner, or turned it away.' : web && !webSolid ? 'your home page is built by script, so its links didn’t show to our scanner.' : web && !webWords ? 'your home page isn’t in English, and this part looks for English words.' : web ? 'we read your home page, but found no booking link we could follow.' : 'your website wasn’t read this time.',
+    booking: crawl?.elsewhere ? `the website Google lists for you opened a page on ${crawl.elsewhere} that never names your hotel.` : !site && !web ? 'we found no website on the hotel’s Google listing.' : crawl && !crawl.ok ? 'your website didn’t answer our scanner, or turned it away.' : web && !webSolid ? 'your home page is built by script, so its links didn’t show to our scanner.' : web && !webWords ? 'your home page isn’t in English, and this part looks for English words.' : web ? 'we read your home page, but found no booking link we could follow.' : 'your website wasn’t read this time.',
     rates: nights.some((n) => n.rates.length) ? 'rates came back, but too few to judge your own.' : 'no hotel rates came back for the dates we sampled, which can simply mean sold out.',
     reputation: rv ? 'there were too few reviews to judge.' : 'Google’s reviews of the hotel didn’t load this time.',
     discovery: web ? 'the searches for your name and your town didn’t load this time.' : 'your website or the search for your town wasn’t read this time.',
@@ -1267,7 +1270,7 @@ export function assess(audit, crawl = null, live = null) {
       id: 'responses', type: 'fix', fn: 'reputation', points: stake('reputation.responses'),
       title: 'Reply to more guest reviews',
       next: 'Answer the newest complaint first, then work back.',
-      evidence: `${rsWhich} ${rsHave} a management reply (${Math.round(rs.response_rate)}%).`,
+      evidence: `${rsWhich} ${rsHave} a management reply${rsShare}.`,
       why: 'Future guests read the replies too. An unanswered complaint stands as the last word.',
       outcome: 'Every new review answered within a few days, complaints first.',
       owner: 'General manager or front office manager', effort: 'Low, ongoing', confidence: 'Confirmed',
@@ -1657,7 +1660,7 @@ export function assess(audit, crawl = null, live = null) {
     scannedAt: when,
     /** True when our own website collector's reading was used. */
     siteRead: !!web,
-    siteNote: flag ? '' : crawl && !crawl.ok ? `We couldn’t read your website ourselves this time (${crawl.error || 'no answer'}), so the website checks ${links ? 'use the older reading' : 'were left out'}.` : web && !webSolid ? 'Your home page is built in the browser by script, so some website checks couldn’t be read and were left out.' : web && !webWords ? 'Your home page isn’t in English. Checks that look for English words were left out where they found nothing.' : '',
+    siteNote: flag ? '' : crawl?.elsewhere ? `The website Google lists for you opened a page on ${crawl.elsewhere} that never names your hotel, so the website checks were left out. If guests land there too, update the link on your Google Business Profile.` : crawl && !crawl.ok ? `We couldn’t read your website ourselves this time (${crawl.error || 'no answer'}), so the website checks ${links ? 'use the older reading' : 'were left out'}.` : web && !webSolid ? 'Your home page is built in the browser by script, so some website checks couldn’t be read and were left out.' : web && !webWords ? 'Your home page isn’t in English. Checks that look for English words were left out where they found nothing.' : '',
     score: graded ? score : null,
     rawScore: score,
     letter: graded ? letterFor(score) : '-',

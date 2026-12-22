@@ -20,7 +20,7 @@ export default async (req) => {
   if (hotel.length < 3) return;
   // Only for a hotel the scan already knows, so this can't be pointed at any address.
   const scan = await scanFor({ hotel, city: clean(body.city).slice(0, 80), state: clean(body.state).slice(0, 80) }, { fresh: false }).catch(() => null);
-  const site = scan?.crawl?.finalUrl || scan?.crawl?.url || scan?.identity?.website || '';
+  const site = scan?.crawl?.elsewhere ? '' : scan?.crawl?.finalUrl || scan?.crawl?.url || scan?.identity?.website || '';
   if (!site || brandOf(site)) return;
   const got = await speedFor(site, { fresh: true, background: true }).catch(() => null);
   // Nothing came back at all: say so, so the page stops waiting.

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assess } from '../shared/assess.mjs';
-import { leadsHome, namedIn, namesHotel, ownSite, profileIn, sameNumber } from '../shared/match.mjs';
+import { aboutHotel, forHotel, leadsHome, namedIn, namesHotel, ownSite, profileIn, sameNumber } from '../shared/match.mjs';
 
 const AT = 'Anytown ME';
 const says = (text, name, place = AT) => namedIn(text, name, place);
@@ -130,4 +130,36 @@ test('a profile’s link counts when it leads to either address of a site that f
   assert.equal(leadsHome(['https://linktr.ee/marlow'], ['themarlow.com', '']), null, 'a page of links we didn’t open');
   assert.equal(leadsHome(['https://www.booking.com/hotel/us/marlow.html'], ['themarlow.com']), false);
   assert.equal(leadsHome(['https://themarlow.com'], []), null, 'no site to compare with');
+});
+
+test('part of a hotel’s own name, said as a name, is likely the hotel', () => {
+  assert.equal(says('Anytown Hotel Rooms | Hotel Quill', 'Marlow’s Quill Hotel'), null);
+  assert.equal(says('The Quill Inn on the river', 'Marlow Quill Inn & Spa'), null);
+  assert.equal(says('Quill pens and paper in Anytown', 'Marlow’s Quill Hotel'), false);
+  assert.equal(says('A Group of Fine Hotels', 'Marlow’s Quill Hotel'), false);
+});
+
+test('a page that never names the hotel is somebody else’s', () => {
+  const page = (said, more = {}) => ({ ok: true, rendered: 'html', host: 'group.example', title: 'A Group of Hotels', finalUrl: 'https://group.example/', said, instagram: 'thegroup', ...more });
+  const about = (crawl, name = 'The Quill Hotel') => aboutHotel(crawl, name, 'Anytown, ME');
+  assert.equal(about(page('a group of hotels in anytown and beyond')), false);
+  assert.equal(about(page('welcome to the quill in anytown')), true);
+  assert.equal(about(page('rooms by the river', { finalUrl: 'https://quillhotel.example/' })), true);
+  // Two words on the page, one in the name.
+  assert.equal(about(page('welcome to drift wood'), 'Driftwood Inn'), true);
+  // A hotel named only for its town: the town will do.
+  assert.equal(about(page('hotels in anytown and beyond'), 'The Anytown Hotel'), true);
+  // Nothing to judge by.
+  assert.equal(about(page('')), null);
+  assert.equal(about(page('loading', { rendered: 'script' })), null);
+  assert.equal(about({ ok: false }), null);
+
+  const target = { hotel: 'The Quill Hotel', city: 'Anytown', state: 'ME' };
+  const other = forHotel(page('a group of hotels in anytown and beyond'), target);
+  assert.equal(other.ok, false);
+  assert.equal(other.elsewhere, 'group.example');
+  assert.equal(other.instagram, undefined);
+  const mine = forHotel(page('welcome to the quill in anytown'), target);
+  assert.equal(mine.ok, true);
+  assert.equal(mine.said, undefined);
 });
