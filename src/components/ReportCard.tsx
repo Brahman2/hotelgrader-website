@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HG_API, fetchLook, fetchScan, fetchSpeed, findHotels, fetchThemes, gradeUrl, parsePlace, runAudit, type Audit, type HotelSuggestion, type OwnScan } from '../lib/hg';
-import { assess, compSet } from '../../shared/assess.mjs';
-import { checkLink, loadUser, saveUser, sendReport, shareLink, type User } from '../lib/verify';
+import { HG_API, fetchLook, fetchScan, fetchSpeed, findHotels, fetchThemes, gradeUrl, parsePlace, runAudit, stopAfter, type Audit, type HotelSuggestion, type OwnScan } from '../lib/hg';
+import { assess, compSet, type OwnerKey } from '../../shared/assess.mjs';
+import { OWNERS } from '../../shared/checks.mjs';
+import { checkLink, leaveEmail, loadUser, saveUser, sendReport, shareLink, type User } from '../lib/verify';
 import { hotelParams, track } from '../lib/track';
 import Gate from './Gate';
 import Report, { shareText } from './Report';
@@ -17,7 +18,9 @@ import Scanner, { type Blip } from './Scanner';
 // the visitor gives a name and email and confirms a code we send there.
 // One verified email unlocks every card in that browser, including the full
 // report. Sharing on LinkedIn is optional, one button, and never states the grade.
-
+//
+// Our own scan carries the report whenever it found the hotel's Google listing, with
+// a letter or without one. The older grading API is asked only when it found none.
 
 const MAILED_KEY = 'hg-mailed';
 const LEADS_KEY = 'hg-leads';
@@ -117,8 +120,23 @@ const STAGES: [number, string][] = [
   [26, 'Grouping what guests keep saying'],
   [38, 'Working out your grade'],
 ];
-// When our own scan can't carry the grade, the older grading API does, and it takes about two minutes.
-const SLOW_STAGES: [number, string][] = STAGES.map(([t, text], i) => [i < 4 ? t : Math.round(t * 3.2), text]);
+// With no listing to read, the older grading API is asked, for a minute at most.
+const FALLBACK_MS = 60000;
+const SLOW_STAGES: [number, string][] = STAGES.map(([t, text], i) => [i < 4 ? t : Math.round(t * 1.6), text]);
+
+/** The link this page was opened with, without its campaign tags or ?for=, so it's fit to pass on. */
+function openedLink(): string {
+  const q = new URLSearchParams(window.location.search);
+  const keep = new URLSearchParams(['hotel', 'city', 'state', 'k'].map((n) => [n, q.get(n) || '']));
+  return `${window.location.origin}/grade/?${keep}`;
+}
+
+/** "today at 2:14 PM", or "Dec 20 at 2:14 PM". */
+function clock(at: number): string {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? `today at ${time}` : `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} at ${time}`;
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** What our own scan has found so far, shown as it lands so the wait isn't a blank screen. */
@@ -271,8 +289,10 @@ function Findings({ peek, market, target, ready, shot }: { peek: OwnScan | null;
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 /** Shown while the scan runs, and after it if the email isn't verified yet. */
-function ScanScreen({ target, elapsed, ready, settled, slow, locked, market, peek, shot, onUnlock }: {
+function ScanScreen({ target, elapsed, ready, graded, settled, slow, locked, market, peek, shot, onUnlock }: {
   shot?: string;
+  /** False once the reading is in and there's no letter to show. */
+  graded: boolean;
   /** True when the older, slower grading API is carrying this scan. */
   slow?: boolean;
   target: Target; elapsed: number; ready: boolean; settled: boolean; locked: boolean; market: Market; peek: OwnScan | null; onUnlock: (user: User) => void;
@@ -297,8 +317,8 @@ function ScanScreen({ target, elapsed, ready, settled, slow, locked, market, pee
           ))}
         </ol>
         {locked
-          ? <Gate target={target} ready={ready} onUnlock={onUnlock} />
-          : <p className="meta mt-6">{slow ? 'This scan takes about two minutes. Keep this tab open.' : 'The first reading takes about fifteen seconds. Keep this tab open.'}</p>}
+          ? <Gate target={target} ready={ready} graded={graded} onUnlock={onUnlock} />
+          : <p className="meta mt-6">{slow ? 'This one is taking longer than usual. We stop after a minute. Keep this tab open.' : 'The first reading takes about fifteen seconds. Keep this tab open.'}</p>}
       </div>
       <Findings peek={peek} market={market} target={target} ready={ready} shot={shot} />
     </div>
@@ -353,6 +373,60 @@ function Chooser({ name, reason, detail }: { name: string; reason: 'need-locatio
   );
 }
 
+/**
+ * The day's (or month's) scans are used up. Say so at once, and let the visitor leave an email for a person
+ * to answer.
+ */
+function AtLimit({ target, monthly, user, onRetry }: { target: Target; monthly: boolean; user: User | null; onRetry: () => void }) {
+  const [name, setName] = useState(user?.name ?? '');
+  const [email, setEmail] = useState(user?.email ?? '');
+  const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'error'>('idle');
+  const [hint, setHint] = useState('');
+  const period = monthly ? 'this month’s' : 'today’s';
+  return (
+    <div className="max-w-[600px] mx-auto py-14">
+      <h1 className="headline text-[26px] sm:text-[32px]">We’re at {period} scan limit.</h1>
+      <p className="text-ink-60 mt-3 text-[15px]">
+        Every report is a fresh, live reading, and we only run so many. We’ve used {period}, so we can’t grade {target.hotel} right now.{!monthly && ' New scans open again tomorrow.'}
+      </p>
+      {state === 'sent' ? (
+        <div className="panel p-5 sm:p-6 mt-7" role="status">
+          <p className="font-semibold">Thanks. We’ve got it.</p>
+          <p className="text-ink-60 text-[14px] mt-1">A person will follow up about {target.hotel}. Nothing is sent automatically.</p>
+        </div>
+      ) : (
+        <form className="panel p-5 sm:p-6 mt-7" noValidate onSubmit={async (e) => {
+          e.preventDefault();
+          if (!name.trim()) return setHint('Enter your name.');
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setHint('That doesn’t look like an email address.');
+          setHint('');
+          setState('busy');
+          const ok = await leaveEmail(target, name.trim(), email.trim().toLowerCase());
+          if (ok) track('generate_lead', { ...hotelParams(target), method: 'scan_limit' });
+          setState(ok ? 'sent' : 'error');
+        }}>
+          <h2 className="headline text-[18px]">Want us to run it for you?</h2>
+          <p className="text-ink-60 text-[14px] mt-1">Leave your email. A person will follow up when we can scan your hotel. Nothing is sent automatically.</p>
+          <div className="flex flex-col gap-2 mt-4">
+            <label htmlFor="limit-name" className="text-[13px] font-medium">Name</label>
+            <input id="limit-name" name="name" type="text" autoComplete="name" value={name} onChange={(e) => { setName(e.target.value); setHint(''); }} className="input w-full" />
+            <label htmlFor="limit-email" className="text-[13px] font-medium mt-2">Email</label>
+            <input id="limit-email" name="email" type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => { setEmail(e.target.value); setHint(''); }} className="input w-full" />
+            {hint && <p className="text-attention text-[13px]" role="alert">{hint}</p>}
+            {state === 'error' && <p className="text-attention text-[13px]" role="alert">That didn’t send. Try again, or email contact@hotelgrader.com.</p>}
+            <button type="submit" disabled={state === 'busy'} className="btn btn--primary justify-center mt-2">{state === 'busy' ? 'sending' : 'leave my email'}</button>
+          </div>
+          <p className="meta mt-3">We never sell your details. <a href="/privacy">privacy</a></p>
+        </form>
+      )}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 mt-6">
+        <a href="/sample" className="btn">see a sample report</a>
+        <button type="button" className="quiet-link" onClick={onRetry}>Try again</button>
+      </div>
+    </div>
+  );
+}
+
 export default function ReportCard() {
   const [target, setTarget] = useState<Target | null | undefined>(undefined);
   const [user, setUser] = useState<User | null>(null);
@@ -387,6 +461,12 @@ export default function ReportCard() {
   const [choose, setChoose] = useState('');
   const [identityIssue, setIdentityIssue] = useState<{ status: string; detail?: string } | null>(null);
   const [monthlyOpen, setMonthlyOpen] = useState(false);
+  // ?for=<owner>: the page a note opens on, with one person's items and no grade.
+  const [forOwner, setForOwner] = useState<OwnerKey | undefined>(undefined);
+  // 'daily' or 'monthly' when the scan limit was reached and there is no reading of this hotel.
+  const [limited, setLimited] = useState('');
+  // Set when someone checks again while the reading is still today's: when it was taken.
+  const [lastRead, setLastRead] = useState(0);
   // Before the report exists, the scan screen maps the comparison set from the scan's first stage.
   const market = useMarket(target, audit ?? peek?.base ?? null, live ?? peek?.live ?? null);
 
@@ -405,6 +485,7 @@ export default function ReportCard() {
       });
     }
     setChoose((q.get('choose') || '').trim());
+    setForOwner((Object.keys(OWNERS) as OwnerKey[]).find((o) => o === q.get('for')));
     setTarget(hotel ? { hotel, city: q.get('city') || '', state: q.get('state') || '', pid: q.get('pid') || '' } : null);
   }, []);
 
@@ -457,8 +538,11 @@ export default function ReportCard() {
     if (!target.city && !target.pid) return;
     const ctrl = new AbortController();
     setError('');
+    setLimited('');
+    setLastRead(0);
     setSpeed(null);
     setThemes(null);
+    setLook(null);
     setAudit(null);
     setCrawl(undefined);
     setLive(null);
@@ -466,6 +550,7 @@ export default function ReportCard() {
     setFallback(false);
     setSpeedDone(false);
     setThemesDone(false);
+    setLookDone(false);
     setPeek(null);
     setElapsed(0);
     const started = Date.now();
@@ -474,8 +559,8 @@ export default function ReportCard() {
     document.title = `${target.hotel} · report card · hotelgrader`;
     track('grade_start', hotelParams(target));
     const where = [target.hotel, target.city, target.state] as const;
-    // Our scan can carry the grade when it found the hotel's listing and saw enough to grade.
-    const carries = (s: OwnScan | null) => !!s?.base && !!(s.live as any)?.prices?.ok && assess(s.base, s.crawl, s.live).graded;
+    // Our scan carries the report once it has found the hotel's listing on Google.
+    const found = (s: OwnScan | null) => !!s?.base && !!(s.live as any)?.prices?.ok;
     let shown = false;
     const finish = (a: Audit, s: OwnScan | null, source: 'own' | 'fallback') => {
       setCrawl(s?.crawl ?? null);
@@ -486,8 +571,8 @@ export default function ReportCard() {
       track('grade_complete', { ...hotelParams(target), score: done.rawScore ?? undefined, coverage: Math.round(done.coverage * 100), site_read: done.siteRead, own_only: source === 'own', seconds: Math.round((Date.now() - started) / 1000) });
     };
 
-    // The grade comes from our own scan, which returns in stages over about fifteen seconds. Show the first
-    // stage that can carry a grade, marked as still filling in, and settle when the last stage lands.
+    // The grade comes from our own scan, which returns in stages over about fifteen seconds. Take the first
+    // stage that can carry a grade as the preview, and settle when the last stage lands.
     // Different properties behind one name: stop, and let the visitor pick. Never grade a mix.
     const unsure = (s: OwnScan | null) => {
       const st = (s as any)?.identity?.status;
@@ -501,7 +586,7 @@ export default function ReportCard() {
     fetchScan(...where, ctrl.signal, (s) => {
       if (ctrl.signal.aborted || unsure(s)) return;
       setPeek(s);
-      if (s.pending && !shown && carries(s)) {
+      if (s.pending && !shown && found(s) && assess(s.base, s.crawl, s.live).graded) {
         shown = true;
         setCrawl(s.crawl);
         setLive(s.live);
@@ -511,20 +596,29 @@ export default function ReportCard() {
       }
     }, target.pid || '').then(async (s) => {
       if (ctrl.signal.aborted || unsure(s)) return;
-      if (carries(s)) { finish(s!.base!, s, 'own'); return; }
-      // Our scan couldn't carry a grade (the search budget is spent, or the hotel wasn't matched on Google).
-      // Fall back to the older grading API, which takes about two minutes.
+      // The listing was found, so the report is ours, with a letter or without one ("No grade yet").
+      if (found(s)) { finish(s!.base!, s, 'own'); return; }
+      // The scan limit was reached before this hotel was read: say so now.
+      if (s?.limited) {
+        window.clearInterval(tick);
+        setLimited(s.limited);
+        track('scan_limit', { ...hotelParams(target), period: s.limited });
+        return;
+      }
+      // No listing. Ask the older grading API, for a minute at most.
       setFallback(true);
+      const until = Date.now() + FALLBACK_MS;
       try {
-        const a = await runAudit(...where, ctrl.signal);
-        // That scan knows the hotel's website, so ours can now read it. Ask once more.
-        const again = (await fetchScan(...where, ctrl.signal, (x) => { if (!ctrl.signal.aborted) setPeek(x); }, target.pid || '')) ?? s;
+        const a = await runAudit(...where, ctrl.signal, FALLBACK_MS);
+        // That scan knows the hotel's website, so ours can now read it. Ask once more, in what's left of the minute.
+        const left = stopAfter(Math.max(8000, until - Date.now()), ctrl.signal);
+        const again = (await fetchScan(...where, left, (x) => { if (!ctrl.signal.aborted) setPeek(x); }, target.pid || '')) ?? s;
         if (!ctrl.signal.aborted) finish(a, again, 'fallback');
       } catch (e: any) {
         if (e?.name === 'AbortError' || ctrl.signal.aborted) return;
         window.clearInterval(tick);
-        setError(e?.message || 'The scan failed.');
-        track('grade_error', hotelParams(target));
+        setError(s ? 'no-listing' : 'no-answer');
+        track('grade_error', { ...hotelParams(target), reason: s ? 'no-listing' : 'no-answer' });
       }
     });
     return () => { ctrl.abort(); window.clearInterval(tick); };
@@ -544,6 +638,13 @@ export default function ReportCard() {
     return () => window.clearTimeout(t);
   }, [audit, prelim]);
   const holding = !!audit && (prelim || (settling && !waitOver));
+
+  // The report is on screen: counted once for each reading.
+  const revealed = !!audit && !holding && (!!user || viaLink);
+  useEffect(() => {
+    if (revealed && target && !forOwner) track('grade_reveal', { ...hotelParams(target), from: viaLink ? 'link' : 'gate' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealed]);
 
   // Log the lead for every hotel an unlocked visitor grades.
   useEffect(() => {
@@ -582,14 +683,23 @@ export default function ReportCard() {
     );
   }
 
+  const again = () => setAttempt((n) => n + 1);
+
+  if (limited) return <AtLimit target={target} monthly={limited === 'monthly'} user={user} onRetry={again} />;
+
   if (error) {
+    const lost = error === 'no-listing';
     return (
       <div className="max-w-[600px] mx-auto py-16" role="alert">
-        <p className="text-attention">error</p>
-        <h1 className="headline text-[24px] sm:text-[28px] mt-2">Couldn’t finish grading {target.hotel}.</h1>
-        <p className="text-ink-60 mt-3">{error}</p>
-        <div className="flex gap-3 mt-7">
-          <button type="button" className="btn btn--primary" onClick={() => setAttempt((n) => n + 1)}>try again</button>
+        <h1 className="headline text-[24px] sm:text-[30px]">{lost ? <>We couldn’t read a Google hotel listing for {target.hotel}.</> : <>We couldn’t finish the scan of {target.hotel}.</>}</h1>
+        <p className="text-ink-60 mt-3 text-[15px]">
+          {lost
+            ? 'Most of the report starts from that listing, so there’s nothing to grade yet. The hotel may go by another name on Google, or the listing didn’t load this time.'
+            : 'Our scanner didn’t answer. That usually clears up within a few minutes.'}
+        </p>
+        <div className="flex flex-wrap gap-3 mt-7">
+          {lost && <a href={`/grade?choose=${encodeURIComponent(target.hotel)}`} className="btn btn--primary">pick the right hotel</a>}
+          <button type="button" className={`btn ${lost ? '' : 'btn--primary'}`} onClick={again}>try again</button>
           <a href="/" className="btn">search another hotel</a>
         </div>
       </div>
@@ -603,6 +713,7 @@ export default function ReportCard() {
         target={target}
         elapsed={elapsed}
         ready={!!audit}
+        graded={!audit || assess(audit, crawl ?? null, live).graded}
         settled={!!audit && !settling}
         slow={fallback}
         locked={!user && !viaLink}
@@ -618,15 +729,26 @@ export default function ReportCard() {
     );
   }
 
+  // A link opened from a share already carries its key; otherwise use the one fetched above.
+  const link = viaLink ? openedLink() : share;
   const copy = async () => {
     try {
-      // A link opened from a share already carries its key; otherwise use the one fetched above.
-      await navigator.clipboard.writeText(viaLink ? window.location.href : share || window.location.href);
+      await navigator.clipboard.writeText(link || window.location.href);
       setCopied(true);
       track('share', { method: 'copy_link', content_type: 'report', item_id: target.hotel });
       setTimeout(() => setCopied(false), 2000);
     } catch { /* clipboard blocked; the URL bar still works */ }
   };
+
+  // Readings are kept for a day, so inside that day a new scan would only show the same thing, unless some of
+  // it couldn't be read: those parts are tried again.
+  const recheck = () => {
+    track('recheck', hotelParams(target));
+    const at = Date.parse((live as any)?.prices?.fetchedAt ?? '');
+    if (Date.now() - at < 86400000 && assess(audit, crawl ?? null, liveAll).gradeState === 'full') setLastRead(at); else again();
+  };
+
+  if (forOwner) return <Report audit={audit} crawl={crawl ?? null} live={liveAll} market={market} reportUrl={link} forOwner={forOwner} />;
 
   return (
     <div>
@@ -659,7 +781,7 @@ export default function ReportCard() {
             <span className="font-semibold">This report was shared with you.</span>{' '}
             <span className="text-ink-60">See how your own hotel scores. It’s free and takes two minutes.</span>
           </p>
-          <a href="/" className="btn btn--primary">grade your hotel</a>
+          <a href="/" className="btn btn--primary" onClick={() => track('grade_another', { from: 'shared' })}>grade your hotel</a>
         </div>
       )}
       {settling && (
@@ -674,15 +796,16 @@ export default function ReportCard() {
           </div>
         </div>
       )}
-      <Report audit={audit} crawl={crawl ?? null} live={liveAll} market={market} changeHref={`/grade?choose=${encodeURIComponent(target.hotel)}`} />
+      <Report audit={audit} crawl={crawl ?? null} live={liveAll} market={market} changeHref={`/grade?choose=${encodeURIComponent(target.hotel)}`} reportUrl={link} onRecheck={recheck} />
       <div className="flex flex-wrap gap-3 mt-5 no-print">
         <button type="button" className="btn" onClick={() => {
           track('share', { method: 'linkedin', content_type: 'report', item_id: target.hotel });
           window.open(`https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(shareText(audit, assess(audit, crawl ?? null, live)))}`, '_blank', 'noopener');
         }}>share on LinkedIn</button>
         <button type="button" className="btn" onClick={copy}>{copied ? 'link copied' : 'copy share link'}</button>
-        <button type="button" className="btn" onClick={() => { track('print_report', { hotel: target.hotel }); window.print(); }}>print</button>
-        <a href="/" className="btn btn--primary">grade another hotel</a>
+        <button type="button" className="btn" onClick={() => { track('print_report', { hotel: target.hotel }); window.print(); }}>print or save as PDF</button>
+        <button type="button" className="btn" onClick={recheck}>check again</button>
+        <a href="/" className="btn btn--primary" onClick={() => track('grade_another', { from: 'report' })}>grade another hotel</a>
         {user?.proof === 'tester' && (
           <span className="meta self-center">
             Tester mode: gates bypassed.{' '}
@@ -694,6 +817,7 @@ export default function ReportCard() {
           </span>
         )}
       </div>
+      {lastRead > 0 && <p className="text-[14px] text-ink-60 mt-3 no-print" role="status">Readings refresh once a day. Last read {clock(lastRead)}.</p>}
     </div>
   );
 }

@@ -8,9 +8,11 @@ import { track } from '../lib/track';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function Gate({ target, ready, onUnlock, title, blurb, wantsMonthly = false }: {
+export default function Gate({ target, ready, graded = true, onUnlock, title, blurb, wantsMonthly = false }: {
   target: { hotel: string; city: string; state: string };
   ready: boolean;
+  /** False when the scan is in but saw too little for a letter: the gate then promises the report, not a grade. */
+  graded?: boolean;
   onUnlock: (user: User) => void;
   /** Heading and line under it, in place of the gate's own (the outreach "get this every month" box). */
   title?: string;
@@ -31,6 +33,7 @@ export default function Gate({ target, ready, onUnlock, title, blurb, wantsMonth
   const [monthly, setMonthly] = useState(wantsMonthly);
   const [touched, setTouched] = useState(wantsMonthly);
   const codeRef = useRef<HTMLInputElement>(null);
+  const prize = graded ? 'grade' : 'report';
 
   // Put the cursor in the code box as soon as it appears.
   useEffect(() => { if (token) codeRef.current?.focus(); }, [token]);
@@ -75,8 +78,8 @@ export default function Gate({ target, ready, onUnlock, title, blurb, wantsMonth
     <div className="mt-7 pt-6 border-t border-edge">
       {!token ? (
         <form onSubmit={submitDetails} noValidate>
-          <h2 className="headline text-[18px]">{title ?? (ready ? 'Your grade is ready.' : 'Where should we send your code?')}</h2>
-          <p className="text-ink-60 text-[13px] mt-1">{blurb ?? 'We’ll email a 6-digit code to confirm it’s you, then show the grade and send you a copy.'}</p>
+          <h2 className="headline text-[18px]">{title ?? (ready ? `Your ${prize} is ready.` : 'Where should we send your code?')}</h2>
+          <p className="text-ink-60 text-[13px] mt-1">{blurb ?? `We’ll email a 6-digit code to confirm it’s you, then show the ${prize} and send you a copy.`}</p>
           <div className="flex flex-col gap-2 mt-4">
             <label htmlFor="gate-name" className="text-[13px] font-medium">Name</label>
             <input id="gate-name" name="name" type="text" autoComplete="name" autoFocus
@@ -107,7 +110,7 @@ export default function Gate({ target, ready, onUnlock, title, blurb, wantsMonth
               className="input w-full num text-[20px] tracking-[0.3em]" />
             {error && <p className="text-attention text-[13px]" role="alert">{error}</p>}
             <button type="submit" disabled={busy} className="btn btn--primary justify-center mt-2">
-              {busy ? 'checking' : ready ? 'show my grade' : 'confirm'}
+              {busy ? 'checking' : ready ? `show my ${prize}` : 'confirm'}
             </button>
           </div>
           <p className="meta mt-3">
