@@ -8,7 +8,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod/v4';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
-import { sizedPhoto } from '../shared/photos.mjs';
+import { photosFrom, sizedPhoto } from '../shared/photos.mjs';
 
 export const hasLookKey = () => !!process.env.ANTHROPIC_API_KEY;
 const MODEL = process.env.LOOK_MODEL || 'claude-sonnet-5-5';
@@ -18,13 +18,14 @@ export const SUBJECTS = ['guest room', 'bathroom', 'view', 'exterior', 'pool', '
 export const ISSUES = ['blurry', 'too dark', 'washed out', 'cluttered', 'tilted', 'watermark or text'];
 
 const Photo = z.object({
-  n: z.number().int().describe('The photo number as given.'),
   subject: z.enum(SUBJECTS).describe('What the photo mainly shows.'),
   issues: z.array(z.enum(ISSUES)).describe('Technical faults that anyone would see at a glance. Empty for most photos.'),
   note: z.string().describe('Eight words at most: what it shows, in neutral words. No judgement of style, people or the building.'),
 });
-const Look = z.object({
-  photos: z.array(Photo),
+// One required key for each photo. As a list, an answer that stopped after the first photo still fitted the form, and
+// the photos it skipped then read as "shows nothing guests look for".
+const lookFor = (count) => z.object({
+  photos: z.object(Object.fromEntries(Array.from({ length: count }, (_, i) => [`photo_${i + 1}`, Photo]))),
   positioning: z.object({
     suits: z.string().describe('Who the home page says the hotel is for, in under 15 words, in your own words. Empty if it never says.'),
     reasons: z.array(z.string()).describe('Up to three concrete reasons to choose this hotel that the page gives, each under 10 words. Generic claims like "luxury" or "comfort" do not count.'),
@@ -35,7 +36,7 @@ const Look = z.object({
 const SYSTEM = `You review a hotel's photos and home page for its marketing team, the way an experienced hotel photographer and copywriter would.
 
 Photos:
-- Say what each photo mainly shows, using the subjects given.
+- Say what each photo mainly shows, using the subjects given. Look at every photo; "other" is only for one that fits no subject.
 - "people" is a photo about the people in it: a portrait of the owners or staff, a model, a couple, a wedding party. "history" is an old or archival photo, or one of the building before it was restored. "food or drink" is a close-up of a dish or a glass; "dining" is the restaurant, bar or breakfast space. "graphic" is a logo, map, drawing, icon or a picture made mostly of text.
 - The hotel's owner will read what you list, beside the photo, and most of these photos were taken by a professional. List a fault only when the owner would look at the photo and agree at once. When you hesitate, leave it out. Most photos have none.
 - "blurry" means out of focus or visibly pixelated, not soft light or a shallow focus. "too dark" means you can't make out the room, not moody light, evening light, a dark color scheme or a bright window behind. "tilted" means walls and floors clearly lean by mistake, not an angle or an upright phone-shaped photo. "cluttered" means things left lying about, such as cleaning gear, cables or an unmade bed, not many furnishings or a busy style.
@@ -121,22 +122,22 @@ export async function lookAt({ hotel, listing = [], site = [], page = null }, { 
   try {
     const res = await client.messages.parse({
       model: MODEL,
-      max_tokens: 4000,
-      output_config: { effort: 'low', format: zodOutputFormat(Look) },
+      max_tokens: 6000,
+      output_config: { effort: 'low', format: zodOutputFormat(lookFor(usable.length)) },
       system: SYSTEM,
       messages: [{ role: 'user', content }],
     });
     if (res.stop_reason === 'refusal') return { ok: false, error: 'declined', fetchedAt };
     const out = res.parsed_output;
     if (!out) return { ok: false, error: res.stop_reason === 'max_tokens' ? 'cut-short' : 'unreadable', fetchedAt };
-    const photos = usable.map((g, i) => {
-      const p = out.photos.find((x) => x.n === i + 1);
-      return { n: i + 1, src: g.src, url: g.url, w: g.w, h: g.h, bytes: g.bytes, subject: p?.subject ?? 'other', issues: [...new Set(p?.issues ?? [])], note: String(p?.note ?? '').slice(0, 80) };
-    });
+    const photos = photosFrom(out.photos, usable);
+    if (!photos) return { ok: false, error: 'incomplete', fetchedAt, skipped };
+    // "Clear" with nobody named and no reason given is an empty answer, not a reading.
+    const said = out.positioning.suits.trim() || out.positioning.reasons.length || out.positioning.clarity !== 'clear';
     return {
       ok: true, error: '', fetchedAt, model: res.model,
       photos, skipped,
-      positioning: text ? { suits: out.positioning.suits.slice(0, 120), reasons: out.positioning.reasons.slice(0, 3).map((r) => r.slice(0, 80)), clarity: out.positioning.clarity } : null,
+      positioning: text && said ? { suits: out.positioning.suits.slice(0, 120), reasons: out.positioning.reasons.slice(0, 3).map((r) => r.slice(0, 80)), clarity: out.positioning.clarity } : null,
       tokens: { in: res.usage?.input_tokens ?? null, out: res.usage?.output_tokens ?? null },
     };
   } catch (e) {

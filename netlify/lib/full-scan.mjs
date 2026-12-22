@@ -31,7 +31,7 @@ export async function fullScan(target) {
   const site = scan.crawl?.finalUrl || scan.identity?.website || '';
   await Promise.all([
     site ? speedFor(site, { fresh: true, background: true }).catch(() => null) : null,
-    scan.live?.reviews?.ok ? themesFor(key, scan.live.reviews.reviews, { fresh: true }).catch(() => null) : null,
+    scan.live?.reviews?.ok ? themesFor(key, scan.live.reviews.reviews, { fresh: true, batch: true }).catch(() => null) : null,
     lookFor(key, scan, target, { fresh: true }).catch(() => null),
   ]);
   // Read once more from cache so the side readings are in the grade.

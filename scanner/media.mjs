@@ -38,6 +38,12 @@ const JUNK_DIR = /\/(icons?|logos?|sprites?|badges?|flags?|emojis?)\//i;
 const JUNK_HOST = /(^|\.)(tripadvisor\.[a-z.]+|facebook\.com|doubleclick\.net|bbb\.org|google-analytics\.com|googletagmanager\.com)$/i;
 const IMAGE_FILE = /\.(jpe?g|png|webp|avif)$/i;
 const VIDEO_HOST = /youtube(-nocookie)?\.com\/(embed|watch)|youtu\.be\/|player\.vimeo\.com|stream\.mux\.com|cloudflarestream\.com|vimeo\.com\/\d|wistia\.(com|net)|fast\.wistia|vidyard\.com|brightcove|jwplayer|cloudinary\.com\/[^"']+\/video\//i;
+// The same players as addresses with a film behind them, so a page that only warms up a connection doesn't count.
+const PLAYS = /youtube(-nocookie)?\.com\/(embed\/|watch\?)|youtu\.be\/[\w-]{6}|player\.vimeo\.com\/(video|progressive)|vimeo\.com\/\d{5}|stream\.mux\.com\/\w|(cloudflarestream|videodelivery)\.(com|net)\/\w{8}|videopolis\.com\/\d|sproutvideo\.com\/embed|mediadelivery\.net\/(embed|play)|jwplatform\.com\/(players|manifests|videos)|dailymotion\.com\/embed|video\.wixstatic\.com\/video/i;
+// Players that are set up by a name in the page's own tags.
+const PLAYER_TAG = /\bwistia_(async|embed)|\bdata-spotlightr|\bdata-(vimeo|youtube|yt|wistia)(-video)?(-id|-url|-src)?=["']?[\w/:.-]{6}/i;
+// Signs of a video we can't follow. Enough to stop us saying there is none.
+const VIDEO_HINT = /\b(background|bg|hero|banner|header)[-_ ]?video\b|\bvideo[-_ ]?(bg|background|hero|banner|header|loop)\b|media_?type["']?\s*[:=]\s*["']video/i;
 const TOUR = /matterport\.com|my\.matterport|kuula\.co|cupix|360 ?(tour|view)|virtual tour|panoee|eyespy360|tourmkr|3dvista/i;
 
 const tidy = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -104,6 +110,11 @@ function photosNamed(html, base) {
     if (!u || isJunkImage(u)) continue;
     keys.add(photoKey(u));
   }
+  // A gallery script may list its files by bare name and add the folder itself.
+  for (const m of text.matchAll(/["'`]([\w@%+()\-. ]{1,120}\.(?:jpe?g|png|webp|avif))["'`]/gi)) {
+    const u = abs(m[1], base);
+    if (u && !isJunkImage(u)) keys.add(photoKey(u));
+  }
   return keys;
 }
 const formatOf = (u) => (realImage(u).match(/\.(jpe?g|png|webp|avif|gif|svg)(?=$|[?#])/i)?.[1] ?? (u.match(/[?&](fm|format|f)=(webp|avif|jpe?g|png)/i)?.[2] ?? '')).toLowerCase().replace('jpeg', 'jpg');
@@ -113,8 +124,9 @@ const pathDate = (u) => { const m = realImage(u).match(/\/(20[0-3]\d)[/-](0[1-9]
 /** Every content photo on one parsed page. */
 export function photosOn(root, base) {
   const out = [];
+  const page = base.split('#')[0];
   const push = (url, { w = 0, h = 0, alt = '', srcset = false, hero = false } = {}) => {
-    if (!/^https?:/i.test(url) || /^data:/i.test(url)) return;
+    if (!/^https?:/i.test(url) || url.split('#')[0] === page) return; // an empty address resolves to the page itself
     const fmt = formatOf(url);
     if (fmt === 'svg' || fmt === 'gif') return;
     if (isJunkImage(url, alt)) return;
@@ -214,7 +226,9 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
   for (const p of [...onHome, ...onGallery]) if (!byKey.has(p.key)) byKey.set(p.key, p);
   const all = [...byKey.values()];
   // Galleries drawn by script leave few pictures in the page itself, but their addresses are in its code.
-  const named = new Set([...byKey.keys(), ...photosNamed(homeHtml, base), ...photosNamed(galleryHtml, galleryUrl || base)]);
+  const inHome = new Set([...onHome.map((p) => p.key), ...photosNamed(homeHtml, base)]);
+  const inGallery = new Set([...onGallery.map((p) => p.key), ...photosNamed(galleryHtml, galleryUrl || base)]);
+  const named = new Set([...inHome, ...inGallery]);
 
   // The real size of the home page's leading photos: the first few, and the widest by their own markup.
   const homeUnique = [...new Map(onHome.map((p) => [p.key, p])).values()];
@@ -228,11 +242,10 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
   const tagged = all.filter((p) => tidy(p.words).length >= 3 && KINDS.some(([, re]) => re.test(p.words)));
   const kinds = Object.fromEntries(KINDS.map(([k, re]) => [k, all.filter((p) => re.test(p.words)).length]).filter(([, n]) => n > 0));
 
-  // How old the photos are, by the server's date or a date in the path.
-  const dates = [
-    ...probed.map((p) => p.modified).filter(Boolean),
-    ...all.filter((p) => !toProbe.some((t) => t.key === p.key)).map((p) => pathDate(p.url)).filter(Boolean),
-  ].sort();
+  // How old the photos are, by the server's date or a date in the path. With both, the earlier one: a server gives a
+  // file a new date whenever it makes the photo smaller or moves it.
+  const sentOn = new Map(toProbe.map((p, i) => [p.key, probed[i].modified]));
+  const dates = all.map((p) => [pathDate(p.url), sentOn.get(p.key)].filter(Boolean).sort()[0]).filter(Boolean).sort();
   const months = (d) => Math.max(0, Math.round((now - Date.parse(`${d}T00:00:00Z`)) / (30.4 * 86400000)));
   const medianDate = dates.length ? dates[Math.floor(dates.length / 2)] : '';
 
@@ -245,7 +258,9 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
   // A film the page links to, or a player its own code sets up by id, is a video too.
   const linked = [home, gallery].filter(Boolean).flatMap((r) => r.querySelectorAll('a[href]').map((a) => a.getAttribute('href') || ''));
   const scripted = [...html.matchAll(/\bvideoId["']?\s*[:=]\s*["']([\w-]{6,})/g)].map((m) => `https://www.youtube.com/embed/${m[1]}`);
-  const embeds = [...frames, ...linked, ...scripted].filter((u) => VIDEO_HOST.test(u));
+  const addressed = [...new Set([...html.replace(/\\\//g, '/').matchAll(/(?:https?:)?\/\/[^\s"'<>\\]{8,300}/g)].map((m) => m[0]).filter((u) => PLAYS.test(u)))];
+  const embeds = [...new Set([...[...frames, ...linked, ...scripted].filter((u) => VIDEO_HOST.test(u) || PLAYS.test(u)), ...addressed])];
+  const players = PLAYER_TAG.test(html) ? 1 : 0;
   const mp4 = new Set(html.replace(/\\\//g, '/').match(/(?<![^"'\s()<>=,])[^"'\s()<>=,]+\.(mp4|webm|m3u8|mov)\b/gi) ?? []).size;
   const ogVideo = /<meta[^>]{1,500}property=["']og:video/i.test(html);
 
@@ -259,6 +274,8 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
     onHome: homeUnique.length,
     onGallery: onGallery.length,
     galleryRead: !!gallery,
+    // A gallery page with next to nothing of its own loads its photos after the page does, so the count means little.
+    galleryThin: !!gallery && [...inGallery].filter((k) => !inHome.has(k)).length < 6,
     galleryUrl: gallery ? galleryUrl : '',
     // Pixel sizes we read from the files themselves.
     sized: sized.map((p) => ({ url: p.url, w: p.w, h: p.h, type: p.type, bytes: p.bytes, modified: p.modified })),
@@ -280,7 +297,7 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
     formats,
     modern: all.filter((p) => fmt(p) === 'webp' || fmt(p) === 'avif').length,
     // Video.
-    video: { tags: videoTags, embeds: embeds.length, files: mp4, og: ogVideo, hosts: [...new Set(embeds.map((u) => { try { return new URL(abs(u, base)).hostname.replace(/^www\.|^player\.|^fast\./, ''); } catch { return ''; } }).filter(Boolean))] },
+    video: { tags: videoTags, embeds: embeds.length + players, hint: VIDEO_HINT.test(html), files: mp4, og: ogVideo, hosts: [...new Set(embeds.map((u) => { try { return new URL(abs(u, base)).hostname.replace(/^www\.|^player\.|^fast\./, ''); } catch { return ''; } }).filter(Boolean))] },
     tour: TOUR.test(html) || frames.some((u) => TOUR.test(u)),
   };
 }

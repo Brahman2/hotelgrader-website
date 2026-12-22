@@ -42,10 +42,14 @@ export async function allow(name, who, rules, { store, now = new Date(), ifDown 
     const s = store ?? (await open());
     if (!s) return true; // a local run: nowhere to count
     const at = now.getTime();
-    const dir = `${dayOf(now)}/${name}/${hash(name, who)}/`;
+    const dirOn = (d) => `${dayOf(d)}/${name}/${hash(name, who)}/`;
+    const dir = dirOn(now);
+    // Just after midnight, a window of minutes also covers the end of yesterday.
+    const dirs = [...new Set([dirOn(new Date(at - Math.max(0, ...rules.map((r) => r.minutes ?? 0)) * 60000)), dir])];
+    const midnight = Date.parse(`${dayOf(now)}T00:00:00Z`);
     const mine = `${at}-${randomId()}`;
-    const used = async () => (await s.list({ prefix: dir })).blobs.map((b) => b.key.slice(dir.length)).sort();
-    const inWindow = (keys, r) => (r.minutes ? keys.filter((k) => at - Number(k.split('-')[0]) < r.minutes * 60000) : keys);
+    const used = async () => (await Promise.all(dirs.map(async (d) => (await s.list({ prefix: d })).blobs.map((b) => b.key.slice(d.length))))).flat().sort();
+    const inWindow = (keys, r) => keys.filter((k) => Number(k.split('-')[0]) >= (r.minutes ? at - r.minutes * 60000 + 1 : midnight));
     const before = await used();
     if (rules.some((r) => inWindow(before, r).length >= r.max)) return false;
     await s.set(dir + mine, '1');

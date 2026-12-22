@@ -59,7 +59,7 @@ export default async (req, context) => {
   if (!EMAIL_RE.test(email) || code.length !== 6 || !exp || !sig) return json(400, { error: 'Enter the 6-digit code from the email.' });
   if (Date.now() > exp) return json(410, { error: 'That code has expired. Send a new one.' });
   // Every try is counted before it is judged, so many at once don't get more tries than one at a time.
-  if (!(await allow('code-tries', sig, [{ max: MAX_TRIES }]))) return json(401, { error: 'That code can’t be used any more. Send a new one.' });
+  if (!(await allow('code-tries', sig, [{ max: MAX_TRIES, minutes: 60 }]))) return json(401, { error: 'That code can’t be used any more. Send a new one.' });
   if (!matches(sig, sign(secret, 'code', email, code, exp))) return json(401, { error: 'That code isn’t right. Check the email and try again.' });
 
   const lead = {

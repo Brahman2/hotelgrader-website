@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { assess, compSet, ofLow, ownRate, siteCount } from '../shared/assess.mjs';
 import { fixKit } from '../shared/fixkit.mjs';
 import { leadsHome, siteOf } from '../shared/match.mjs';
-import { readPhotos, siteImages, sizedPhoto, facePhoto } from '../shared/photos.mjs';
+import { photosFrom, readPhotos, siteImages, sizedPhoto, facePhoto } from '../shared/photos.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/halekulani-2026-12.json', import.meta.url), 'utf8'));
 const copy = () => structuredClone(fixture);
@@ -43,7 +43,36 @@ test('a hotel without a view isn’t told to photograph one', () => {
   const a = run(withLook(good));
   assert.deepEqual(a.media.missing, []);
   assert.equal(check(a, 'media', 'coverage').earned, 1);
-  assert.match(check(run(withLook(good.map((p) => (p.subject === 'bathroom' ? photo(2, 'lobby') : p)))), 'media', 'coverage').observed, /^None of the 5 photos we read shows a bathroom\.$/);
+  const noBath = withLook(good.map((p) => (p.subject === 'bathroom' ? photo(2, 'lobby') : p)));
+  noBath.crawl.media = { ...noBath.crawl.media, kinds: {} };
+  assert.match(check(run(noBath), 'media', 'coverage').observed, /^None of the 5 photos we read shows a bathroom\.$/);
+  // The website has a photo file named for a bathroom: we didn't look at it, and the hotel plainly has one.
+  noBath.crawl.media.kinds = { bathroom: 2 };
+  const named = run(noBath);
+  assert.deepEqual(named.media.missing, []);
+  assert.equal(check(named, 'media', 'coverage').earned, 1);
+  assert.match(check(named, 'media', 'coverage').observed, /show a guest room, the outside of the hotel and the shared spaces\. Your site has photo files named for a bathroom, so we don’t count that as missing\.$/);
+  assert.equal(named.media.shows, 'a guest room, the outside of the hotel and the shared spaces');
+});
+
+test('a photo the read skipped is never taken as showing nothing', () => {
+  const sent = Array.from({ length: 8 }, (_, i) => ({ src: 'listing', url: `https://marlow.example/${i}.jpg`, w: 1200, h: 800, bytes: 9 }));
+  const all = (n) => Object.fromEntries(sent.slice(0, n).map((_, i) => [`photo_${i + 1}`, { subject: 'pool', issues: [], note: 'A pool.' }]));
+  assert.equal(photosFrom(all(1), sent), null);
+  assert.equal(photosFrom(undefined, sent), null);
+  assert.deepEqual(photosFrom(all(6), sent).map((p) => p.n), [1, 2, 3, 4, 5, 6]);
+  // An older reading, where the skipped ones were filled in as "other" with no note.
+  const old = { ok: true, photos: [photo(1, 'lobby'), ...[2, 3, 4, 5, 6, 7].map((n) => ({ ...photo(n, 'other'), note: '' }))] };
+  assert.equal(readPhotos(old).photos.length, 1);
+  assert.equal(check(run(withLook(old.photos)), 'media', 'coverage').earned, null);
+});
+
+test('the reply rate says which reviews it counted', () => {
+  const review = (days, reply = null) => ({ source: 'Google', rating: 5, when: '', days, text: 'Lovely.', reply });
+  const r = withLook(good);
+  const say = (reviews) => { r.live.reviews = { ok: true, reviews, fetchedAt: '2026-12-20T00:00:00Z' }; return check(run(r), 'reputation', 'responses').observed; };
+  assert.equal(say([...[1, 2, 3].map((d) => review(d)), ...Array.from({ length: 12 }, () => review(14))]), 'None of the 12 newest reviews that are at least a week old has a reply (0%).');
+  assert.equal(say(Array.from({ length: 10 }, (_, i) => review(20, i < 1 ? 'Thank you.' : null))), '1 of the 10 newest reviews we read has a reply (10%).');
 });
 
 test('a narrow photo file is never a fault, and a wide one earns the check', () => {
@@ -278,4 +307,12 @@ test('a few dated files don’t speak for all of a site’s photos', () => {
   assert.match(aged({ placed: 40, dated: 0, medianDate: '', medianMonths: null }).observed, /^None of the photo files/);
   assert.match(aged({ placed: 40, dated: 30 }).observed, /^Of the 30 photo files on your site that carry a date, half are from October 2022 or earlier, 50 months ago\./);
   assert.ok(aged({ placed: 40, dated: 30 }).earned < 0.5);
+});
+
+test('a finding outside the grade is never given a value in it', () => {
+  const p = run(copy()).priorities.find((x) => x.id === 'leakage');
+  assert.ok(p, 'the fixture has rate leakage');
+  assert.equal(p.graded, false);
+  assert.match(p.evidence, /It isn’t part of your grade\.$/);
+  assert.ok(run(copy()).priorities.filter((x) => x.id !== 'leakage').every((x) => x.graded === undefined));
 });

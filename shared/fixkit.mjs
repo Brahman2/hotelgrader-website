@@ -106,7 +106,7 @@ function websiteFindings({ audit, web, live, flag, failed, has, hotel, checks })
     const tag = web?.noindex;
     out.push({
       check: 'discovery.crawlable', first: true, sure: true,
-      saw: tag ? 'The home page carries a noindex tag, which tells search engines to leave it out.' : `${web?.host ? `${web.host}/robots.txt` : 'Our robots.txt'} tells every search engine to stay out of the whole site.`,
+      saw: tag ? 'The home page carries a noindex tag, which tells search engines to leave it out.' : `${web?.host ? `${web.host}/robots.txt` : 'Our robots.txt'} tells Google to stay out of the whole site.`,
       done: tag ? 'the tag is gone and URL Inspection in Google Search Console says the page can be indexed.' : 'robots.txt lets search engines in again.',
       small: { act: tag ? 'take the noindex tag off the home page' : 'let search engines back in through robots.txt' },
     });

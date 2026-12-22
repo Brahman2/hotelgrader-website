@@ -226,7 +226,7 @@ test('what a page draws by script is never called missing', () => {
   const drawn = run(r);
   for (const [fn, id] of [['contact', 'phone'], ['contact', 'reach'], ['contact', 'signup'], ['discovery', 'h1']]) {
     assert.equal(find(drawn, fn, id).earned, null, id);
-    assert.match(find(drawn, fn, id).observed, /drawn by script/);
+    assert.match(find(drawn, fn, id).observed, /drawn by script|isn’t scored/);
   }
 });
 

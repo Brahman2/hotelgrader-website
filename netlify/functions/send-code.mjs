@@ -7,12 +7,12 @@
 //   MAIL_FROM       optional sender, e.g. "hotelgrader <verify@hotelgrader.com>"
 
 import { randomInt } from 'node:crypto';
-import { CODE_TTL_MS, EMAIL_RE, clean, json, sendMail, sign } from '../lib/verify.mjs';
+import { CODE_TTL_MS, EMAIL_RE, clean, json, sendMail, sign, unlinked } from '../lib/verify.mjs';
 import { codeEmail } from '../lib/email.mjs';
 import { allow, callerOf } from '../lib/limits.mjs';
 import { flush, later } from '../lib/meter.mjs';
 
-const LINK = /https?:|www\.|\b[\w-]+\.[a-z]{2,}\b/i;
+const LINK = /https?:|www\.|\/\//i;
 
 export default async (req, context) => {
   if (req.method !== 'POST') return json(405, { error: 'Use POST.' });
@@ -21,8 +21,8 @@ export default async (req, context) => {
 
   const name = clean(body.name).slice(0, 60);
   const email = clean(body.email).toLowerCase().slice(0, 200);
-  // Both go into the email as typed, so neither may carry a web address to someone else's inbox.
-  const hotel = LINK.test(clean(body.hotel)) ? '' : clean(body.hotel).slice(0, 120);
+  // Both go into the email, so neither may carry a web address to someone else's inbox.
+  const hotel = LINK.test(clean(body.hotel)) ? '' : unlinked(clean(body.hotel)).slice(0, 120);
   if (!name || LINK.test(name)) return json(400, { error: 'Enter your name.' });
   if (!EMAIL_RE.test(email)) return json(400, { error: 'That doesn’t look like an email address.' });
 
@@ -38,7 +38,7 @@ export default async (req, context) => {
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   const exp = Date.now() + CODE_TTL_MS;
   // The email is styled to match the theme the visitor is looking at.
-  const mail = codeEmail({ theme: clean(body.theme), name, code, hotel });
+  const mail = codeEmail({ theme: clean(body.theme), name: unlinked(name), code, hotel });
   const sent = await sendMail({ to: email, ...mail }).catch(() => false);
   later(context, flush); // count the email
 

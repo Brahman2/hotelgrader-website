@@ -30,10 +30,23 @@ export function facePhoto(live) {
   return /^https:\/\//.test(String(url ?? '')) ? sizedPhoto(url, 480) : '';
 }
 
+/**
+ * What the answer says about each photo we sent. A photo it says nothing about is left out, never guessed at: null when
+ * more than a quarter are missing, since the rest can't speak for the hotel.
+ */
+export function photosFrom(answer, sent) {
+  const photos = sent.flatMap((g, i) => {
+    const p = answer?.[`photo_${i + 1}`];
+    return p?.subject ? [{ n: i + 1, src: g.src, url: g.url, w: g.w, h: g.h, bytes: g.bytes, subject: p.subject, issues: [...new Set(p.issues ?? [])], note: String(p.note ?? '').slice(0, 80) }] : [];
+  });
+  return photos.length >= sent.length * 0.75 ? photos : null;
+}
+
 /** The photo read, sorted into what may be judged and what may not. `faults` are the ones that count. */
 export function readPhotos(look) {
   const photos = (look?.ok ? look.photos ?? [] : [])
-    .filter((p) => !['graphic'].includes(p.subject))
+    // Readings from before December 22, 2026 filled in "other", with no note, for a photo the read had skipped.
+    .filter((p) => p.subject !== 'graphic' && !(p.subject === 'other' && !p.note))
     .map((p) => ({ ...p, faults: SPACES.includes(p.subject) ? (p.issues ?? []).filter((i) => FAULTS.includes(i) && !(p.src === 'site' && FINE_ON_SITE.includes(i))) : [] }));
   const spaces = photos.filter((p) => SPACES.includes(p.subject));
   return {

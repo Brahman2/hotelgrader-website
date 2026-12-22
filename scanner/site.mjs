@@ -43,8 +43,13 @@ const BOOK_WORDS = /\b(book( now| direct| a room| online| your stay)?|reserve( n
 const DATE_KEYS = ['arrive', 'arrival', 'checkin', 'check_in', 'check-in', 'datein', 'startdate', 'start_date', 'from', 'ci', 'arrivaldate', 'checkindate'];
 const SOCIAL = [['facebook', /(?:\/\/|\.)facebook\.com\/(?!sharer|share|tr\b|plugins|dialog|(?:about|privacy|policies|policy|legal|help|business|settings|ads|login|hashtag|events|groups|watch|people|profile\.php)\b)(?:pages?\/|p\/)?([^/?#]+)/i], ['instagram', /(?:\/\/|\.)instagram\.com\/(?!p\/|reels?\/|explore|stories|tv\/)([A-Za-z0-9._]{2,})/i], ['tiktok', /tiktok\.com\/(@[^/?#]+)/i],
   ['youtube', /youtube\.com\/((?:@|channel\/|c\/|user\/)[^/?#]+)/i], ['x', /(?:\/\/|\.)(?:twitter|x)\.com\/(?!intent|share|hashtag)([^/?#]+)/i], ['linkedin', /linkedin\.com\/(company\/[^/?#]+)/i], ['tripadvisor', /tripadvisor\.[a-z.]+\/(Hotel_Review[^?#]+)/i]];
-const SIGNUP_PROVIDERS = [[/list-manage\.com|mailchimp/i, 'Mailchimp'], [/klaviyo/i, 'Klaviyo'], [/constantcontact/i, 'Constant Contact'], [/revinate/i, 'Revinate'], [/cendyn/i, 'Cendyn'],
-  [/hsforms|hubspot/i, 'HubSpot'], [/navis/i, 'Navis'], [/campaignmonitor|createsend/i, 'Campaign Monitor'], [/flodesk/i, 'Flodesk'], [/sendinblue|brevo/i, 'Brevo']];
+const SIGNUP_PROVIDERS = [[/list-manage\.com|mailchimp/i, 'Mailchimp'], [/klaviyo/i, 'Klaviyo'], [/constantcontact|ctctcdn|ctct-inline-form/i, 'Constant Contact'], [/revinate/i, 'Revinate'], [/cendyn/i, 'Cendyn'],
+  [/hsforms|hubspot/i, 'HubSpot'], [/navis/i, 'Navis'], [/campaignmonitor|createsend/i, 'Campaign Monitor'], [/flodesk/i, 'Flodesk'], [/sendinblue|brevo/i, 'Brevo'], [/e2ma\.net|myemma/i, 'Emma'], [/ascent360/i, 'Ascent360']];
+// Words that say a frame, or the page behind a link, is an email signup.
+const SIGNUP_WORDS = 'news-?letter|\\be-?news\\b|subscrib|mailing[\\s_-]?list|e-?mail[\\s_-]?(sign|list|club|offers)|sign[\\s_-]?up[\\s_-]?form';
+const SIGNUP_NAME = new RegExp(SIGNUP_WORDS, 'i');
+// The same words standing on their own. Site builders carry settings such as "stockMailingListEnabled" on every page.
+const SIGNUP_HINT = new RegExp(`(?<![a-z])(${SIGNUP_WORDS})`, 'i');
 
 /** The page's text in the character set it says it uses: the header's, else the page's own, else UTF-8. */
 function decode(buf, type) {
@@ -168,17 +173,22 @@ function inScripts(root) {
     h1: /<h1[\s>]/i.test(code),
   };
 }
-/** Whether robots.txt keeps every crawler out of the whole site: a group for * that disallows / and allows nothing back. */
+/** Whether robots.txt keeps Google out of the whole site: its own group if there is one, else the group for everyone, disallows / and allows nothing back. */
 export function shutsOut(txt) {
-  let agents = [], naming = false;
-  const star = [];
+  let agents = [], naming = false, own = false;
+  const star = [], google = [];
   for (const line of txt.split(/\r\n?|\n/)) {
     const [k, ...v] = line.split('#')[0].split(':');
     const key = k.trim().toLowerCase(), value = v.join(':').trim();
-    if (key === 'user-agent') { if (!naming) agents = []; naming = true; agents.push(value); }
-    else if (key === 'allow' || key === 'disallow') { naming = false; if (agents.includes('*') && value) star.push(key + ' ' + value); }
+    if (key === 'user-agent') { if (!naming) agents = []; naming = true; agents.push(value.toLowerCase()); own ||= agents.includes('googlebot'); }
+    else if (key === 'allow' || key === 'disallow') {
+      naming = false;
+      if (value && agents.includes('*')) star.push(key + ' ' + value);
+      if (value && agents.includes('googlebot')) google.push(key + ' ' + value);
+    }
   }
-  return star.some((r) => /^disallow \/\*?$/.test(r)) && !star.some((r) => r.startsWith('allow'));
+  const rules = own ? google : star;
+  return rules.some((r) => /^disallow \/\*?$/.test(r)) && !rules.some((r) => r.startsWith('allow'));
 }
 // "Hotel", "schema:Hotel" and "https://schema.org/Hotel" are one type.
 const typesOf = (o) => [].concat(o['@type'] ?? []).map((t) => String(t).trim().replace(/^(https?:\/\/(www\.)?schema\.org\/|schema:)/i, ''));
@@ -372,10 +382,12 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   const sources = [...root.querySelectorAll('script[src], iframe[src], form[action]').map((e) => e.getAttribute('src') || e.getAttribute('action')), ...emailForms.map((f) => f.outerHTML)].join('\n');
   const provider = SIGNUP_PROVIDERS.find(([re]) => re.test(sources))?.[1] || '';
   const signupForm = emailForms.find((f) => /newsletter|subscribe|sign.?up|offers|updates|mailing|stay in touch|exclusive/i.test(f.outerHTML));
-  const SIGNUP = /newsletter|subscribe|sign[\s-]?up (here )?for|email (offers|sign|club|list)|mailing list|stay in the (know|loop)/i;
+  // A signup in a frame of its own: the frame's title, class or address says so.
+  const signupFrame = root.querySelectorAll('iframe').some((f) => SIGNUP_NAME.test(Object.values(f.attributes).join(' ')));
+  const SIGNUP = /newsletter|\be-?news\b|subscribe|sign[\s-]?up (here )?for|email (offers|sign|club|list)|mailing list|stay in the (know|loop)/i;
   // A bare "Sign up" could be for anything, so it counts only when the page says what it is for.
   const asksForEmail = /\b(sign[\s-]?up|join|register)\b[^.!?]{0,60}\b(offers?|updates?|specials?|news|deals|emails?|promotions?)\b|\bstay in touch\b/i.test(bodyText);
-  const signupLink = anchors.find((a) => SIGNUP.test(`${a.text} ${a.title}`)) ?? (asksForEmail ? anchors.find((a) => /^(sign[\s-]?up( now| here| today)?|join( now| us| the list)?)$/i.test(a.text)) : null);
+  const signupLink = anchors.find((a) => SIGNUP.test(`${a.text} ${a.title}`)) ?? anchors.find((a) => /^https?:/i.test(a.href) && SIGNUP_NAME.test(new URL(a.href).pathname)) ?? (asksForEmail ? anchors.find((a) => /^(sign[\s-]?up( now| here| today)?|join( now| us| the list)?)$/i.test(a.text)) : null);
   const pick = (re) => anchors.find((a) => hostOf(a.href) === siteHost && (re.test(a.text) || re.test(new URL(a.href).pathname)))?.href || '';
   const pages = {
     rooms: pick(/\b(rooms?|suites?|accommodations?|stay)\b/i),
@@ -402,7 +414,10 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
 
   const hidden = inScripts(root);
   hidden.reach ||= /data-cfemail|email-protection|data-mailbox/i.test(home.body);
-  hidden.signup ||= /newsletter|mailing list|sign[\s-]?up (to|for)|subscribe/i.test(bodyText);
+  // Any mention in the page's code is enough to stop us saying there is none. A script's own .subscribe() is not a mention.
+  hidden.signup ||= /sign[\s-]?up (to|for)/i.test(bodyText) || SIGNUP_HINT.test(home.body.replace(/[.\w]*subscribe\w*\s*\(/gi, '')) || /<input[^>]{0,400}type=["']?email/i.test(home.body);
+  hidden.reach ||= ld.some((o) => o.email) || anchors.some((a) => /^(connect|connect with us|get in touch|reach us|find us|email us|visit us)$/i.test(a.text));
+  hidden.phone ||= ld.some((o) => o.telephone) || /["']telephone["']\s*:\s*["'][^"']{6}/i.test(home.body);
 
   // ---- social profiles the hotel itself links to ----
   const social = {};
@@ -513,7 +528,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     schema,
     booking: { links: bookLinks.slice(0, 25), buttons: bookLinks.filter((l) => !l.inside).length, scripted: scripted.length, scriptedText: scripted[0] ?? '', ownPage, engine, engines, main, stale: stale.slice(0, 10), staleCount: stale.length, firstStep },
     contact: { phones: tel.slice(0, 4), emails: mail.slice(0, 4), page: pages.contact, phoneInText: showsPhone(bodyText) },
-    signup: { found: !!(signupForm || signupLink || provider), form: !!signupForm, link: signupLink?.href || '', provider },
+    signup: { found: !!(signupForm || signupFrame || signupLink || provider), form: !!signupForm, link: signupLink?.href || '', provider },
     chat: /\/\/[\w.-]*\b(?:intercom(?:cdn)?|driftt?|tawk|livechat(?:inc)?|zendesk|zdassets|usemessages|asksuite|quicktext|whistle|myma)\b/i.test(root.toString()),
     pages, social, robots, sitemap, access, media, inScripts: hidden,
     llms: { found: llmsFile.ok && !/<html/i.test(llmsFile.body) && llmsFile.body.trim().length > 20 },

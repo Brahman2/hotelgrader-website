@@ -6,3 +6,4 @@ export function readPhotos(look: unknown): {
 export function siteImages(look: unknown, media: unknown): {
   measured: number; widest: number | null; wide: boolean; heavy: any[];
 };
+export declare function photosFrom(answer: unknown, sent: { src: string; url: string; w: number | null; h: number | null; bytes: number }[]): object[] | null;

@@ -290,7 +290,11 @@ export async function runBatch(id, { secret, origin = '', deadlineMs = 12 * 60 *
 export async function requeue(id, statuses = ['skipped-cap', 'skipped-budget']) {
   const b = await getBatch(id);
   if (!b) return null;
-  for (const r of b.rows) if (statuses.includes(r.status)) r.status = 'queued';
+  for (const r of b.rows) {
+    if (!statuses.includes(r.status)) continue;
+    if (r.status.startsWith('skipped')) r.out = null; // it stopped part-way, so there is nothing to fall back on
+    r.status = 'queued';
+  }
   b.stoppedForCap = false;
   b.finishedAt = null;
   await saveBatch(b);

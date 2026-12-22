@@ -8,6 +8,7 @@ import { summarize } from '../netlify/lib/report.mjs';
 import { snapshotOf } from '../netlify/lib/monthly.mjs';
 import { outreachRow } from '../netlify/lib/outreach.mjs';
 import { consentFrom, eligible, eligibilityReason } from '../netlify/lib/contacts.mjs';
+import { unlinked } from '../netlify/lib/verify.mjs';
 
 const real = JSON.parse(readFileSync(new URL('./fixtures/halekulani-2026-12.json', import.meta.url)));
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -116,4 +117,11 @@ test('the email’s rate chart always shows the hotel’s own rate, even when it
   assert.match(report(r).html, /8 of 8 sites showed a lower rate than your own/);
   night.rates[0].rate = 650;
   assert.match(report(r).html, /No other site showed a lower rate than your own/);
+});
+
+test('a name in an email is never a link, and never turned away', () => {
+  assert.equal(unlinked('Mary St.John'), 'Mary St. John');
+  assert.equal(unlinked('J.R. Quill'), 'J. R. Quill');
+  assert.equal(unlinked('The St. Quillhaven Inn'), 'The St. Quillhaven Inn');
+  assert.equal(unlinked('win.example.com'), 'win. example. com');
 });

@@ -34,6 +34,18 @@ test('a limit holds for the window, then opens again', async () => {
   assert.equal(await allow('other', 'ann@example.com', rules, { store, now: at('12:00:00') }), true, 'and so is something else');
 });
 
+test('a window of minutes reaches back over midnight, and a day’s count starts again', async () => {
+  const store = memory();
+  const ask = (when, rules) => allow('code', 'ann@example.com', rules, { store, now: new Date(when) });
+  const short = [{ max: 2, minutes: 10 }];
+  assert.equal(await ask('2026-12-21T23:58:00Z', short), true);
+  assert.equal(await ask('2026-12-21T23:59:00Z', short), true);
+  assert.equal(await ask('2026-12-22T00:01:00Z', short), false, 'three minutes later is still the same ten minutes');
+  assert.equal(await ask('2026-12-22T00:01:00Z', [{ max: 2, minutes: 10 }, { max: 2 }]), false);
+  assert.equal(await ask('2026-12-22T00:01:00Z', [{ max: 2 }]), true, 'yesterday’s uses don’t count toward today');
+  assert.equal(await ask('2026-12-22T00:09:30Z', short), true, 'the first two are out of the window');
+});
+
 test('many at once get no more than the limit, and the first ones through keep their places', async () => {
   const store = memory({ slow: true });
   const got = await Promise.all(Array.from({ length: 40 }, () => allow('code', 'x', [{ max: 5 }], { store, now: at('10:00:00') })));

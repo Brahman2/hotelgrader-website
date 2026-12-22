@@ -13,6 +13,8 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const CODE_TTL_MS = 10 * 60 * 1000;
 
 export const clean = (v) => (typeof v === 'string' ? v.trim() : '');
+/** "St.John" and "evil.com" look alike. A space after the full stop is right for one, and stops mail apps making the other a link. */
+export const unlinked = (s) => s.replace(/\.(?=[^\s.])/g, '. ');
 
 export function sign(secret, ...parts) {
   return createHmac('sha256', secret).update(parts.join('|')).digest('hex');

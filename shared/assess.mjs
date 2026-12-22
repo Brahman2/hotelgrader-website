@@ -218,6 +218,8 @@ const METASEARCH = ['KAYAK', 'momondo', 'trivago', 'Tripadvisor', 'Wego', 'gosee
 const chanKey = (x) => norm(x).replace(/\b(com|net|ca|co|uk|deals)\b/g, '').replace(/ /g, '');
 /** The hotel's own rate among one night's: the one Google marks official, or one sold under the hotel's own name. */
 export const ownRate = (rates, names = []) => rates.find((r) => r.official) ?? rates.find((r) => names.some((n) => sameName(r.source, n))) ?? null;
+const NO_SITE = 'We couldn’t read your website this scan.';
+
 /** How many of the low reviews went unanswered, in words: "All 3", "2 of the 3". */
 export const ofLow = ({ low, lowUnanswered: n }) => (n < low ? `${n} of the ${low}` : low === 1 ? 'The one' : low === 2 ? 'Both' : `All ${low}`);
 
@@ -406,7 +408,7 @@ export function assess(audit, crawl = null, live = null) {
   } else {
     check('booking', 'engine',
       links ? (links.main ? 1 : 0) : null,
-      links ? (links.main ? `Booking links lead to ${links.engine || hostOf(links.main)}.` : 'No booking link was found on the home page.') : 'Your site wasn’t crawled this scan.',
+      links ? (links.main ? `Booking links lead to ${links.engine || hostOf(links.main)}.` : 'No booking link was found on the home page.') : NO_SITE,
       'Crawl of your home page', { when: links?.checked_at });
     check('booking', 'buttons',
       links && links.buttons != null ? (links.buttons > 0 ? staleScore(links.stale_buttons ?? 0, links.buttons) : 0) : null,
@@ -414,10 +416,10 @@ export function assess(audit, crawl = null, live = null) {
         ? (links.buttons > 0
           ? (links.stale_buttons > 0 ? `${links.stale_buttons} of ${links.buttons} booking buttons ${links.stale_buttons === 1 ? 'carries' : 'carry'} a check-in date that has already passed${staleDate ? ` (${niceDay(staleDate)})` : ''}.` : `${links.buttons} booking ${links.buttons === 1 ? 'button found, and it isn’t' : 'buttons found, none'} out of date.`)
           : 'No booking buttons found on the home page.')
-        : 'Your site wasn’t crawled this scan.',
+        : NO_SITE,
       'Crawl of your home page', { when: links?.checked_at });
-    check('booking', 'first-step', null, 'Your site wasn’t crawled this scan, so we had no booking link to open.', '');
-    check('booking', 'mobile-ready', null, 'Your site wasn’t crawled this scan.', '');
+    check('booking', 'first-step', null, 'We couldn’t read your website this scan, so we had no booking link to open.', '');
+    check('booking', 'mobile-ready', null, NO_SITE, '');
     check('booking', 'journey', null,
       'We don’t step through the booking engine yet, and we never make a booking to test one.', '');
   }
@@ -555,11 +557,13 @@ export function assess(audit, crawl = null, live = null) {
   const rvPool = rvSettled.length >= 10 ? rvSettled : rv?.reviews ?? [];
   const rvReplied = rvPool.filter((x) => x.reply).length;
   const rs = rv && rvPool.length >= 10
-    ? { total_reviews: rvPool.length, total_responded: rvReplied, response_rate: (rvReplied / rvPool.length) * 100, ours: true }
+    ? { total_reviews: rvPool.length, total_responded: rvReplied, response_rate: (rvReplied / rvPool.length) * 100, ours: true, aged: rvPool === rvSettled && rvSettled.length < rv.reviews.length }
     : sent?.response_stats;
+  const rsWhich = rs ? `${rs.total_responded === 0 ? 'None' : rs.total_responded} of the ${rs.total_reviews} newest reviews ${rs.aged ? 'that are at least a week old' : 'we read'}` : '';
+  const rsHave = rs?.total_responded === 0 || rs?.total_responded === 1 ? 'has' : 'have';
   check('reputation', 'responses',
     rs && rs.total_reviews >= 10 ? scale(rs.response_rate, [[0, 0], [25, 0.3], [50, 0.6], [80, 1]]) : null,
-    rs && rs.total_reviews >= 10 ? `${rs.total_responded} of the ${rs.total_reviews} most recent reviews we read had a reply (${Math.round(rs.response_rate)}%).` : 'Too few reviews read to tell.',
+    rs && rs.total_reviews >= 10 ? `${rsWhich} ${rsHave} a reply (${Math.round(rs.response_rate)}%).` : 'Too few reviews read to tell.',
     rs?.ours ? 'Your newest Google reviews, read by our scanner' : 'Recent Google and Tripadvisor reviews', rs?.ours ? { when: rv.fetchedAt } : {});
   // Themes grouped from our own review read when we have them, in the shape the grading API used.
   const th = live?.themes?.ok ? live.themes : null;
@@ -598,7 +602,7 @@ export function assess(audit, crawl = null, live = null) {
   const geoWhen = web ? web.fetchedAt : geo?.fetched_at;
   const geoCheck = (id, key, yes, no) => check('discovery', id,
     gc && gc[key] != null ? (gc[key] ? 1 : 0) : null,
-    gc && gc[key] != null ? (gc[key] ? yes : no) : web ? DRAWN : 'Your home page wasn’t read this scan.',
+    gc && gc[key] != null ? (gc[key] ? yes : no) : web ? DRAWN : NO_SITE,
     'Your home page', { when: geoWhen });
   // A page that calls itself a local business tells search engines something, but not that it is a hotel.
   const markup = !web || web.schema.lodging ? '' : web.schema.broken ? 'broken' : web.schema.types.includes('LocalBusiness') ? 'local' : '';
@@ -615,11 +619,11 @@ export function assess(audit, crawl = null, live = null) {
     const blocked = web.noindex || web.robots.blocksAll;
     check('discovery', 'crawlable',
       blocked ? 0 : web.sitemap.found ? 1 : web.sitemap.unsure ? null : 0.5,
-      blocked ? (web.noindex ? 'The home page tells search engines not to index it.' : 'robots.txt tells every search engine to stay out of the whole site.')
-        : web.sitemap.found ? `Nothing blocks search engines, and a sitemap lists ${web.sitemap.urls} ${web.sitemap.urls === 1 ? 'entry' : 'entries'}.` : web.sitemap.unsure ? 'Nothing blocks search engines. Your site didn’t answer when we asked for its sitemap, so this isn’t scored.' : 'Nothing blocks search engines, but no sitemap was found.',
+      blocked ? (web.noindex ? 'The home page tells search engines not to index it.' : 'robots.txt tells Google to stay out of the whole site.')
+        : web.sitemap.found ? `Nothing blocks Google, and a sitemap lists ${web.sitemap.urls} ${web.sitemap.urls === 1 ? 'entry' : 'entries'}.` : web.sitemap.unsure ? 'Nothing blocks Google. Your site didn’t answer when we asked for its sitemap, so this isn’t scored.' : 'Nothing blocks Google, but no sitemap was found.',
       'robots.txt and sitemap on your site', { when: web.fetchedAt });
   } else {
-    check('discovery', 'crawlable', null, 'Your site wasn’t crawled this scan.', '');
+    check('discovery', 'crawlable', null, NO_SITE, '');
   }
   // Searches without the hotel's name ("hotels in Honolulu"): where Google's own hotel list places you, in the
   // whole list and among hotels of your star class. Open web results go to OTAs and guides for nearly every
@@ -738,14 +742,20 @@ export function assess(audit, crawl = null, live = null) {
   const lp = shown.photos;
   const judged = shown.spaces;
   const flawed = shown.flawed;
-  const shotsMiss = shown.missing;
+  // We look at a handful of photos. When the website has a photo file named for a shot, the hotel has that shot.
+  const SHOT_FILES = { 'guest room': ['rooms'], bathroom: ['bathroom'], 'outside of the hotel': ['setting'], 'shared spaces': ['common', 'pool', 'dining', 'wellness', 'events'] };
+  const named = (shot) => (SHOT_FILES[shot] ?? []).some((k) => web?.media?.kinds?.[k] > 0);
+  const shotsMiss = shown.missing.filter((s) => !named(s));
+  const shotsNamed = shown.missing.filter(named);
+  const alsoNamed = (list) => (list.length ? ` Your site has photo files named for ${shotNames(list)}, so we don’t count ${list.length === 1 ? 'that' : 'those'} as missing.` : '');
   const SHOT = { 'guest room': 'a guest room', bathroom: 'a bathroom', 'outside of the hotel': 'the outside of the hotel', 'shared spaces': 'the shared spaces' };
   const shotNames = (list, or = false) => { const xs = list.map((x) => SHOT[x] ?? x); return or && xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs.at(-1)}` : joinNames(xs); };
   const lookWhen = look ? { when: look.fetchedAt } : {};
   check('media', 'coverage',
     lp.length >= 5 ? 1 - shotsMiss.length / shown.shots : null,
     lp.length >= 5
-      ? (shotsMiss.length ? `None of the ${lp.length} photos we read shows ${shotNames(shotsMiss, true)}.` : `The ${lp.length} photos we read show a guest room, a bathroom, the outside of the hotel and the shared spaces.`)
+      ? (shotsMiss.length ? `None of the ${lp.length} photos we read shows ${shotNames(shotsMiss, true)}.`
+        : `The ${lp.length} photos we read show ${shotNames(Object.keys(SHOT).filter((s) => !shown.missing.includes(s)))}.`) + alsoNamed(shotsNamed)
       : 'Not observed. Too few photos could be read this scan.',
     'Photo read of your Google listing and website', lookWhen);
   check('media', 'quality',
@@ -771,8 +781,9 @@ export function assess(audit, crawl = null, live = null) {
   // Past 30 we print "30 or more": page code can name one photo in ways we can't match up, so a large count runs high.
   check('media', 'site-count',
     // Without a gallery page we have only counted the home page, which says little about the rest of the site.
-    !md ? null : md.count >= 30 ? 1 : md.galleryRead && webSolid ? scale(md.count, [[0, 0], [5, 0.3], [15, 0.7], [30, 1]]) : null,
-    !md ? (web ? 'This reading of your site predates our photo count.' : 'Your site wasn’t read this scan.')
+    !md ? null : md.count >= 30 ? 1 : md.galleryRead && !md.galleryThin && webSolid ? scale(md.count, [[0, 0], [5, 0.3], [15, 0.7], [30, 1]]) : null,
+    !md ? (web ? 'This reading of your site predates our photo count.' : NO_SITE)
+      : md.galleryThin && md.count < 30 ? 'Your gallery page adds its photos after it loads, so we couldn’t count them. Not scored.'
       : webSolid || md.count >= 30
         ? `${md.count >= 30 ? '30 or more' : md.count} different ${md.count === 1 ? 'photo' : 'photos'} found on your home page${md.galleryRead ? ' and gallery page' : ''}.${md.galleryRead || md.count >= 30 ? '' : ' We saw no gallery page linked from it, so we can’t count the rest of your site. Not scored.'}`
         : 'Your site draws its photos with script, so we couldn’t count them.',
@@ -785,15 +796,16 @@ export function assess(audit, crawl = null, live = null) {
     datedWell ? scale(md.medianMonths, [[18, 1], [36, 0.5], [60, 0]]) : null,
     datedWell
       ? `Of the ${md.dated} photo files on your site that carry a date, half are from ${monthYear(md.medianDate)} or earlier${md.medianMonths > 0 ? `, ${nOf(md.medianMonths, 'month')} ago` : ''}. A site move can reset file dates, so the photos may be older than this.`
-      : !md ? 'Not read this scan.' : md.dated ? `Only ${md.dated} of the ${agePool} photo files we looked at ${md.dated === 1 ? 'carries' : 'carry'} a date, too few to say how old your photos are. Not scored.` : 'None of the photo files we looked at carries a date, so we can’t say how old they are. Not scored.',
+      : !md ? (web ? 'Not read this scan.' : NO_SITE) : md.dated ? `Only ${md.dated} of the ${agePool} photo files we looked at ${md.dated === 1 ? 'carries' : 'carry'} a date, too few to say how old your photos are. Not scored.` : 'None of the photo files we looked at carries a date, so we can’t say how old they are. Not scored.',
     'The photo files on your site', mediaWhen);
   const siteVideo = !!md && (md.video.tags + md.video.embeds + md.video.files > 0 || md.video.og);
   check('media', 'video',
-    siteVideo ? 1 : tabVideo ? 0.6 : md && webSolid ? 0 : null,
+    siteVideo ? 1 : tabVideo ? 0.6 : md && webSolid && !md.video.hint ? 0 : null,
     siteVideo ? `Video found on your site${md.video.hosts.length ? `, hosted on ${md.video.hosts.join(' and ')}` : ''}.${md.tour ? ' There is a virtual tour too.' : ''}`
       : tabVideo ? 'Your Google listing has video, but your own site has none on the pages we read.'
+        : md && webSolid && md.video.hint ? 'Your page’s code mentions a video, but we couldn’t see one, so this isn’t scored.'
         : md && webSolid ? `No video on the pages we read.${md.tour ? ' There is a virtual tour.' : ''}`
-          : md ? 'Your site is built by script, so we couldn’t look for video.' : 'Not read this scan.',
+          : md ? 'Your site is built by script, so we couldn’t look for video.' : web ? 'Not read this scan.' : NO_SITE,
     tabVideo && !siteVideo ? 'Google Maps' : mediaSrc, mediaWhen);
 
   // --- Page speed (4) ---
@@ -913,21 +925,21 @@ export function assess(audit, crawl = null, live = null) {
     const hid = web.inScripts ?? {};
     check('contact', 'phone',
       phone ? 1 : webSolid && !hid.phone ? 0 : null,
-      phone ? (c.phones.length ? 'A phone number is shown and can be tapped to call.' : 'A phone number is shown, but it isn’t a tap-to-call link.') : webSolid && !hid.phone ? 'No phone number was found on the home page.' : DRAWN,
+      phone ? (c.phones.length ? 'A phone number is shown and can be tapped to call.' : 'A phone number is shown, but it isn’t a tap-to-call link.') : webSolid && !hid.phone ? 'No phone number was found on the home page.' : hid.phone ? 'Your home page’s code holds a phone number, but we couldn’t see whether guests are shown it, so this isn’t scored.' : DRAWN,
       'Our crawl of your home page', { when: web.fetchedAt });
     const reach = c.emails.length > 0 || !!c.page || web.chat;
     check('contact', 'reach',
       reach ? 1 : webWords && !hid.reach ? 0 : null,
-      reach ? [c.page && 'A contact page is linked', c.emails.length && 'an email address is shown', web.chat && 'a chat tool is installed'].filter(Boolean).join(', ').replace(/^an /, 'An ').replace(/^a chat/, 'A chat') + '.' : webWords && !hid.reach ? 'No contact page, email address or chat was found on the home page.' : webWords ? DRAWN : webSolid ? OTHER_LANGUAGE : DRAWN,
+      reach ? [c.page && 'A contact page is linked', c.emails.length && 'an email address is shown', web.chat && 'a chat tool is installed'].filter(Boolean).join(', ').replace(/^an /, 'An ').replace(/^a chat/, 'A chat') + '.' : webWords && !hid.reach ? 'No contact page, email address or chat was found on the home page.' : webWords ? 'We saw signs of a way to get in touch, but couldn’t confirm it from the page, so this isn’t scored.' : webSolid ? OTHER_LANGUAGE : DRAWN,
       'Our crawl of your home page', { when: web.fetchedAt });
     check('contact', 'signup',
       web.signup.found ? 1 : webWords && !hid.signup ? 0 : null,
-      web.signup.found ? `An email signup is on the home page${web.signup.provider ? `, run through ${web.signup.provider}` : ''}.` : webWords && !hid.signup ? 'No email signup was found on the home page. That’s a choice, not a fault, if you don’t send email.' : webWords ? DRAWN : webSolid ? OTHER_LANGUAGE : DRAWN,
+      web.signup.found ? `An email signup is on the home page${web.signup.provider ? `, run through ${web.signup.provider}` : ''}.` : webWords && !hid.signup ? 'No email signup was found on the home page. That’s a choice, not a fault, if you don’t send email.' : webWords ? 'Your home page’s code mentions email or a newsletter, but we couldn’t see a signup, so this isn’t scored.' : webSolid ? OTHER_LANGUAGE : DRAWN,
       'Our crawl of your home page', { when: web.fetchedAt });
     check('contact', 'programme', null,
       'Private. It can’t be seen from outside, so it isn’t scored.', '');
   } else {
-    for (const id of ['phone', 'reach', 'signup']) check('contact', id, null, 'Your site wasn’t crawled this scan.', '');
+    for (const id of ['phone', 'reach', 'signup']) check('contact', id, null, NO_SITE, '');
     check('contact', 'programme', null, 'Private. It can’t be seen from outside, so it isn’t scored.', '');
   }
 
@@ -1135,7 +1147,7 @@ export function assess(audit, crawl = null, live = null) {
   if (leakage.length && direct) {
     const top = leakage[0];
     push({
-      id: 'leakage', type: 'investigate', fn: 'rates', points: 0.2 + 0.3 * Math.min(1, -top.diff / 0.25),
+      id: 'leakage', graded: false, type: 'investigate', fn: 'rates', points: 0.2 + 0.3 * Math.min(1, -top.diff / 0.25),
       title: `Find out how ${top.source} sells your rooms below your own rate`,
       next: `Ask your wholesale partners which of them supplies ${top.source}.`,
       evidence: `${leakage.length === 1 ? 'One site' : `${leakage.length} sites`} outside the major OTAs showed a rate below your own site. ${top.night ? `For ${niceDay(top.night)}: ` : ''}${leakage.filter((l) => l.night === top.night).slice(0, 4).map((l) => `${l.source} ${usd(l.rate)}`).join(', ')}, against your ${usd(top.direct)}. This is rate leakage. It isn’t part of your grade.`,
@@ -1255,7 +1267,7 @@ export function assess(audit, crawl = null, live = null) {
       id: 'responses', type: 'fix', fn: 'reputation', points: stake('reputation.responses'),
       title: 'Reply to more guest reviews',
       next: 'Answer the newest complaint first, then work back.',
-      evidence: `${rs.total_responded} of the ${rs.total_reviews} most recent reviews we read had a management reply (${Math.round(rs.response_rate)}%).`,
+      evidence: `${rsWhich} ${rsHave} a management reply (${Math.round(rs.response_rate)}%).`,
       why: 'Future guests read the replies too. An unanswered complaint stands as the last word.',
       outcome: 'Every new review answered within a few days, complaints first.',
       owner: 'General manager or front office manager', effort: 'Low, ongoing', confidence: 'Confirmed',
@@ -1323,7 +1335,7 @@ export function assess(audit, crawl = null, live = null) {
   const squatter = (serp?.top_results ?? []).find((r) => r.owner === 'other' && !tourism(r.domain) && r.position <= 3 && looksLikeHotel(r.title, audit.hotelName));
   if (squatter && rank === 1) {
     push({
-      id: 'brand-squatter', type: 'investigate', fn: 'discovery', points: 0.9,
+      id: 'brand-squatter', graded: false, type: 'investigate', fn: 'discovery', points: 0.9,
       title: `Check the ${squatter.domain} page that ranks for your name`,
       next: 'Open the page and check whether its rates and details are yours.',
       evidence: `Result #${squatter.position} for “${serp.query}” is “${squatter.title}” on ${squatter.domain}, which isn’t your site or a booking site.`,
@@ -1589,7 +1601,7 @@ export function assess(audit, crawl = null, live = null) {
     when: look.fetchedAt,
     // Listing photos are fetched at a set width, so only the website's own files have a size worth showing.
     photos: lp.map((p) => ({ n: p.n, src: p.src, url: p.url, w: p.src === 'site' ? p.w : null, subject: p.subject, issues: p.faults, note: p.note })),
-    missing: shotsMiss, missingText: shotNames(shotsMiss, true), flawed: flawed.length, read: lp.length, judged: judged.length,
+    missing: shotsMiss, missingText: shotNames(shotsMiss, true), shows: shotNames(Object.keys(SHOT).filter((s) => !shown.missing.includes(s))), flawed: flawed.length, read: lp.length, judged: judged.length,
     positioning: posn,
   } : null;
 

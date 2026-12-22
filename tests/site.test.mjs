@@ -9,7 +9,7 @@ const NOW = new Date('2026-12-22T06:00:00Z');
 const words = '<p>' + 'A small hotel by the river with twelve rooms and a garden. '.repeat(12) + '</p>';
 const html = (body, head = '') => `<!doctype html><html lang="en"><head><title>Hotel Test</title>${head}</head><body>${body}${words}</body></html>`;
 
-/** Run the crawl with the web replaced by `pages`: address → { body, bytes, type, status, url, to, down }. */
+/** Run the crawl with the web replaced by `pages`: address → { body, bytes, type, modified, status, url, to, down }. */
 async function crawl(pages, start = 'https://hotel.test.com/') {
   const real = globalThis.fetch;
   globalThis.fetch = async (u) => {
@@ -20,7 +20,7 @@ async function crawl(pages, start = 'https://hotel.test.com/') {
     const status = page.status ?? 200;
     return {
       ok: status < 300, status, url: page.url ?? String(u),
-      headers: { get: (k) => ({ 'content-type': page.type ?? 'text/html', location: page.to })[k.toLowerCase()] ?? null },
+      headers: { get: (k) => ({ 'content-type': page.type ?? 'text/html', location: page.to, 'last-modified': page.modified })[k.toLowerCase()] ?? null },
       arrayBuffer: async () => (page.bytes ?? new TextEncoder().encode(page.body ?? '')).buffer,
     };
   };
@@ -237,6 +237,9 @@ test('robots.txt shuts everyone out only when nothing is allowed back in', () =>
   assert.equal(shutsOut('User-agent: BadBot\nDisallow: /\n\nUser-agent: *\nDisallow: /admin'), false);
   assert.equal(shutsOut('User-agent: BadBot\nUser-agent: *\nDisallow: / # all of it'), true);
   assert.equal(shutsOut('User-agent: *\nDisallow: /\nAllow: /rooms'), false);
+  // Google follows its own group when there is one.
+  assert.equal(shutsOut('User-agent: *\nDisallow: /\n\nUser-agent: Googlebot\nDisallow: /admin'), false);
+  assert.equal(shutsOut('User-agent: *\nDisallow:\n\nUser-agent: Googlebot\nDisallow: /'), true);
 });
 
 test('an address in plain sight is a way to write, and a stray word is not a chat', async () => {
@@ -284,4 +287,57 @@ test('a film the page links to is a video, and photos that share one file name a
   const r = await crawl({ [HOME]: html(`<a href="https://www.youtube.com/watch?v=EPf0EqmW9u4">Watch our film</a>${[1, 2, 3, 4].map((n) => `<img src="https://images.test.com/content/v1/site/${n}/image-asset.jpeg" width="1200">`).join('')}`) });
   assert.equal(r.media.video.embeds, 1);
   assert.equal(r.media.count, 4);
+});
+
+test('an email signup is found however the page brings it in', async () => {
+  const at = async (body) => (await crawl({ 'https://hotel.test.com/': html(body) })).signup.found;
+  assert.equal(await at('<iframe title="Newsletter Signup Form" data-lazy-src="https://forms.example/new/12"></iframe>'), true);
+  assert.equal(await at('<iframe src="https://hotel.test.com/embed/newsletter.html"></iframe>'), true);
+  assert.equal(await at('<h4>EMAIL SIGNUP</h4><script src="https://app.e2ma.net/app2/audience/tts_signup/1/2/"></script>'), true);
+  assert.equal(await at('<a href="/join-enews">Join E-news</a>'), true);
+  assert.equal(await at('<a href="https://pms.example/newsletter/join.aspx?ID=5"><img src="/btn.jpg" alt=""></a>'), true);
+});
+
+test('a hint of a signup, a phone number or a way to write stops us saying there is none', async () => {
+  const bare = await crawl({ 'https://hotel.test.com/': html('<p>Welcome.</p><script>store.subscribe(() => render());</script>') });
+  assert.deepEqual([bare.signup.found, bare.inScripts.signup, bare.inScripts.phone, bare.inScripts.reach], [false, false, false, false]);
+  const hint = await crawl({ 'https://hotel.test.com/': html('<div id="mailing-list-popup"></div><a href="/connect">Connect</a><script type="application/ld+json">{"@type":"Hotel","telephone":"406.555.0142","email":"stay@test.com"}</script>') });
+  assert.deepEqual([hint.signup.found, hint.inScripts.signup, hint.inScripts.phone, hint.inScripts.reach], [false, true, true, true]);
+});
+
+test('a film in the background is a video, whoever plays it', async () => {
+  const at = async (body) => (await crawl({ 'https://hotel.test.com/': html(body) })).media.video;
+  for (const body of [
+    '<div class="video-bg" data-embed=https://player.vimeo.com/video/100200300?dnt=1></div>',
+    '<div class="wistia_embed wistia_async_abc123def4 volume=0"></div>',
+    '<div id="bg-video" data-spotlightr="MTIzNDU2Nw=="></div>',
+    '<script>var hero = { mediaType: "video", video: "<iframe src=\\"https://media.videopolis.com/1.0/api/getById/en/0a1b2c3d.html\\"></iframe>" };</script>',
+  ]) assert.ok((await at(body)).embeds > 0, body);
+  const warm = await at('<link rel="preconnect" href="https://player.vimeo.com">');
+  assert.deepEqual([warm.embeds, warm.hint], [0, false]);
+  assert.equal((await at('<div class="hero-video"></div>')).hint, true);
+});
+
+test('a gallery that fills itself after loading is not counted as a small one', async () => {
+  const empty = await crawl({ 'https://hotel.test.com/': html('<img src="/img/river-suite-one.jpg"><a href="/gallery">Gallery</a>'), 'https://hotel.test.com/gallery': html('<div class="gallery-grid"></div>') });
+  assert.equal(empty.media.galleryThin, true);
+  const files = Array.from({ length: 40 }, (_, i) => `'river-suite-${i + 1}.webp'`).join(', ');
+  const listed = await crawl({ 'https://hotel.test.com/': html('<img src="/img/lobby-by-the-river.jpg"><a href="/gallery">Gallery</a>'), 'https://hotel.test.com/gallery': html(`<script>const files = [${files}];</script>`) });
+  assert.equal(listed.media.galleryThin, false);
+  assert.equal(listed.media.count, 41);
+});
+
+test('a photo is as old as the earlier of its two dates', async () => {
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 7, 128, 0, 0, 4, 56, 8, 2, 0, 0, 0]);
+  const at = (y, n) => `https://hotel.test.com/uploads/${y}/03/river-suite-${n}.png`;
+  const pages = { 'https://hotel.test.com/': html([1, 2, 3, 4, 5, 6].map((n) => `<img src="${at(2021, n)}">`).join('')) };
+  for (const n of [1, 2, 3, 4, 5, 6]) pages[at(2021, n)] = { bytes: png, type: 'image/png', modified: 'Tue, 04 Nov 2025 10:00:00 GMT' };
+  const r = await crawl(pages);
+  assert.equal(r.media.dated, 6);
+  assert.equal(r.media.medianDate, '2021-03-15');
+});
+
+test('an empty photo address is not a photo', async () => {
+  const r = await crawl({ 'https://hotel.test.com/': html('<div data-bg=""></div><div style="background-image: url(#)"></div><img src="/img/lobby-by-the-river.jpg">') });
+  assert.equal(r.media.count, 1);
 });

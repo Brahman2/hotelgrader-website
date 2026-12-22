@@ -235,7 +235,7 @@ function PriorityCard({ p, n, kit }: { p: Priority; n: number; kit?: Kit }) {
           <Fact k="What we saw">{p.evidence}</Fact>
           <Fact k="Done when">{p.outcome}</Fact>
         </dl>
-        <p className="meta mt-3">{p.points >= 0.95 ? `Worth about ${Math.round(p.points)} ${Math.round(p.points) === 1 ? 'point' : 'points'} of the grade` : 'Worth under a point of the grade'} · Effort: {EFFORT[p.effortSize]} · {SURE[p.confidence]}</p>
+        <p className="meta mt-3">{p.graded === false ? 'Not part of the grade' : p.points >= 0.95 ? `Worth about ${Math.round(p.points)} ${Math.round(p.points) === 1 ? 'point' : 'points'} of the grade` : 'Worth under a point of the grade'} · Effort: {EFFORT[p.effortSize]} · {SURE[p.confidence]}</p>
         <details className="mt-3" onToggle={(e) => { const d = e.currentTarget; if (d.open && !d.dataset.printing) track('recommendation_open', { id: p.id }); }}>
           <summary className="disclose">Show the evidence</summary>
           <dl className="m-0 mt-2.5 space-y-2 text-ink-60">
@@ -708,7 +708,7 @@ function Photos({ a }: { a: Assessment }) {
     <div className="border-t border-edge px-5 sm:px-8 py-5">
       <div className="meta mb-1">The photos we read: the first on your Google listing, then your website’s main images</div>
       <p className="text-ink-60 text-[13.5px] mb-4 max-w-[72ch]">
-        {m.missing.length ? <>None shows <span className="grade--c">{m.missingText}</span>. </> : <>They show a guest room, a bathroom, the outside of the hotel and the shared spaces. </>}
+        {m.missing.length ? <>None shows <span className="grade--c">{m.missingText}</span>. </> : m.shows ? <>They show {m.shows}. </> : null}
         {m.flawed ? <><span className="grade--c">{m.flawed} of the {m.judged}</span> that show the hotel’s spaces may have a fault, marked below.</> : m.judged > 0 ? <>None of the {m.judged} that show the hotel’s spaces has an obvious fault.</> : null}
       </p>
       <ul className="list-none m-0 p-0 grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1444,7 +1444,8 @@ export default function Report({ audit, crawl = null, live = null, market, chang
 
   const { counts } = a;
   const { flag, hotelClass, classSource } = a.identity;
-  const unseen = a.functions.filter((f) => f.coverage < 1 && f.notYet && !f.brandRun);
+  // The checks that carry points and had nothing to go on this time. What we never check has its own line in each part.
+  const unseen = a.functions.filter((f) => !f.brandRun).map((f) => ({ ...f, missed: f.checks.filter((c) => c.earned == null && c.max > 0 && !c.notBuilt && !c.brandRun) })).filter((f) => f.missed.length);
   const hidden = counts.checks - counts.observed;
   const coded = kits.some((k) => k.id === 'web' && k.code?.length);
   // The charts that belong with a part sit inside that part.
@@ -1557,7 +1558,7 @@ export default function Report({ audit, crawl = null, live = null, market, chang
                     {unseen.map((f) => (
                       <li key={f.key} className="py-2.5 border-t border-edge text-[13.5px]">
                         <span className="font-medium">{f.name}</span> <span className="num text-ink-40">{pct(1 - f.coverage)} unseen</span>
-                        <p className="text-ink-60 mt-0.5">{f.notYet}</p>
+                        <p className="text-ink-60 mt-0.5">{[...new Set(f.missed.slice(0, 2).map((c) => c.observed))].join(' ')}{f.missed.length > 2 && ` And ${f.missed.length - 2} more, marked with a question mark in that part.`}</p>
                       </li>
                     ))}
                   </ul>

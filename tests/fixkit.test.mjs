@@ -287,7 +287,7 @@ test('a site shut to search engines comes first', () => {
   assert.match(to(kitsFor(r), 'web').body, /Confirmed\n1\. The home page carries a noindex tag/);
   r.crawl.noindex = false;
   r.crawl.robots.blocksAll = true;
-  assert.match(to(kitsFor(r), 'web').body, /Confirmed\n1\. exampleharbor\.example\/robots\.txt tells every search engine to stay out/);
+  assert.match(to(kitsFor(r), 'web').body, /Confirmed\n1\. exampleharbor\.example\/robots\.txt tells Google to stay out/);
 });
 
 test('small things alone still make a note, and a tag we couldn’t see on a scripted page makes none', () => {

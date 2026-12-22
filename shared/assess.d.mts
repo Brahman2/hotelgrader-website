@@ -62,6 +62,8 @@ export interface Priority {
   type: 'fix' | 'investigate' | 'operations';
   fn: string;
   points: number;
+  /** False when nothing in the grade depends on it; `points` then only sets its place in the list. */
+  graded?: false;
   title: string;
   evidence: string;
   why: string;
@@ -195,7 +197,7 @@ export interface Assessment {
     screenshot: string;
   } | null;
   /** The photo read: what each photo shows and any problem. Null until the read is in. */
-  media: { when: string; photos: { n: number; src: 'listing' | 'site'; url: string; w: number | null; subject: string; issues: string[]; note: string }[]; missing: string[]; missingText: string; flawed: number; read: number; judged: number; positioning: { suits: string; reasons: string[]; clarity: 'clear' | 'vague' | 'missing' } | null } | null;
+  media: { when: string; photos: { n: number; src: 'listing' | 'site'; url: string; w: number | null; subject: string; issues: string[]; note: string }[]; missing: string[]; missingText: string; shows: string; flawed: number; read: number; judged: number; positioning: { suits: string; reasons: string[]; clarity: 'clear' | 'vague' | 'missing' } | null } | null;
   prices: { night: string | null; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number; rows: Rate[]; ours: boolean; nights: NightPrices[]; rooms: { name: string; rate: number }[]; parity: ParityView; leakage: Leak[] } | null;
   headline: string;
   ai: { samples: { surface: string; query: string; mentioned: boolean | null; valid: boolean; when?: string; why: string; named: string[]; sources: string[] }[]; queries: string[] };
