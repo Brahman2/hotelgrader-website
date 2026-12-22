@@ -45,6 +45,14 @@ test('an engine on the hotel’s own address is named by its link', async () => 
   assert.equal(shr.booking.engine, 'SHR Windsurfer');
 });
 
+test('links to two booking engines name both, and a form at an address we can name isn’t a third', async () => {
+  const two = await crawl({ 'https://hotel.test.com/': html('<a href="https://be.synxis.com/?Hotel=11111&Chain=22222">Book now</a><a href="https://app.mews.com/distributor/abc">Book now</a>') });
+  assert.deepEqual([...two.booking.engines].sort(), ['Mews', 'Sabre SynXis']);
+  const one = await crawl({ 'https://hotel.test.com/': html('<a href="https://reservations.test.com/?chain=33333&hotel=4444">Reserve</a><form action="https://reservations.test.com/"><input name="arrive"></form>') });
+  assert.deepEqual(one.booking.engines, ['Sabre SynXis']);
+  assert.equal(one.booking.engine, 'Sabre SynXis');
+});
+
 test('a soft-brand hotel books on the brand’s site, but a link to the brand’s home page isn’t a booking link', async () => {
   const r = await crawl({ 'https://hotel.test.com/': html('<a href="https://www.marriott.com/reservation/availability.mi?propertyCode=ABCDE">Reserve today</a><a href="https://www.marriott.com/">Autograph Collection</a>') });
   assert.equal(r.booking.engine, 'Marriott');

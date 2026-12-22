@@ -247,3 +247,25 @@ test('broken hotel markup is reported as broken, not as missing', () => {
   assert.match(p.title, /^Fix the mistake/);
   assert.doesNotMatch(p.evidence, /carries no/);
 });
+
+test('links to two booking engines are reported as two, and cost nothing', () => {
+  const r = full();
+  r.crawl.booking.engines = ['Mews', 'Sabre SynXis'];
+  const a = run(r), c = find(a, 'booking', 'engine');
+  assert.match(c.observed, /two booking engines: Mews and Sabre SynXis/);
+  assert.equal(c.earned, 1);
+  assert.equal(a.identity.bookingEngine, 'Mews and Sabre SynXis');
+  // Readings saved before the crawler listed them, and pages with one engine, read as they always did.
+  for (const engines of [undefined, ['Sabre SynXis']]) {
+    r.crawl.booking.engines = engines;
+    assert.equal(find(run(r), 'booking', 'engine').observed, find(run(full()), 'booking', 'engine').observed);
+  }
+});
+
+test('a large photo count is given as "30 or more", a small one exactly', () => {
+  const r = full();
+  const says = (count) => { r.crawl.media = { ...r.crawl.media, count, galleryRead: true }; return find(run(r), 'media', 'site-count').observed; };
+  assert.match(says(416), /^30 or more different photos/);
+  assert.match(says(12), /^12 different photos/);
+  assert.match(says(1), /^1 different photo found/);
+});

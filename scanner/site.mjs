@@ -256,6 +256,12 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   }
   const coded = bookLinks.some((l) => l.engine) || ownPage?.engine ? null : engineIn(home.body, base, siteHost);
   const engineLinks = bookLinks.filter((l) => l.engine);
+  // A form posting to the same address as a link we can name is the same engine, though its own address doesn't say so.
+  const unnamed = (l) => l.engine === hostOf(l.url);
+  const nameAt = new Map(engineLinks.filter((l) => !unnamed(l)).map((l) => [hostOf(l.url), l.engine]));
+  for (const l of engineLinks) l.engine = nameAt.get(hostOf(l.url)) ?? l.engine;
+  // Two engines on one page: a sister hotel's, or one left over from an earlier provider. The report names both.
+  const engines = [...new Set(engineLinks.filter((l) => !unnamed(l)).map((l) => l.engine))];
   const engine = engineLinks.map((l) => l.engine).sort((a, b) => engineLinks.filter((l) => l.engine === b).length - engineLinks.filter((l) => l.engine === a).length)[0] || ownPage?.engine || coded?.engine || '';
   const worded = (l) => BOOK_WORDS.test(l.text);
   const main = (engineLinks.find((l) => !l.pastDate && !l.form && worded(l)) || engineLinks.find((l) => !l.pastDate && !l.form) || engineLinks[0]
@@ -435,7 +441,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     // The opening words of the home page, for the read of who the hotel is for.
     excerpt: bodyText.slice(0, 2500),
     schema,
-    booking: { links: bookLinks.slice(0, 25), buttons: bookLinks.filter((l) => !l.inside).length, scripted: scripted.length, scriptedText: scripted[0] ?? '', ownPage, engine, main, stale: stale.slice(0, 10), staleCount: stale.length, firstStep },
+    booking: { links: bookLinks.slice(0, 25), buttons: bookLinks.filter((l) => !l.inside).length, scripted: scripted.length, scriptedText: scripted[0] ?? '', ownPage, engine, engines, main, stale: stale.slice(0, 10), staleCount: stale.length, firstStep },
     contact: { phones: tel.slice(0, 4), emails: mail.slice(0, 4), page: pages.contact, phoneInText: /\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}/.test(bodyText) },
     signup: { found: !!(signupForm || signupLink || provider), form: !!signupForm, link: signupLink?.href || '', provider },
     chat: /intercom|drift\.com|tawk\.to|livechat|zendesk|hubspot.*conversations|asksuite|quicktext|whistle|myma\.ai/i.test(htmlLower),

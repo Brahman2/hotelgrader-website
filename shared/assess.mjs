@@ -341,9 +341,11 @@ export function assess(audit, crawl = null, live = null) {
   const staleScore = (stale, all) => (stale > 0 ? Math.min(0.8, 1 - 0.8 * Math.min(1, stale / all)) : 1);
   if (web) {
     const bk = web.booking;
+    const twoEngines = bk.engines?.length > 1;
     check('booking', 'engine',
       bk.main || bk.scripted || bk.engine ? 1 : webSolid ? 0 : null,
-      bk.main ? `Booking links lead to ${bk.engine || hostOf(bk.main)}.`
+      twoEngines ? `Booking links lead to ${bk.engines.length === 2 ? 'two' : bk.engines.length} booking engines: ${joinNames(bk.engines)}. That’s fine for a sister hotel. If one is left over from an earlier provider, take its links down.`
+        : bk.main ? `Booking links lead to ${bk.engine || hostOf(bk.main)}.`
         : bk.scripted ? `There is a “${bk.scriptedText || 'Book'}” button on your home page. A script runs it, so we couldn’t read where it leads.`
         : bk.engine ? `Your home page loads ${bk.engine}. A script does it, so we couldn’t read the link itself.` : webSolid ? 'No booking link was found in the home page.' : 'Your home page is built by script, so we couldn’t read its links.',
       'Our crawl of your home page', { when: web.fetchedAt });
@@ -708,12 +710,13 @@ export function assess(audit, crawl = null, live = null) {
   const mediaSrc = md?.galleryRead ? 'Our crawl of your home page and photo gallery' : 'Our crawl of your home page';
   const mediaWhen = { when: web?.fetchedAt };
   const tabVideo = (prof?.photoTabs ?? []).some((t) => /video/i.test(t));
+  // Past 30 we print "30 or more": page code can name one photo in ways we can't match up, so a large count runs high.
   check('media', 'site-count',
     // Without a gallery page we have only counted the home page, which says little about the rest of the site.
     !md ? null : md.count >= 30 ? 1 : md.galleryRead && webSolid ? scale(md.count, [[0, 0], [5, 0.3], [15, 0.7], [30, 1]]) : null,
     !md ? (web ? 'This reading of your site predates our photo count.' : 'Your site wasn’t read this scan.')
       : webSolid || md.count >= 30
-        ? `${md.count} different ${md.count === 1 ? 'photo' : 'photos'} found on your home page${md.galleryRead ? ' and gallery page' : ''}.${md.galleryRead || md.count >= 30 ? '' : ' We saw no gallery page linked from it, so we can’t count the rest of your site. Not scored.'}`
+        ? `${md.count >= 30 ? '30 or more' : md.count} different ${md.count === 1 ? 'photo' : 'photos'} found on your home page${md.galleryRead ? ' and gallery page' : ''}.${md.galleryRead || md.count >= 30 ? '' : ' We saw no gallery page linked from it, so we can’t count the rest of your site. Not scored.'}`
         : 'Your site draws its photos with script, so we couldn’t count them.',
     mediaSrc, mediaWhen);
   // File age: the server’s date for each photo file, or a date in its address. A floor, since a site move resets it.
@@ -940,7 +943,7 @@ export function assess(audit, crawl = null, live = null) {
     place: [audit.city, audit.state].filter(Boolean).join(', '),
     website: hostOf(site),
     mapsUrl: gbp?.google_maps_url ?? '',
-    bookingEngine: web?.booking.engine || links?.engine || '',
+    bookingEngine: (web?.booking.engines?.length > 1 ? joinNames(web.booking.engines) : web?.booking.engine) || links?.engine || '',
     /** Our comp-set model's guess at the hotel's class. Not an official star rating. */
     hotelClass: comp?.tier_label ?? '',
     /** 'google' when the class is Google's star class for the listing, 'model' when it is the grading API's guess. */
