@@ -216,3 +216,34 @@ test('a page marked up as a local business gets part of the credit for hotel mar
   const c = find(run(r), 'discovery', 'schema-hotel');
   assert.ok(c.earned > 0 && c.earned < 1, String(c.earned));
 });
+
+test('what a page draws by script is never called missing', () => {
+  const r = full();
+  Object.assign(r.crawl, { h1: [], signup: { found: false, form: false, link: '', provider: '' }, chat: false, contact: { phones: [], emails: [], page: '', phoneInText: false } });
+  const missing = run(r);
+  for (const [fn, id] of [['contact', 'phone'], ['contact', 'reach'], ['contact', 'signup'], ['discovery', 'h1']]) assert.equal(find(missing, fn, id).earned, 0, id);
+  r.crawl.inScripts = { phone: true, reach: true, signup: true, h1: true };
+  const drawn = run(r);
+  for (const [fn, id] of [['contact', 'phone'], ['contact', 'reach'], ['contact', 'signup'], ['discovery', 'h1']]) {
+    assert.equal(find(drawn, fn, id).earned, null, id);
+    assert.match(find(drawn, fn, id).observed, /drawn by script/);
+  }
+});
+
+test('the report never advises checking for a booking link it has just seen', () => {
+  const bare = { links: [], buttons: 0, staleCount: 0, stale: [], main: '', engine: '', firstStep: null, scripted: 0, scriptedText: '' };
+  const advice = (booking) => { const r = full(); Object.assign(r.crawl.booking, bare, booking); return run(r).priorities.some((p) => p.id === 'no-engine'); };
+  assert.equal(advice({}), true);
+  assert.equal(advice({ scripted: 1, scriptedText: 'Book' }), false);
+  assert.equal(advice({ engine: 'Amadeus iHotelier' }), false);
+});
+
+test('broken hotel markup is reported as broken, not as missing', () => {
+  const r = full();
+  Object.assign(r.crawl.schema, { lodging: null, types: ['WebPage'], broken: true });
+  const a = run(r);
+  assert.match(find(a, 'discovery', 'schema-hotel').observed, /doesn’t parse/);
+  const p = a.priorities.find((x) => x.id === 'schema');
+  assert.match(p.title, /^Fix the mistake/);
+  assert.doesNotMatch(p.evidence, /carries no/);
+});

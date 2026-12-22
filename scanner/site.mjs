@@ -26,7 +26,7 @@ const ENGINES = [
   [/resnexus\.com/i, 'ResNexus'], [/roomkeypms/i, 'RoomKeyPMS'], [/rmscloud\.com/i, 'RMS Cloud'], [/newbook\.cloud/i, 'Newbook'], [/ipms247\.com|ezeereservation/i, 'eZee'],
   [/staah\.(com|net)/i, 'STAAH'], [/eviivo\.com/i, 'eviivo'], [/freetobook\.com/i, 'freetobook'], [/hotelogix\./i, 'Hotelogix'], [/beds24\.com/i, 'Beds24'], [/simplebooking\./i, 'Simple Booking'],
   [/bookassist\./i, 'Bookassist'], [/netaffinity\./i, 'Net Affinity'], [/roiback\.com/i, 'Roiback'], [/omnibees\.com/i, 'Omnibees'], [/skipperhospitality\.com/i, 'Skipper'], [/iqwebbook\.com/i, 'IQware'],
-  [/triptease/i, 'Triptease'], [/bookdirect|book-direct|bookings?\.|reservations?\.|reserve\.|secure\.|^(book|res|be)\./i, ''],
+  [/bookdirect|book-direct|bookings?\.|reservations?\.|reserve\.|secure\.|^(book|res|be)\./i, ''],
 ];
 /** Engines that run on the hotel's own address, such as reservations.hotel.com. The rest of the link gives them away. */
 const ENGINE_MARKS = [
@@ -137,16 +137,34 @@ function pastDate(url, today) {
   return '';
 }
 
-/** Every JSON-LD object on the page, flattened through @graph. */
+/** Every JSON-LD object on the page, flattened through @graph, and the types named in blocks whose code doesn't parse. */
 function jsonLd(root) {
-  const out = [];
+  const items = [];
+  const broken = [];
   for (const s of root.querySelectorAll('script[type="application/ld+json"]')) {
+    // The text as written: a browser doesn't decode "&quot;" inside a script, and decoding it here would break good code.
+    const code = s.rawText.replace(/^\s*(\/\/\s*)?<!\[CDATA\[|(\/\/\s*)?\]\]>\s*$/g, '').trim();
     try {
-      const walk = (o) => { if (Array.isArray(o)) o.forEach(walk); else if (o && typeof o === 'object') { out.push(o); if (o['@graph']) walk(o['@graph']); } };
-      walk(JSON.parse(s.text));
-    } catch { /* malformed block: ignored, and counted below */ }
+      const walk = (o) => { if (Array.isArray(o)) o.forEach(walk); else if (o && typeof o === 'object') { items.push(o); if (o['@graph']) walk(o['@graph']); } };
+      walk(JSON.parse(code));
+    } catch { broken.push(...[...code.matchAll(/"@type"\s*:\s*\[?\s*"(\w+)"/g)].map((m) => m[1])); }
   }
-  return out;
+  return { items, broken };
+}
+/**
+ * What a page keeps inside its own scripts. One hotel site builder draws its whole footer that way, so the phone
+ * number, contact link and signup every visitor sees aren't in the HTML. We can't see what a script ends up
+ * showing, so this only ever turns "not found" into "couldn't tell". It never earns credit.
+ */
+function inScripts(root) {
+  const code = root.querySelectorAll('script').filter((s) => !s.getAttribute('src') && !/json/i.test(s.getAttribute('type') || '')).map((s) => s.rawText).join('\n')
+    .replace(/\\u003c/gi, '<').replace(/\\u003e/gi, '>').replace(/\\(["'`/])/g, '$1');
+  return {
+    phone: /["'(]tel:|\(?\b\d{3}\)?[ .-]{1,2}\d{3}[ .-]\d{4}\b/.test(code),
+    reach: /mailto:|["']\/[\w-]*contact[\w-]*\/?["']/i.test(code),
+    signup: /newsletter[^]{0,400}?placeholder["'`\s:=]{1,6}[^"'`]{0,20}e-?mail/i.test(code),
+    h1: /<h1[\s>]/i.test(code),
+  };
 }
 const typesOf = (o) => [].concat(o['@type'] ?? []).map(String);
 const LODGING = /^(Hotel|LodgingBusiness|Resort|Motel|Hostel|BedAndBreakfast|VacationRental|Campground)$/;
@@ -184,7 +202,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     filesAt = finalOrigin;
   }
   const meta = (sel) => tidy(root.querySelector(sel)?.getAttribute('content'));
-  const ld = jsonLd(root);
+  const { items: ld, broken: ldBroken } = jsonLd(root);
   const ldBlocks = root.querySelectorAll('script[type="application/ld+json"]').length;
   const scripts = root.querySelectorAll('script').length;
   // Read the visible words only: scripts and styles aren't content. This uses its own
@@ -281,6 +299,8 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
         amenities: has(lodging, 'amenityFeature'), checkin: has(lodging, 'checkinTime'), rating: has(lodging, 'aggregateRating') || has(lodging, 'starRating') },
     } : null,
     faq: ld.some((o) => typesOf(o).includes('FAQPage')),
+    // Hotel markup is on the page, but its code has a mistake in it and doesn't parse.
+    broken: !lodging && ldBroken.some((t) => LODGING.test(t)),
   };
 
   // ---- contact and email signup ----
@@ -419,7 +439,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     contact: { phones: tel.slice(0, 4), emails: mail.slice(0, 4), page: pages.contact, phoneInText: /\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}/.test(bodyText) },
     signup: { found: !!(signupForm || signupLink || provider), form: !!signupForm, link: signupLink?.href || '', provider },
     chat: /intercom|drift\.com|tawk\.to|livechat|zendesk|hubspot.*conversations|asksuite|quicktext|whistle|myma\.ai/i.test(htmlLower),
-    pages, social, robots, sitemap, access, media,
+    pages, social, robots, sitemap, access, media, inScripts: inScripts(root),
     llms: { found: llmsFile.ok && !/<html/i.test(llmsFile.body) && llmsFile.body.trim().length > 20 },
     fetchedAt,
   };

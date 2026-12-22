@@ -34,19 +34,19 @@ test('a booking button run by script is not reported as missing', async () => {
 });
 
 test('a link keeps "&currency=" as the page wrote it', async () => {
-  const r = await crawl({ 'https://hotel.test.com/': html('<a href="https://booking.test.com/?chain=24447&hotel=6771&currency=USD&amp;level=hotel">Book now</a>') });
-  assert.equal(r.booking.main, 'https://booking.test.com/?chain=24447&hotel=6771&currency=USD&level=hotel');
+  const r = await crawl({ 'https://hotel.test.com/': html('<a href="https://booking.test.com/?chain=11111&hotel=2222&currency=USD&amp;level=hotel">Book now</a>') });
+  assert.equal(r.booking.main, 'https://booking.test.com/?chain=11111&hotel=2222&currency=USD&level=hotel');
 });
 
 test('an engine on the hotel’s own address is named by its link', async () => {
-  const syn = await crawl({ 'https://hotel.test.com/': html('<a href="https://reservations.test.com/?chain=26634&hotel=29864">Reserve</a>') });
+  const syn = await crawl({ 'https://hotel.test.com/': html('<a href="https://reservations.test.com/?chain=33333&hotel=4444">Reserve</a>') });
   assert.equal(syn.booking.engine, 'Sabre SynXis');
-  const shr = await crawl({ 'https://hotel.test.com/': html('<a href="https://res.test.com/ibe/index.aspx?propertyID=13974">Check availability</a>') });
+  const shr = await crawl({ 'https://hotel.test.com/': html('<a href="https://res.test.com/ibe/index.aspx?propertyID=55555">Check availability</a>') });
   assert.equal(shr.booking.engine, 'SHR Windsurfer');
 });
 
 test('a soft-brand hotel books on the brand’s site, but a link to the brand’s home page isn’t a booking link', async () => {
-  const r = await crawl({ 'https://hotel.test.com/': html('<a href="https://www.marriott.com/reservation/availability.mi?propertyCode=PWMAK">Reserve today</a><a href="https://www.marriott.com/">Autograph Collection</a>') });
+  const r = await crawl({ 'https://hotel.test.com/': html('<a href="https://www.marriott.com/reservation/availability.mi?propertyCode=ABCDE">Reserve today</a><a href="https://www.marriott.com/">Autograph Collection</a>') });
   assert.equal(r.booking.engine, 'Marriott');
   assert.equal(r.booking.buttons, 1);
 });
@@ -82,8 +82,8 @@ test('robots.txt and the sitemap are read from where the site really is', async 
 });
 
 test('a heading that is a picture still counts by its alt text', async () => {
-  const r = await crawl({ 'https://hotel.test.com/': html('<h1><a href="/"><img src="/logo.png" alt="El Rey Court"></a></h1>') });
-  assert.deepEqual(r.h1, ['El Rey Court']);
+  const r = await crawl({ 'https://hotel.test.com/': html('<h1><a href="/"><img src="/logo.png" alt="Hotel Test"></a></h1>') });
+  assert.deepEqual(r.h1, ['Hotel Test']);
   const none = await crawl({ 'https://hotel.test.com/': html('<h1></h1>') });
   assert.deepEqual(none.h1, []);
 });
@@ -97,11 +97,11 @@ test('an email signup behind a plain "Sign up" counts only when the page says wh
 
 test('photos are not hidden by the town or the image service in their address', () => {
   for (const u of [
-    'https://flagstaff.littleamerica.com/wp-content/uploads/2021/08/flagstaff-Lobby-1440x809.jpg',
-    'https://sp-ao.shortpixel.ai/client/to_webp,q_glossy,ret_img,w_1440/https://www.mohonk.com/wp-content/uploads/2025/01/lake.jpg',
+    'https://flagstaff.hotel.com/wp-content/uploads/2021/08/flagstaff-Lobby-1440x809.jpg',
+    'https://sp-ao.shortpixel.ai/client/to_webp,q_glossy,ret_img,w_1440/https://www.hotel.com/wp-content/uploads/2025/01/lake.jpg',
     'https://hotel.com/img/iconic-rooftop.jpg', 'https://hotel.com/img/broken-arrowhead-suite.jpg',
   ]) assert.equal(isJunkImage(u), false, u);
-  for (const u of ['https://hotel.com/img/Hotel_Logo-White.png', 'https://hotel.com/icons/wifi.png', 'https://hotel.com/img/ElRey_Logo-01-min%20(1).png', 'https://www.tripadvisor.com/img/cdsi/award.png']) assert.equal(isJunkImage(u), true, u);
+  for (const u of ['https://hotel.com/img/Hotel_Logo-White.png', 'https://hotel.com/icons/wifi.png', 'https://hotel.com/img/Court_Logo-01-min%20(1).png', 'https://www.tripadvisor.com/img/cdsi/award.png']) assert.equal(isJunkImage(u), true, u);
   // An award in the caption is about the room. An award in the file name is a badge.
   assert.equal(isJunkImage('https://hotel.com/img/spa-pool.jpg', 'Our award-winning pool'), false);
 });
@@ -121,4 +121,30 @@ test('a gallery drawn by script is counted from the page’s code', async () => 
 test('a video given by a relative address is seen', async () => {
   const r = await crawl({ 'https://hotel.test.com/': html('<div data-video="/media/tour.mp4"></div>') });
   assert.equal(r.media.video.files, 1);
+});
+
+test('hotel markup with a mistake in its code is told apart from no markup', async () => {
+  const block = (code) => html('', `<script type="application/ld+json">${code}</script>`);
+  const good = await crawl({ 'https://hotel.test.com/': block('{"@type":"Hotel","name":"Hotel Test","description":"Rooms with a &quot;view&quot;"}') });
+  assert.equal(good.schema.lodging.name, 'Hotel Test');
+  assert.equal(good.schema.broken, false);
+  const missingComma = await crawl({ 'https://hotel.test.com/': block('{"@type":"Hotel","name":"Hotel Test"\n"url":"https://hotel.test.com/"}') });
+  assert.equal(missingComma.schema.lodging, null);
+  assert.equal(missingComma.schema.broken, true);
+  const none = await crawl({ 'https://hotel.test.com/': html('') });
+  assert.equal(none.schema.broken, false);
+});
+
+test('a footer drawn by script is noticed, and an ordinary page’s settings are not mistaken for one', async () => {
+  const drawn = await crawl({ 'https://hotel.test.com/': html('<script>window.footer = { news: { title: `Stay Connected` } }; window.footerNewsLetter = { title: `Join`, placeholder: `Email Address` }; window.info = "<a href=\\"tel:954-555-0100\\">call<\\/a> <a href=\\"mailto:info@test.com\\">write<\\/a><h1 style=\\"color:#fff\\">Hotel Test<\\/h1>";</script>') });
+  assert.deepEqual(drawn.inScripts, { phone: true, reach: true, signup: true, h1: true });
+  assert.equal(drawn.contact.phones.length, 0);
+  const plain = await crawl({ 'https://hotel.test.com/': html('<script>var settings = {"showUntilSignup":true,"restockNotificationsMailingListSignUpEnabled":false,"id":"8064612345"};</script>') });
+  assert.deepEqual(plain.inScripts, { phone: false, reach: false, signup: false, h1: false });
+});
+
+test('a video a script writes into the page is seen', async () => {
+  const r = await crawl({ 'https://hotel.test.com/': html('<script>var banner = { video: `<iframe width="560" height="315" src="https://www.youtube-nocookie.com/embed/EPf0EqmW9u4?autoplay=1"></iframe>` };</script><link rel="manifest" href="/site.webmanifest">') });
+  assert.equal(r.media.video.embeds, 1);
+  assert.equal(r.media.video.files, 0);
 });

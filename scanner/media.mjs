@@ -35,7 +35,7 @@ const JUNK_ALT = /\b(logos?|icons?|sprite|badge|arrows?|chevron|avatar|spinner|l
 const JUNK_DIR = /\/(icons?|logos?|sprites?|badges?|flags?|emojis?)\//i;
 const JUNK_HOST = /(^|\.)(tripadvisor\.[a-z.]+|facebook\.com|doubleclick\.net|bbb\.org|google-analytics\.com|googletagmanager\.com)$/i;
 const IMAGE_FILE = /\.(jpe?g|png|webp|avif)$/i;
-const VIDEO_HOST = /youtube\.com\/(embed|watch)|youtu\.be\/|player\.vimeo\.com|vimeo\.com\/\d|wistia\.(com|net)|fast\.wistia|vidyard\.com|brightcove|jwplayer|cloudinary\.com\/[^"']+\/video\//i;
+const VIDEO_HOST = /youtube(-nocookie)?\.com\/(embed|watch)|youtu\.be\/|player\.vimeo\.com|stream\.mux\.com|cloudflarestream\.com|vimeo\.com\/\d|wistia\.(com|net)|fast\.wistia|vidyard\.com|brightcove|jwplayer|cloudinary\.com\/[^"']+\/video\//i;
 const TOUR = /matterport\.com|my\.matterport|kuula\.co|cupix|360 ?(tour|view)|virtual tour|panoee|eyespy360|tourmkr|3dvista/i;
 
 const tidy = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -236,7 +236,9 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
 
   // Video and virtual tours anywhere on the pages we read.
   const html = `${homeHtml}\n${galleryHtml}`;
-  const frames = [home, gallery].filter(Boolean).flatMap((r) => r.querySelectorAll('iframe[src], iframe[data-src]').map((f) => f.getAttribute('src') || f.getAttribute('data-src') || ''));
+  // Frames in the page, and frames a script holds and writes in later: some builders keep the main video there.
+  const written = [...html.replace(/\\([/"'])/g, '$1').matchAll(/<iframe\b[^>]*?\ssrc=["']([^"']+)/gi)].map((m) => m[1]);
+  const frames = [...new Set([...[home, gallery].filter(Boolean).flatMap((r) => r.querySelectorAll('iframe[src], iframe[data-src]').map((f) => f.getAttribute('src') || f.getAttribute('data-src') || '')), ...written])];
   const videoTags = [home, gallery].filter(Boolean).reduce((n, r) => n + r.querySelectorAll('video').length, 0);
   const embeds = frames.filter((u) => VIDEO_HOST.test(u));
   const mp4 = new Set(html.replace(/\\\//g, '/').match(/[^"'\s()<>=,]+\.(mp4|webm|m3u8|mov)\b/gi) ?? []).size;

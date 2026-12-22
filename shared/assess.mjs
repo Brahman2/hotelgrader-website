@@ -342,9 +342,10 @@ export function assess(audit, crawl = null, live = null) {
   if (web) {
     const bk = web.booking;
     check('booking', 'engine',
-      bk.main || bk.scripted ? 1 : webSolid ? 0 : null,
+      bk.main || bk.scripted || bk.engine ? 1 : webSolid ? 0 : null,
       bk.main ? `Booking links lead to ${bk.engine || hostOf(bk.main)}.`
-        : bk.scripted ? `There is a “${bk.scriptedText || 'Book'}” button on your home page. A script runs it, so we couldn’t read where it leads.` : webSolid ? 'No booking link was found in the home page.' : 'Your home page is built by script, so we couldn’t read its links.',
+        : bk.scripted ? `There is a “${bk.scriptedText || 'Book'}” button on your home page. A script runs it, so we couldn’t read where it leads.`
+        : bk.engine ? `Your home page loads ${bk.engine}. A script does it, so we couldn’t read the link itself.` : webSolid ? 'No booking link was found in the home page.' : 'Your home page is built by script, so we couldn’t read its links.',
       'Our crawl of your home page', { when: web.fetchedAt });
     check('booking', 'buttons',
       bk.buttons > 0 ? staleScore(bk.staleCount, bk.buttons) : null,
@@ -550,19 +551,23 @@ export function assess(audit, crawl = null, live = null) {
     serp && serp.has_knowledge_panel != null ? (serp.has_knowledge_panel ? 'A knowledge panel appears on a search for your name.' : 'No knowledge panel appeared.') : 'Not searched this scan.',
     serpSrc, { when: serp?.checked_at });
   // Our own crawl is the better reading of the page when we have one.
+  const DRAWN = 'Your home page, or part of it, is drawn by script, so we couldn’t tell. Not scored.';
   const gc = web ? {
     schema_lodging: web.schema.lodging ? true : webSolid ? false : null,
-    h1_present: web.h1.length > 0 ? true : webSolid ? false : null,
+    h1_present: web.h1.length > 0 ? true : webSolid && !web.inScripts?.h1 ? false : null,
     meta_description: !!web.description,
     og_tags: !!(web.og.title || web.og.image),
   } : geo?.result?.checks ?? null;
   const geoWhen = web ? web.fetchedAt : geo?.fetched_at;
   const geoCheck = (id, key, yes, no) => check('discovery', id,
     gc && gc[key] != null ? (gc[key] ? 1 : 0) : null,
-    gc && gc[key] != null ? (gc[key] ? yes : no) : 'Your home page wasn’t read this scan.',
+    gc && gc[key] != null ? (gc[key] ? yes : no) : web ? DRAWN : 'Your home page wasn’t read this scan.',
     'Your home page', { when: geoWhen });
   // A page that calls itself a local business tells search engines something, but not that it is a hotel.
-  if (web && !web.schema.lodging && web.schema.types.includes('LocalBusiness')) {
+  const markup = !web || web.schema.lodging ? '' : web.schema.broken ? 'broken' : web.schema.types.includes('LocalBusiness') ? 'local' : '';
+  if (markup === 'broken') {
+    check('discovery', 'schema-hotel', 0.4, 'Hotel structured data is on your home page, but its code has a mistake in it and doesn’t parse, so search engines may not be able to read it.', 'Your home page', { when: geoWhen });
+  } else if (markup === 'local') {
     check('discovery', 'schema-hotel', 0.4, 'Your home page describes itself to search engines as a local business, not as a hotel.', 'Your home page', { when: geoWhen });
   } else geoCheck('schema-hotel', 'schema_lodging', 'Hotel structured data is present.', 'No Hotel or LodgingBusiness structured data on the home page.');
   geoCheck('h1', 'h1_present', 'The home page has a main heading.', 'The home page has no main (H1) heading.');
@@ -832,18 +837,20 @@ export function assess(audit, crawl = null, live = null) {
   if (web) {
     const c = web.contact;
     const phone = c.phones.length > 0 || c.phoneInText;
+    // Missing from the page's HTML, but its scripts hold one: the script probably shows it, so it isn't a fault.
+    const hid = web.inScripts ?? {};
     check('contact', 'phone',
-      phone ? 1 : webSolid ? 0 : null,
-      phone ? (c.phones.length ? 'A phone number is shown and can be tapped to call.' : 'A phone number is shown, but it isn’t a tap-to-call link.') : webSolid ? 'No phone number was found on the home page.' : 'We couldn’t read the page’s text.',
+      phone ? 1 : webSolid && !hid.phone ? 0 : null,
+      phone ? (c.phones.length ? 'A phone number is shown and can be tapped to call.' : 'A phone number is shown, but it isn’t a tap-to-call link.') : webSolid && !hid.phone ? 'No phone number was found on the home page.' : DRAWN,
       'Our crawl of your home page', { when: web.fetchedAt });
     const reach = c.emails.length > 0 || !!c.page || web.chat;
     check('contact', 'reach',
-      reach ? 1 : webSolid ? 0 : null,
-      reach ? [c.page && 'A contact page is linked', c.emails.length && 'an email address is shown', web.chat && 'a chat tool is installed'].filter(Boolean).join(', ').replace(/^an /, 'An ').replace(/^a chat/, 'A chat') + '.' : webSolid ? 'No contact page, email address or chat was found on the home page.' : 'We couldn’t read the page’s links.',
+      reach ? 1 : webSolid && !hid.reach ? 0 : null,
+      reach ? [c.page && 'A contact page is linked', c.emails.length && 'an email address is shown', web.chat && 'a chat tool is installed'].filter(Boolean).join(', ').replace(/^an /, 'An ').replace(/^a chat/, 'A chat') + '.' : webSolid && !hid.reach ? 'No contact page, email address or chat was found on the home page.' : DRAWN,
       'Our crawl of your home page', { when: web.fetchedAt });
     check('contact', 'signup',
-      web.signup.found ? 1 : webSolid ? 0 : null,
-      web.signup.found ? `An email signup is on the home page${web.signup.provider ? `, run through ${web.signup.provider}` : ''}.` : webSolid ? 'No email signup was found on the home page. That’s a choice, not a fault, if you don’t send email.' : 'We couldn’t read the page’s forms.',
+      web.signup.found ? 1 : webSolid && !hid.signup ? 0 : null,
+      web.signup.found ? `An email signup is on the home page${web.signup.provider ? `, run through ${web.signup.provider}` : ''}.` : webSolid && !hid.signup ? 'No email signup was found on the home page. That’s a choice, not a fault, if you don’t send email.' : DRAWN,
       'Our crawl of your home page', { when: web.fetchedAt });
     check('contact', 'programme', null,
       'Private. It can’t be seen from outside, so it isn’t scored.', '');
@@ -1133,7 +1140,7 @@ export function assess(audit, crawl = null, live = null) {
       proof: 'Tap the main “book” button on a phone and reach a date picker.',
     });
   }
-  if (web ? (webSolid && !web.booking.main) : (links && !links.main)) {
+  if (web ? (webSolid && !web.booking.main && !web.booking.scripted && !web.booking.engine) : (links && !links.main)) {
     push({
       id: 'no-engine', type: 'investigate', fn: 'booking', points: stake('booking.engine') * 0.7,
       title: 'Check that your home page links to your booking engine',
@@ -1186,9 +1193,10 @@ export function assess(audit, crawl = null, live = null) {
   if (gc && gc.schema_lodging === false) {
     push({
       id: 'schema', type: 'fix', fn: 'discovery', points: stake('discovery.schema-hotel'),
-      title: 'Add hotel structured data to your home page',
-      next: 'Send your website provider the block of code in this report.',
-      evidence: 'The home page carries no Hotel or LodgingBusiness structured data.',
+      title: markup === 'broken' ? 'Fix the mistake in your hotel structured data' : 'Add hotel structured data to your home page',
+      next: markup === 'broken' ? 'Ask your website provider to correct the block that is already there, or swap in the one in this report.' : 'Send your website provider the block of code in this report.',
+      evidence: markup === 'broken' ? 'Your home page has a Hotel block, but its code has a mistake in it and doesn’t parse.'
+        : markup === 'local' ? 'Your home page describes itself to search engines as a local business, not as a hotel.' : 'The home page carries no Hotel or LodgingBusiness structured data.',
       why: 'This is the block of code that tells Google and AI assistants, without guessing, your name, address, rating and amenities.',
       outcome: 'A Hotel block on the home page that passes Google’s Rich Results Test.',
       owner: 'Website provider', effort: 'Low', confidence: 'Confirmed',
@@ -1271,7 +1279,7 @@ export function assess(audit, crawl = null, live = null) {
       amenityFeature: [{ '@type': 'LocationFeatureSpecification', name: 'FILL IN one per amenity', value: true }],
     };
     example = {
-      finding: 'The home page carries no Hotel structured data.',
+      finding: markup === 'broken' ? 'The Hotel structured data on the home page doesn’t parse.' : markup === 'local' ? 'The home page is marked up as a local business, not as a hotel.' : 'The home page carries no Hotel structured data.',
       title: 'A starting block of hotel structured data',
       intro: 'This is a proposal, built only from facts the scan confirmed: your name, website, city and Google Maps listing. Everything marked FILL IN is yours to supply. We didn’t guess at amenities, times or your address.',
       code: `<script type="application/ld+json">\n${JSON.stringify(block, null, 2)}\n</script>`,
