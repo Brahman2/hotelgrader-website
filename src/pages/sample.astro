@@ -1,0 +1,24 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SampleReport from '../components/SampleReport.tsx';
+---
+
+<BaseLayout
+  title="Sample hotel report card · hotelgrader"
+  description="See a full hotelgrader report before you run your own: the grade, rates, reviews, nearby hotels and what to fix first. The hotel in it is made up."
+>
+  <section class="max-w-[1240px] mx-auto px-5 sm:px-8 py-10 sm:py-14">
+    <!-- Plain HTML and not hidden in print, so the page says what it is before any script runs and on paper. -->
+    <div class="panel px-5 sm:px-8 py-5 mb-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+      <p class="flex-1 min-w-[240px]">
+        <span class="font-semibold">Sample report.</span>
+        <span class="text-ink-60">The Marlow is a made-up hotel; every number here is an example. The hotels it’s compared with are made up too.</span>
+      </p>
+      <a href="/" class="btn btn--primary no-print">grade your hotel</a>
+    </div>
+    <SampleReport client:only="react" />
+    <noscript>
+      <p class="text-center text-ink-60 py-16">The sample report needs JavaScript turned on.</p>
+    </noscript>
+  </section>
+</BaseLayout>
