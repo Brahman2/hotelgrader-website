@@ -30,12 +30,15 @@ export function outcomeOf(scan) {
 
 // ---------- the record ----------
 
-const EMAIL = /[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[a-z]{2,}/gi;
+/** A list without one field of each item. */
+const without = (list, field) => (list ?? []).map(({ [field]: _, ...rest }) => rest);
 
 /**
  * The readings worth keeping, with everything about people taken out.
- *  - Reviews keep only the fields named here, so a reviewer's name or profile link can never slip in. The hotel's
- *    reply keeps its date and not its words, because replies greet guests by name.
+ *  - Guests' own words stay out: a grade never reads them, and the reviews aren't ours to archive. A review keeps only
+ *    the fields named here, so a name or profile link can't slip in either. A theme keeps its name and count without
+ *    the example phrase, and a search result loses Google's extract, which can quote a review.
+ *  - The hotel's reply keeps its date and not its words, because replies greet guests by name.
  *  - Email addresses found on the hotel's site are counted, not kept: some are a person's own.
  *  - The page's opening text, the screenshot and the ad libraries aren't graded, and are left out for size.
  */
@@ -47,14 +50,14 @@ export function evidenceOf({ base, crawl, live }) {
     base,
     crawl: crawl ? { ...site, ...(site.contact ? { contact: { ...site.contact, emails: (site.contact.emails ?? []).map(() => 'not kept') } } : {}) } : null,
     live: {
-      prices, rivals, search, ai, market, gbp, social, themes, look,
+      prices, rivals, ai, market, gbp, social, look,
+      search: search ? { ...search, results: without(search.results, 'snippet') } : null,
+      themes: themes ? { ...themes, positive: without(themes.positive, 'quote'), negative: without(themes.negative, 'quote') } : null,
       speed: speed ? run : null,
       reviews: reviews ? {
         ok: !!reviews.ok, fetchedAt: reviews.fetchedAt ?? null, source: reviews.source ?? '', total: reviews.total ?? null, replied: reviews.replied ?? null, more: !!reviews.more,
         reviews: (reviews.reviews ?? []).map((r) => ({
-          source: r.source, rating: r.rating ?? null, when: r.when ?? '', days: r.days ?? null, sub: r.sub ?? null,
-          text: String(r.text ?? '').replace(EMAIL, '(email removed)'),
-          reply: r.reply ? { when: r.reply.when ?? '' } : null,
+          source: r.source, rating: r.rating ?? null, when: r.when ?? '', days: r.days ?? null, sub: r.sub ?? null, reply: r.reply ? { when: r.reply.when ?? '' } : null,
         })),
       } : null,
     },

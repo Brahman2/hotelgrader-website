@@ -39,20 +39,26 @@ function memory(initial = {}) {
 }
 const broken = { get: async () => { throw new Error('down'); }, setJSON: async () => { throw new Error('down'); }, list: async () => { throw new Error('down'); } };
 
-// Twelve made-up reviews carrying things the collector shouldn't have kept, to prove the history drops them anyway.
+// Twelve made-up reviews, with names and links the collector wouldn't have kept, to prove the history drops them anyway.
+// Two are from this week, three are low and unanswered: losing an age, a rating or a reply changes what assess() says.
 const reviews = {
-  ok: true, error: '', searches: 2, fetchedAt: '2026-12-13T00:50:40.000Z', source: 'Google reviews, newest first', total: 12, replied: 6, more: true,
+  ok: true, error: '', searches: 2, fetchedAt: '2026-12-13T00:50:40.000Z', source: 'Google reviews, newest first', total: 12, replied: 5, more: true,
   reviews: Array.from({ length: 12 }, (_, i) => ({
-    source: 'Google', rating: 4 + (i % 2), when: `${i + 1} days ago`, days: i + 1, sub: { rooms: 4 },
+    source: 'Google', rating: i % 4 ? 5 : 3, when: i < 2 ? 'a day ago' : `${i} weeks ago`, days: i < 2 ? 1 : i * 7, sub: { rooms: 4 },
     text: `Review ${i}: the pool was lovely. Write to me at guest${i}@mail.example if you want more.`,
     user: { name: `Reviewer Surname${i}`, link: `https://www.google.com/maps/contrib/10000${i}`, thumbnail: `https://lh3.example/face${i}` },
     author: `Reviewer Surname${i}`,
-    reply: i % 2 ? { when: '1 day ago', text: `Dear Reviewer Surname${i}, thank you.` } : null,
+    reply: i > 1 && i % 2 ? { when: '1 day ago', text: `Dear Reviewer Surname${i}, thank you.` } : null,
   })),
 };
 const speed = {
   ok: true, fetchedAt: '2026-12-13T00:52:00.000Z', url: 'https://www.example-house.example/', screenshot: 'data:image/jpeg;base64,AAAA',
   mobile: { score: 91, fcp: 1200, lcp: 2100, tbt: 90, cls: 0.01, si: 2000, bytes: 1200000 }, desktop: { score: 97, fcp: 500, lcp: 900, tbt: 20, cls: 0.01, si: 700, bytes: 1200000 }, field: null,
+};
+const themes = {
+  ok: true, fetchedAt: '2026-12-13T00:53:00.000Z', read: 12,
+  positive: [{ theme: 'Pool', mentions: 9, quote: 'the pool was lovely' }],
+  negative: [{ theme: 'Parking', mentions: 5, quote: 'the pool was lovely but parking took a while', severity: 'serious' }],
 };
 const TOKEN = fixture.live.prices.hotel.token;
 
@@ -111,18 +117,28 @@ test('a record holds the grade, every check and the readings behind them', () =>
   for (const k of ['prices', 'rivals', 'search', 'gbp', 'reviews', 'market', 'social', 'speed', 'themes', 'look']) assert.ok(k in rec.evidence.live, `no ${k}`);
 });
 
-test('taking people out of the readings doesn’t change the grade, and a kept scan grades again the same', () => {
-  const scan = scanOf({ live: { speed } });
+test('a record holds none of the guests’ own words, and grades the same without them', () => {
+  const scan = scanOf({ live: { speed, themes } });
+  scan.live.search.results[0].snippet = 'One guest wrote: the pool was lovely.';
   const a = assess(scan.base, scan.crawl, scan.live);
+  // The words are in the scan and on its page, and the themes do count towards the grade.
+  for (const shown of [scan.live.reviews, scan.live.search, a.recent, a.themes]) assert.match(JSON.stringify(shown), /the pool was lovely/);
+  assert.ok(a.counts.observed > assess(scan.base, scan.crawl, { ...scan.live, themes: null }).counts.observed);
   const rec = copy(recordOf(scan, NOW)); // as it comes back from the store
-  assert.equal(rec.score, a.score);
-  assert.equal(rec.letter, a.letter);
-  assert.equal(rec.coverage, Math.round(a.coverage * 1000) / 1000);
-  assert.deepEqual(rec.checks.map((c) => [c.id, c.status, c.earned, c.max]), a.functions.flatMap((f) => f.checks.map((c) => [`${f.key}.${c.id}`, c.status, c.earned, c.max])));
+  assert.doesNotMatch(JSON.stringify(rec), /the pool was lovely/);
+  assert.deepEqual(rec.evidence.live.themes.negative, [{ theme: 'Parking', mentions: 5, severity: 'serious' }]);
+  // The record says what the visitor saw, and grading it again says the same, check by check.
   const again = regrade(rec);
-  assert.equal(again.score, a.score);
-  assert.equal(again.letter, a.letter);
-  assert.equal(again.counts.observed, a.counts.observed);
+  const marks = (x) => x.functions.flatMap((f) => f.checks.map((c) => [`${f.key}.${c.id}`, c.earned, c.max, c.status]));
+  assert.deepEqual(marks(again), marks(a));
+  assert.deepEqual(rec.checks.map((c) => [c.id, c.earned, c.max, c.status]), marks(a));
+  for (const x of [rec, again]) { assert.equal(x.score, a.score); assert.equal(x.letter, a.letter); }
+  // The page's figures about reviews are the same too. Only its example reviews are gone.
+  const figures = ({ recent: { rows, ...rest } }) => rest;
+  assert.deepEqual(figures(again), figures(a));
+  assert.equal(a.recent.lowUnanswered, 3);
+  assert.equal(again.recent.rows.length, 0);
+  assert.equal(rec.coverage, Math.round(a.coverage * 1000) / 1000);
 });
 
 test('a record holds no reviewer names, profile links, replies’ words or email addresses', () => {
@@ -132,9 +148,8 @@ test('a record holds no reviewer names, profile links, replies’ words or email
   assert.doesNotMatch(text, /@mail\.example|jane\.manager/);
   assert.doesNotMatch(text, /base64,AAAA/);
   const rec = recordOf(scanOf(), NOW);
-  assert.deepEqual(Object.keys(rec.evidence.live.reviews.reviews[1]).sort(), ['days', 'rating', 'reply', 'source', 'sub', 'text', 'when']);
-  assert.deepEqual(rec.evidence.live.reviews.reviews[1].reply, { when: '1 day ago' });
-  assert.match(rec.evidence.live.reviews.reviews[1].text, /the pool was lovely/);
+  assert.deepEqual(Object.keys(rec.evidence.live.reviews.reviews[3]).sort(), ['days', 'rating', 'reply', 'source', 'sub', 'when']);
+  assert.deepEqual(rec.evidence.live.reviews.reviews[3].reply, { when: '1 day ago' });
   // How many addresses the site shows is graded; the addresses aren't kept.
   assert.equal(rec.evidence.crawl.contact.emails.length, 1);
   assert.ok(!('excerpt' in rec.evidence.crawl));
@@ -226,7 +241,6 @@ test('page speed arriving after the scan is added to its record, and never makes
 test('two late readings at the same moment both end up in the record', async () => {
   const store = memory();
   await finishScan(TARGET, scanOf(), { store, now: NOW });
-  const themes = { ok: true, fetchedAt: '2026-12-13T00:53:00.000Z', read: 12, positive: [{ theme: 'Pool', mentions: 9, quote: '' }], negative: [] };
   await Promise.all([addReading(scanOf(), 'speed', speed, { store, now: NOW }), addReading(scanOf(), 'themes', themes, { store, now: NOW })]);
   const { live } = (await latest(TOKEN, { store })).evidence;
   assert.ok(live.speed?.ok && live.themes?.ok);
