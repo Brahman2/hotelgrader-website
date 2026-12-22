@@ -27,8 +27,15 @@ export const KINDS = [
   ['wellness', /\b(spa|massage|fitness|gym|wellness|sauna|yoga|treatment)\b/i],
   ['events', /\b(weddings?|meetings?|events?|ballroom|conference|banquet|boardroom)\b/i],
 ];
-const JUNK = /(logo|icon|sprite|favicon|badge|award|tripadvisor|trustyou|pixel|spacer|blank|placeholder|loader|spinner|arrow|flag|avatar|emoji|map-?pin|marker|payment|visa|mastercard|amex|qr-?code|captcha|1x1|transparent)/i;
-const VIDEO_HOST = /youtube\.com\/(embed|watch)|youtu\.be\/|player\.vimeo\.com|vimeo\.com\/\d|wistia\.(com|net)|fast\.wistia|vidyard\.com|brightcove|jwplayer|cloudinary\.com\/[^"']+\/video\//i;
+// Pictures that are furniture, not photos: logos, icons, card marks. These are matched as whole words, and only in
+// the file's own name, its folder and its alt text. Matched anywhere in the address, "flag" hides every photo of a
+// hotel in Flagstaff, and "pixel" hides every photo served by an image service called ShortPixel.
+const JUNK_NAME = /\b(logos?|logotype|icons?|ico|sprites?|favicon|badges?|awards?|tripadvisor|trustyou|pixel|spacer|blank|placeholder|loader|loading|spinner|arrows?|chevron|flags?|avatars?|emojis?|map ?pin|markers?|payments?|visa|mastercard|amex|qr ?code|captcha|1x1|transparent)\b/i;
+const JUNK_ALT = /\b(logos?|icons?|sprite|badge|arrows?|chevron|avatar|spinner|loader|placeholder|captcha|qr ?code|map ?pin|tripadvisor)\b/i;
+const JUNK_DIR = /\/(icons?|logos?|sprites?|badges?|flags?|emojis?)\//i;
+const JUNK_HOST = /(^|\.)(tripadvisor\.[a-z.]+|facebook\.com|doubleclick\.net|bbb\.org|google-analytics\.com|googletagmanager\.com)$/i;
+const IMAGE_FILE = /\.(jpe?g|png|webp|avif)$/i;
+const VIDEO_HOST = /youtube(-nocookie)?\.com\/(embed|watch)|youtu\.be\/|player\.vimeo\.com|stream\.mux\.com|cloudflarestream\.com|vimeo\.com\/\d|wistia\.(com|net)|fast\.wistia|vidyard\.com|brightcove|jwplayer|cloudinary\.com\/[^"']+\/video\//i;
 const TOUR = /matterport\.com|my\.matterport|kuula\.co|cupix|360 ?(tour|view)|virtual tour|panoee|eyespy360|tourmkr|3dvista/i;
 
 const tidy = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -46,12 +53,60 @@ function widest(srcset, base) {
   return best;
 }
 
+/**
+ * The photo behind an image service's address. Next.js, ShortPixel, Cloudflare and others put the original's address
+ * inside their own, so every photo on the page can share one path and look like a single picture.
+ */
+export function realImage(u) {
+  try {
+    const x = new URL(u);
+    const inner = x.searchParams.get('url') || x.searchParams.get('src') || x.searchParams.get('image');
+    if (inner && (/\/_(next|vercel)\/image/.test(x.pathname) || IMAGE_FILE.test(inner.split(/[?#]/)[0]))) return new URL(inner, x.origin).toString();
+    const wrapped = u.match(/^https?:\/\/[^/]+\/.*?(https?:\/{1,2}[^/].*)$/i);
+    if (wrapped) return wrapped[1].replace(/^(https?:)\/+/i, '$1//');
+    const cf = x.pathname.match(/^\/cdn-cgi\/image\/[^/]+\/(.+)$/);
+    if (cf) return new URL(`/${cf[1]}`, x.origin).toString();
+  } catch { /* not an address: use it as it is */ }
+  return u;
+}
+// Settings an image server takes. They change the size or format, not which photo it is.
+const SIZE_PARAM = /^(w|h|width|height|q|quality|fm|fit|auto|format|f|crop|dpr|v|ver|s|rect|resize|ssl|strip|sharp|scale|mode|anchor|rmode|t|ts|ixlib|ixid)$/i;
 /** One key per photo, so the same picture in three sizes counts once. */
-const photoKey = (u) => { try { const x = new URL(u); return (x.hostname + x.pathname).toLowerCase().replace(/-\d{2,4}x\d{2,4}(?=\.\w+$)/, '').replace(/@\dx(?=\.\w+$)/, '').replace(/\.(jpe?g|png|webp|avif)$/, ''); } catch { return u; } };
-const fileWords = (u) => { try { return decodeURIComponent(new URL(u).pathname.split('/').pop() ?? '').replace(/\.[a-z0-9]+$/i, '').replace(/[-_.+]+/g, ' '); } catch { return ''; } };
-const formatOf = (u) => (u.match(/\.(jpe?g|png|webp|avif|gif|svg)(?=$|[?#])/i)?.[1] ?? (u.match(/[?&](fm|format|f)=(webp|avif|jpe?g|png)/i)?.[2] ?? '')).toLowerCase().replace('jpeg', 'jpg');
+const photoKey = (u) => {
+  try {
+    const x = new URL(realImage(u));
+    // An address with no file name, such as /image?id=12, needs its other settings to tell photos apart.
+    const rest = IMAGE_FILE.test(x.pathname) ? '' : [...x.searchParams.entries()].filter(([k]) => !SIZE_PARAM.test(k)).map(([k, v]) => `${k}=${v}`).sort().join('&');
+    const path = x.pathname.toLowerCase().replace(/(\.(jpe?g|png|webp|avif))+$/, '').replace(/(-scaled|-\d{2,4}x\d{2,4}|@\dx|[-_]\d{3,4}w)+$/, '');
+    const name = path.split('/').pop();
+    // Image servers put the size in the folder, so the same file turns up at several addresses. A distinctive name is
+    // enough to know the photo; "1.jpg" or "hero.jpg" isn't, so those keep their whole address.
+    const distinct = name.length >= 9 && !/^(image|photo|img|hero|slide|slider|banner|gallery|header|background|bg)?[-_ ]?\d{0,4}$/.test(name);
+    return (distinct ? name : `${x.hostname.replace(/^www\./, '')}${path}`) + (rest ? `?${rest}` : '');
+  } catch { return u; }
+};
+const fileWords = (u) => { try { return decodeURIComponent(new URL(realImage(u)).pathname.split('/').pop() ?? '').replace(/\.[a-z0-9]+$/i, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_.+\s]+/g, ' ').trim(); } catch { return ''; } };
+/** Logos, icons and other furniture, by the picture's own name, folder or alt text. */
+export function isJunkImage(u, alt = '') {
+  try {
+    const x = new URL(realImage(u));
+    return JUNK_HOST.test(x.hostname) || JUNK_DIR.test(x.pathname) || JUNK_NAME.test(fileWords(u)) || JUNK_ALT.test(alt);
+  } catch { return true; }
+}
+/** Every photo address written anywhere in the page's code, including the ones a script puts on the page later. */
+function photosNamed(html, base) {
+  const keys = new Set();
+  const text = String(html ?? '').replace(/data:[^"')\s]+/g, '').replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+  for (const m of text.matchAll(/(?:https?:)?\/{1,2}[^\s"'()<>\\,]{3,400}?\.(?:jpe?g|png|webp|avif)(?![a-z0-9])/gi)) {
+    const u = abs(m[0], base);
+    if (!u || isJunkImage(u)) continue;
+    keys.add(photoKey(u));
+  }
+  return keys;
+}
+const formatOf = (u) => (realImage(u).match(/\.(jpe?g|png|webp|avif|gif|svg)(?=$|[?#])/i)?.[1] ?? (u.match(/[?&](fm|format|f)=(webp|avif|jpe?g|png)/i)?.[2] ?? '')).toLowerCase().replace('jpeg', 'jpg');
 /** A date in a photo's path, as WordPress and most CMSs file uploads: /2019/05/. */
-const pathDate = (u) => { const m = u.match(/\/(20[0-3]\d)[/-](0[1-9]|1[0-2])\//); return m ? `${m[1]}-${m[2]}-15` : ''; };
+const pathDate = (u) => { const m = realImage(u).match(/\/(20[0-3]\d)[/-](0[1-9]|1[0-2])\//); return m ? `${m[1]}-${m[2]}-15` : ''; };
 
 /** Every content photo on one parsed page. */
 export function photosOn(root, base) {
@@ -60,15 +115,16 @@ export function photosOn(root, base) {
     if (!/^https?:/i.test(url) || /^data:/i.test(url)) return;
     const fmt = formatOf(url);
     if (fmt === 'svg' || fmt === 'gif') return;
-    if (JUNK.test(url) || JUNK.test(alt)) return;
+    if (isJunkImage(url, alt)) return;
     if ((w && w < 150) || (h && h < 100)) return; // icons and thumbnails of other things
     out.push({ url, key: photoKey(url), w, alt: tidy(alt).slice(0, 120), words: `${alt} ${fileWords(url)}`, format: fmt, srcset, hero });
   };
   const imgs = root.querySelectorAll('img');
   imgs.forEach((img, i) => {
-    const set = img.getAttribute('srcset') || img.getAttribute('data-srcset') || (img.parentNode?.rawTagName?.toLowerCase() === 'picture' ? img.parentNode.querySelector('source[srcset]')?.getAttribute('srcset') : '') || '';
+    const source = img.parentNode?.rawTagName?.toLowerCase() === 'picture' ? img.parentNode.querySelector('source[srcset], source[data-srcset]') : null;
+    const set = [img.getAttribute('data-srcset'), img.getAttribute('data-lazy-srcset'), img.getAttribute('srcset'), source?.getAttribute('data-srcset'), source?.getAttribute('srcset')].find((s) => s && !/^\s*data:/i.test(s)) ?? '';
     const big = widest(set, base);
-    const src = img.getAttribute('data-src') || img.getAttribute('data-lazy-src') || img.getAttribute('data-original') || img.getAttribute('src') || '';
+    const src = ['data-src', 'data-lazy-src', 'data-lazy', 'data-original', 'data-flickity-lazyload', 'data-splide-lazy', 'src'].map((k) => img.getAttribute(k)).find(Boolean) ?? '';
     const url = big?.url || abs(src, base);
     const w = big?.w || parseInt(img.getAttribute('width') ?? '', 10) || 0;
     const h = parseInt(img.getAttribute('height') ?? '', 10) || 0;
@@ -79,6 +135,8 @@ export function photosOn(root, base) {
     const raw = el.getAttribute('data-bg') || el.getAttribute('data-background') || el.getAttribute('data-background-image') || (el.getAttribute('style') ?? '').match(/url\(\s*['"]?([^'")]+)['"]?\s*\)/i)?.[1] || '';
     if (raw) push(abs(raw, base), { alt: el.getAttribute('aria-label') || '', hero: true });
   }
+  // The same, set in the page's own style blocks.
+  for (const el of root.querySelectorAll('style')) for (const m of (el.text ?? '').matchAll(/url\(\s*['"]?([^'")\s]+\.(?:jpe?g|png|webp|avif)[^'")\s]*)['"]?\s*\)/gi)) push(abs(m[1], base));
   return out;
 }
 
@@ -153,6 +211,8 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
   const byKey = new Map();
   for (const p of [...onHome, ...onGallery]) if (!byKey.has(p.key)) byKey.set(p.key, p);
   const all = [...byKey.values()];
+  // Galleries drawn by script leave few pictures in the page itself, but their addresses are in its code.
+  const named = new Set([...byKey.keys(), ...photosNamed(homeHtml, base), ...photosNamed(galleryHtml, galleryUrl || base)]);
 
   // The real size of the home page's leading photos: the first few, and the widest by their own markup.
   const homeUnique = [...new Map(onHome.map((p) => [p.key, p])).values()];
@@ -176,10 +236,12 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
 
   // Video and virtual tours anywhere on the pages we read.
   const html = `${homeHtml}\n${galleryHtml}`;
-  const frames = [home, gallery].filter(Boolean).flatMap((r) => r.querySelectorAll('iframe[src], iframe[data-src]').map((f) => f.getAttribute('src') || f.getAttribute('data-src') || ''));
+  // Frames in the page, and frames a script holds and writes in later: some builders keep the main video there.
+  const written = [...html.replace(/\\([/"'])/g, '$1').matchAll(/<iframe\b[^>]*?\ssrc=["']([^"']+)/gi)].map((m) => m[1]);
+  const frames = [...new Set([...[home, gallery].filter(Boolean).flatMap((r) => r.querySelectorAll('iframe[src], iframe[data-src]').map((f) => f.getAttribute('src') || f.getAttribute('data-src') || '')), ...written])];
   const videoTags = [home, gallery].filter(Boolean).reduce((n, r) => n + r.querySelectorAll('video').length, 0);
   const embeds = frames.filter((u) => VIDEO_HOST.test(u));
-  const mp4 = (html.match(/https?:[^"'\s)]+\.(mp4|webm|m3u8)\b/gi) ?? []).length;
+  const mp4 = new Set(html.replace(/\\\//g, '/').match(/[^"'\s()<>=,]+\.(mp4|webm|m3u8|mov)\b/gi) ?? []).size;
   const ogVideo = /<meta[^>]+property=["']og:video/i.test(html);
 
   // A photo's format: what the server actually sent when we read it, else its address.
@@ -187,7 +249,8 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
   const fmt = (p) => sentType.get(p.url) || p.format;
   const formats = Object.fromEntries(['jpg', 'png', 'webp', 'avif'].map((f) => [f, all.filter((p) => fmt(p) === f).length]).filter(([, n]) => n > 0));
   return {
-    count: all.length,
+    count: named.size,
+    placed: all.length,
     onHome: homeUnique.length,
     onGallery: onGallery.length,
     galleryRead: !!gallery,
