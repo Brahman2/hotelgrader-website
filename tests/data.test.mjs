@@ -11,6 +11,7 @@ import { count, countOnce, countRead, flush, later, sumKeys, unitCosts, usage } 
 import { listFeedback, readFeedback, saveFeedback } from '../netlify/lib/feedback.mjs';
 import { eraseContact } from '../netlify/lib/erase.mjs';
 import { RULES, keptFrom, prune, pruneAll } from '../netlify/lib/retention.mjs';
+import { snapshotOf } from '../netlify/lib/monthly.mjs';
 
 globalThis.process ??= { env: {} };
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -139,6 +140,16 @@ test('a record holds none of the guests’ own words, and grades the same withou
   assert.equal(a.recent.lowUnanswered, 3);
   assert.equal(again.recent.rows.length, 0);
   assert.equal(rec.coverage, Math.round(a.coverage * 1000) / 1000);
+});
+
+test('a monthly snapshot holds none of the guests’ own words either, and is otherwise the same', () => {
+  const scan = scanOf({ live: { speed, themes } });
+  const a = assess(scan.base, scan.crawl, scan.live);
+  assert.match(a.priorities.find((p) => p.id === 'theme').evidence, /the pool was lovely/); // the page quotes a guest
+  const snap = snapshotOf({ hotel: 'Example House', city: 'Honolulu', state: 'HI' }, scan);
+  assert.doesNotMatch(JSON.stringify(snap), /the pool was lovely/);
+  assert.equal(snap.fixes.find((f) => f.id === 'theme').evidence, 'It came up 5 times in 10 recent reviews.');
+  assert.deepEqual([snap.score, snap.letter, snap.fixes.map((f) => f.id)], [a.score, a.letter, a.priorities.map((p) => p.id)]);
 });
 
 test('a record holds no reviewer names, profile links, replies’ words or email addresses', () => {

@@ -13,7 +13,7 @@ None of this reaches a grade. Scoring reads only what was observed about the hot
 | `meter-v1` | `<YYYY-MM-DD>/<random>.<counter>-<n>` or `<YYYY-MM-DD>/<hotel>.<step>-1` | Counts of scans, searches, model reads and emails. The counts are in the key. No personal data | 13 months |
 | `contacts` | A hash of the email address | Name, email, country, up to 5 hotels, consent, unsubscribed | Until deleted |
 | `monthly` | `settings`, `rescan-<YYYY-MM>`, `send-<YYYY-MM>` | The monthly program's settings, each re-scan's cost, and who each issue went to | Until deleted |
-| `monthly-snapshots` | `<scan key>/<YYYY-MM>` or `<scan key>/unlock-<YYYY-MM-DD>` | A hotel's grade and a few figures, for "what's changed" in the monthly email | Until deleted |
+| `monthly-snapshots` | `<scan key>/<YYYY-MM>` or `<scan key>/unlock-<YYYY-MM-DD>` | A hotel's grade, its fixes and a few figures, for "what's changed" in the monthly email | Until deleted |
 | `outreach` | `index`, `batch/<id>` | Uploaded batches and their results (see `outreach.md`) | Until deleted |
 
 `<scan key>` is `<hotel>_<city>_<state>` in lower case with hyphens. `<hotel>` is Google's listing id when the scan found one, so a hotel is one hotel however its name was typed. When it found none, it's the scan key.
@@ -29,7 +29,7 @@ Three small working stores: `scan-budget` (new hotels started each day), `alerts
 
 A finished scan leaves one record per hotel, day and method version (`netlify/lib/assessments.mjs`), unless its readings point to two different hotels. It's written after the visitor has their answer. Page speed, review themes and the photo read arrive later and are added to it. The day is when the prices were read. A second scan the same day replaces the first only if it observed at least as many checks.
 
-It holds nothing about visitors. Guests' own words are left out, because grading doesn't need them and their reviews aren't ours to archive: a review keeps its rating, its age and whether the hotel replied, and a theme keeps its name and count. Email addresses on a hotel's site are counted, not kept.
+It holds nothing about visitors. Guests' own words are left out, because grading doesn't need them and their reviews aren't ours to archive: a review keeps its rating, its age and whether the hotel replied, and a theme keeps its name and count. Monthly snapshots leave them out too. Email addresses on a hotel's site are counted, not kept.
 
 ```js
 const records = await history(hotelKey(token, { hotel, city, state })); // newest first; latest() gives one
