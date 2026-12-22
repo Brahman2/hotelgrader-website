@@ -64,6 +64,16 @@ export async function fetchSuggestions(
  * Hotels by name for the "which hotel?" chooser. Tries the search box's suggestions first, then our own
  * Maps lookup (/api/suggest, one search per name, cached a week) when those fail or come back empty.
  */
+/** A signal that stops when the caller cancels or after `ms`. (AbortSignal.any would do it, but Safari only has that from 17.4.) */
+export function stopAfter(ms: number, signal?: AbortSignal): AbortSignal {
+  const c = new AbortController();
+  const stop = () => c.abort();
+  const timer = setTimeout(stop, ms);
+  c.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
+  return c.signal;
+}
+
 export async function findHotels(query: string, signal?: AbortSignal): Promise<HotelSuggestion[]> {
   const first = await fetchSuggestions(query, signal).catch(() => [] as HotelSuggestion[]);
   if (first.length) return first;
@@ -200,7 +210,7 @@ export async function fetchScan(hotel: string, city: string, state: string, sign
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hotel, city, state, ...(pid ? { pid } : {}) }),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000),
+        signal: stopAfter(25000, signal),
       });
       if (!res.ok) return last;
       const scan = ((await res.json())?.scan ?? null) as OwnScan | null;
@@ -225,7 +235,7 @@ export async function fetchSpeed(hotel: string, city: string, state: string, sig
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hotel, city, state }),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(32000)]) : AbortSignal.timeout(32000),
+        signal: stopAfter(32000, signal),
       });
       if (!res.ok) return last;
       const body = await res.json();
@@ -246,7 +256,7 @@ export async function fetchLook(hotel: string, city: string, state: string, sign
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hotel, city, state }),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
+        signal: stopAfter(20000, signal),
       });
       if (!res.ok) return null;
       const body = await res.json();
@@ -266,7 +276,7 @@ export async function fetchThemes(hotel: string, city: string, state: string, si
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ hotel, city, state }),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(35000)]) : AbortSignal.timeout(35000),
+      signal: stopAfter(35000, signal),
     });
     if (!res.ok) return null;
     return (await res.json())?.themes ?? null;
@@ -287,8 +297,7 @@ export async function runAudit(
   signal?: AbortSignal,
   maxWait = 60000,
 ): Promise<Audit> {
-  const cap = AbortSignal.timeout(maxWait);
-  const stop = signal ? AbortSignal.any([signal, cap]) : cap;
+  const stop = stopAfter(maxWait, signal);
   try {
     const start = await fetch(`${HG_API}/api/analyze-hotel-async`, {
       method: 'POST',
@@ -305,7 +314,7 @@ export async function runAudit(
 
     while (!stop.aborted) {
       await sleep(2500);
-      stop.throwIfAborted();
+      if (stop.aborted) break;
       const res = await fetch(`${HG_API}/api/job-status/${started.job_id}`, { signal: stop });
       if (!res.ok) continue;
       const job = await res.json();
@@ -317,7 +326,7 @@ export async function runAudit(
     throw new Error('The scan timed out.');
   } catch (e) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    if (cap.aborted) throw new Error('The scan timed out.');
+    if (stop.aborted) throw new Error('The scan timed out.');
     throw e;
   }
 }
