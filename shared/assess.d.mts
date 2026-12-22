@@ -2,6 +2,7 @@
 
 export const METHOD_VERSION: string;
 export const MIN_COVERAGE: number;
+export const BIG_PART: number;
 export const CUTOFFS: [number, string][];
 export function letterFor(score: number | null | undefined): string;
 
@@ -18,6 +19,11 @@ export const FUNCTIONS: FunctionDef[];
 
 export type CheckStatus = 'pass' | 'partial' | 'fail' | 'unknown' | 'na';
 
+/** Who can change something. Names are in OWNERS (checks.mjs). */
+export type OwnerKey = 'gm' | 'revenue' | 'marketing' | 'web' | 'engine' | 'brand';
+/** direct: read straight from the source. sampled: true for the dates or questions tried. ai: an AI read, which can be wrong. */
+export type Reliability = 'direct' | 'sampled' | 'ai';
+
 export interface Check {
   id: string;
   label: string;
@@ -32,6 +38,12 @@ export interface Check {
   note?: string;
   /** True when the check reads the brand's website for a flagged hotel: shown, with no points. */
   brandRun?: boolean;
+  /** True for a check we have never built: listed as not assessed yet, with no points. */
+  notBuilt?: boolean;
+  owner?: OwnerKey;
+  /** Why a hotel should care, in one sentence. */
+  why?: string;
+  reliability?: Reliability;
 }
 
 export interface FunctionResult extends FunctionDef {
@@ -56,6 +68,16 @@ export interface Priority {
   effort: string;
   confidence: 'Confirmed' | 'Likely' | 'Needs checking';
   proof: string;
+  /** One line: what to do next. */
+  next: string;
+  /** The check it comes from, as part.id. */
+  check: string;
+  ownerKey: OwnerKey;
+  /** S an hour or two, M a few days or a supplier, L a project. */
+  effortSize: 'S' | 'M' | 'L';
+  /** How much of the grade it moves. */
+  impact: 'High' | 'Medium' | 'Low';
+  reliability: Reliability;
 }
 
 export interface Rate { rate: number; source: string; mine?: boolean; official?: boolean; freeCancel?: boolean | null; rooms?: { name: string; rate: number }[] }
@@ -82,10 +104,19 @@ export interface Assessment {
   graded: boolean;
   /** Share of the whole assessment that had evidence, weighted by importance, 0..1. */
   coverage: number;
+  /** partial: a letter is shown, but a big part went mostly unread. incomplete: no letter, and score is null. */
+  gradeState: 'full' | 'partial' | 'incomplete';
+  /** The big parts that went mostly unread, and why. */
+  gaps: { key: string; name: string; weight: number; why: string }[];
+  confidence: { level: 'High' | 'Medium' | 'Low'; why: string };
+  /** The 30-second version: up to three things to do, and one line on where the hotel stands ('' if there is no comp set). */
+  summary: { findings: { id: string; title: string; next: string; ownerKey: OwnerKey }[]; position: string };
+  /** Each stay we priced: whether the hotel's own rate showed, and how many other sites were selling it. */
+  availability: { night: string | null; nights: number; kind: string; own: boolean; sellers: number; state: 'listed' | 'own-missing' | 'no-rates' }[];
   functions: FunctionResult[];
   priorities: Priority[];
   strengths: { label: string; observed: string; fn: string; value: number }[];
-  identity: { name: string; flag: { parent: string; site: string } | null; place: string; website: string; mapsUrl: string; bookingEngine: string; hotelClass: string; classSource: 'google' | 'model'; flags: string[] };
+  identity: { name: string; flag: { parent: string; site: string } | null; softBrand: { name: string; parent: string } | null; place: string; website: string; mapsUrl: string; bookingEngine: string; hotelClass: string; classSource: 'google' | 'model'; flags: string[] };
   choice: {
     scenario: string;
     rows: { name: string; you: boolean; rating: number | null; reviews: number | null; rate: number | null; rateNote: string; why?: string }[];
@@ -166,7 +197,7 @@ export interface Assessment {
   prices: { night: string | null; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number; rows: Rate[]; ours: boolean; nights: NightPrices[]; rooms: { name: string; rate: number }[]; parity: ParityView; leakage: Leak[] } | null;
   headline: string;
   ai: { samples: { surface: string; query: string; mentioned: boolean | null; valid: boolean; when?: string; why: string; named: string[]; sources: string[] }[]; queries: string[] };
-  counts: { checks: number; observed: number };
+  counts: { checks: number; observed: number; needWork: number; brandRun: number; notBuilt: number };
 }
 
 export function assess(audit: unknown, crawl?: unknown, live?: unknown): Assessment;
