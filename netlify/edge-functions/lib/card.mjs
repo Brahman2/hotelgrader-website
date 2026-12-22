@@ -48,10 +48,11 @@ export function wrap(text, max) {
 /** The largest size at which the name fits: one line, then two, then three, and only then smaller letters. */
 export function fit(name, width) {
   const widest = Math.max(...name.split(' ').map((w) => w.length));
-  for (const size of [112, 96, 84, 72, 62, 54, 47, 42]) {
+  // Letter size, and the most lines at that size. Two lines a little smaller beat a last line with one word on it.
+  for (const [size, most] of [[112, 1], [96, 2], [84, 2], [72, 2], [62, 2], [58, 2], [62, 3], [54, 3], [47, 3], [42, 3]]) {
     const max = Math.floor(width / (size * ADVANCE));
     const lines = wrap(name, max);
-    if (widest <= max && lines.length <= (size > 100 ? 1 : size > 66 ? 2 : 3)) return { size, lines };
+    if (widest <= max && lines.length <= most) return { size, lines };
   }
   const max = Math.floor(width / (42 * ADVANCE));
   const lines = wrap(name, max);

@@ -227,6 +227,7 @@ test('the card is a 1200 x 630 PNG in ink, red pen and the brand colour, on pape
 test('a long name wraps, then shrinks, and never runs off the card', () => {
   assert.deepEqual(fit('The Marlow Hotel', 1032).lines, ['The Marlow Hotel']);
   assert.equal(fit('The Lighthouse Inn at Casco Bay', 1032).lines.length, 2);
+  assert.deepEqual(fit('Old Harbor Point Hotel and Conference Center at Casco Bay', 1032).lines, ['Old Harbor Point Hotel and', 'Conference Center at Casco Bay']);
   const names = [HOSTILE.long.slice(0, 120).trim(), 'M'.repeat(120), 'Old Harbor Point Hotel and Conference Center at Casco Bay', `${'W'.repeat(39)} `.repeat(3).trim()];
   for (const name of names) {
     const { size, lines } = fit(name, 1032);
