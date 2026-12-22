@@ -122,3 +122,23 @@ test('a video given by a relative address is seen', async () => {
   const r = await crawl({ 'https://hotel.test.com/': html('<div data-video="/media/tour.mp4"></div>') });
   assert.equal(r.media.video.files, 1);
 });
+
+test('hotel markup with a mistake in its code is told apart from no markup', async () => {
+  const block = (code) => html('', `<script type="application/ld+json">${code}</script>`);
+  const good = await crawl({ 'https://hotel.test.com/': block('{"@type":"Hotel","name":"Hotel Test","description":"Rooms with a &quot;view&quot;"}') });
+  assert.equal(good.schema.lodging.name, 'Hotel Test');
+  assert.equal(good.schema.broken, false);
+  const missingComma = await crawl({ 'https://hotel.test.com/': block('{"@type":"Hotel","name":"Hotel Test"\n"url":"https://hotel.test.com/"}') });
+  assert.equal(missingComma.schema.lodging, null);
+  assert.equal(missingComma.schema.broken, true);
+  const none = await crawl({ 'https://hotel.test.com/': html('') });
+  assert.equal(none.schema.broken, false);
+});
+
+test('a footer drawn by script is noticed, and an ordinary page’s settings are not mistaken for one', async () => {
+  const drawn = await crawl({ 'https://hotel.test.com/': html('<script>window.footer = { news: { title: `Stay Connected` } }; window.footerNewsLetter = { title: `Join`, placeholder: `Email Address` }; window.info = "<a href=\\"tel:954-555-0100\\">call<\\/a> <a href=\\"mailto:info@test.com\\">write<\\/a><h1 style=\\"color:#fff\\">Hotel Test<\\/h1>";</script>') });
+  assert.deepEqual(drawn.inScripts, { phone: true, reach: true, signup: true, h1: true });
+  assert.equal(drawn.contact.phones.length, 0);
+  const plain = await crawl({ 'https://hotel.test.com/': html('<script>var settings = {"showUntilSignup":true,"restockNotificationsMailingListSignUpEnabled":false,"id":"8064612345"};</script>') });
+  assert.deepEqual(plain.inScripts, { phone: false, reach: false, signup: false, h1: false });
+});
