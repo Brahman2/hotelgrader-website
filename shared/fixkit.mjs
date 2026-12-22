@@ -45,8 +45,12 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const list = (xs, last = 'and') => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${last} ${xs[xs.length - 1]}`);
 const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const uniq = (xs) => [...new Set(xs)];
-/** A phone number's last ten digits, for comparing numbers. */
-const lastTen = (p) => String(p ?? '').replace(/\D/g, '').slice(-10);
+const digits = (p) => String(p ?? '').replace(/\D/g, '').replace(/^0+/, '');
+/**
+ * Whether two phone numbers could be one number written two ways. A country code, a leading zero and an extension come
+ * and go between Google and a tap-to-call link, so eight digits in a row in common are enough.
+ */
+const sameNumber = (p, q) => { const [a, b] = [digits(p), digits(q)]; return a.includes(b.slice(-8)) || b.includes(a.slice(-8)); };
 /** Letters and digits only, without accents, for comparing names. */
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -346,9 +350,10 @@ function marketingFindings({ a, web, live, flag, failed, has, host, checks }) {
     });
   }
   // The number on Google against the tap-to-call ones on the hotel's own home page. A toll-free or tracking line is a
-  // fair reason to differ, so this never makes a note by itself. The crawl keeps four numbers: with four, one may be missing.
-  const phones = flag || web?.inScripts?.phone ? [] : (web?.contact?.phones ?? []).map(lastTen).filter((p) => p.length === 10);
-  if (!noPhone && phones.length && phones.length < 4 && lastTen(listing?.phone).length === 10 && !phones.includes(lastTen(listing.phone))) {
+  // fair reason to differ, so this never makes a note by itself. The crawl keeps four numbers: with four, one may be
+  // missing. It drops letters, so a number spelled as a word comes out too short to compare.
+  const phones = flag || web?.inScripts?.phone ? [] : web?.contact?.phones ?? [];
+  if (!noPhone && digits(listing?.phone).length > 6 && phones.length && phones.length < 4 && phones.every((p) => digits(p).length > 7 && !sameNumber(p, listing.phone))) {
     out.push({
       check: 'profiles.gbp-phone', sure: false, aside: true,
       saw: `Google shows our phone number as ${clean(listing.phone, 24)}. The home page’s tap-to-call ${plural(phones.length, 'number is', 'numbers are')} different.`,
@@ -681,8 +686,10 @@ function starterCode(x, checks) {
       text: `${swap ? `<!-- ${swap} -->\n` : ''}${jsonLd(hotelBlock(x))}`,
     });
   }
-  const wantsTitle = checks.has('brand.name-in-title');
-  const wantsText = checks.has('discovery.meta-desc');
+  // These suggestions are in English, so a page in another language gets the finding without them.
+  const english = x.web?.english !== false;
+  const wantsTitle = english && checks.has('brand.name-in-title');
+  const wantsText = english && checks.has('discovery.meta-desc');
   if (wantsTitle || wantsText) {
     const t = headText(x);
     out.push({
@@ -728,8 +735,8 @@ function hotelBlock(x) {
   const inUs = typeof where === 'object';
   // The block goes on the hotel's own site, so the site's number wins when Google shows a different one.
   const phones = web?.contact?.phones ?? [];
-  const phone = clean(h?.phone && (!phones.length || phones.some((p) => lastTen(p) === lastTen(h.phone))) ? h.phone : phones[0] ?? '', 24);
-  const ten = lastTen(phone);
+  const phone = clean(h?.phone && (!phones.length || phones.some((p) => sameNumber(p, h.phone))) ? h.phone : phones[0] ?? '', 24);
+  const us = phone.replace(/\D/g, '').match(/^1?([2-9]\d\d)([2-9]\d\d)(\d{4})$/);
   const offers = amenities(live).filter((m) => !NOT_AMENITY.test(m.name)).slice(0, 20);
   const social = uniq(Object.values(web?.social ?? {}).map((s) => webUrl(s?.url)).filter(Boolean)).slice(0, 6);
   const maps = webUrl(a.identity?.mapsUrl);
@@ -740,7 +747,7 @@ function hotelBlock(x) {
     url: webUrl(web?.finalUrl || h?.link).replace(/[?#].*$/, '') || (x.host ? `https://${x.host}/` : FILL),
     description: clean(web?.description, 300) || `${FILL}: one or two sentences about the hotel`,
     image: webUrl(web?.og?.image) || `${FILL}: the address of a photo on the site`,
-    telephone: ten.length === 10 && inUs ? `+1-${ten.slice(0, 3)}-${ten.slice(3, 6)}-${ten.slice(6)}` : phone || FILL,
+    telephone: inUs ? (us ? `+1-${us[1]}-${us[2]}-${us[3]}` : FILL) : phone || FILL,
     address: where || { '@type': 'PostalAddress', streetAddress: FILL, addressLocality: clean(audit?.city, 60) || FILL, addressRegion: clean(audit?.state, 40) || FILL, postalCode: FILL, addressCountry: FILL },
     ...(Number.isFinite(h?.lat) && Number.isFinite(h?.lng) ? { geo: { '@type': 'GeoCoordinates', latitude: h.lat, longitude: h.lng } } : {}),
     ...(maps ? { hasMap: maps } : {}),
