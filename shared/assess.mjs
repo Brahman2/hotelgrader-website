@@ -12,6 +12,9 @@
 //   - Every check is scored from a fact the scan observed. A check with no
 //     evidence is "unknown": it earns nothing and costs nothing, and it lowers
 //     the function's coverage instead of its score.
+//   - A check we have never built carries no points. It is listed as not assessed yet, so a full read of a
+//     hotel reads as full, and a low coverage always means we failed to see something this time.
+//   - What each check is called, what it is worth and who can fix it live in checks.mjs.
 //   - Each underlying issue has one owner. A missing page title counts under
 //     brand, not again under search.
 //   - Nothing here reads the API's own scores or its generated advice.
@@ -20,9 +23,10 @@
 // same code. Types are in assess.d.mts.
 
 import { pickSet, MIN_SET } from './compset.mjs';
-import { brandOf, BRAND_RUN_PARTS, BRAND_RUN_CHECKS } from './brands.mjs';
+import { brandOf, softBrandOf, BRAND_RUN_PARTS, BRAND_RUN_CHECKS } from './brands.mjs';
+import { CHECKS, FIXES } from './checks.mjs';
 
-export const METHOD_VERSION = '2.7';
+export const METHOD_VERSION = '2.8';
 
 /** Importance of each function, in points out of 100. */
 export const FUNCTIONS = [
@@ -45,8 +49,8 @@ export const FUNCTIONS = [
     covers: 'What the first photos on your Google listing and your website show, whether they are good enough to sell the room, whether your site’s images are sharp enough, how many photos your site has and how old the files are, and whether there is video.',
     notYet: 'Whether every room type has its own photos.' },
   { key: 'speed', name: 'Page speed', short: 'Speed', weight: 4,
-    covers: 'A lab test of your home page on a phone and on a desktop.',
-    notYet: 'Speed measured from real visitors.' },
+    covers: 'A lab test of your home page on a phone and on a desktop, and what Chrome measured for real visitors when there are enough of them.',
+    notYet: 'Pages other than the home page.' },
   { key: 'brand', name: 'Brand clarity', short: 'Brand', weight: 3,
     covers: 'Whether your name is used the same way on your site and your listing, and whether your home page tells a guest who the hotel suits and why to pick it.',
     notYet: 'Pages beyond the home page.' },
@@ -70,7 +74,9 @@ export function letterFor(score) {
 }
 
 /** Below this share of the assessment (by importance) we don't print a letter. */
-export const MIN_COVERAGE = 0.35;
+export const MIN_COVERAGE = 0.6;
+/** A part worth this many points or more that went mostly unread makes the grade a partial one. */
+export const BIG_PART = 10;
 
 // ---------- helpers ----------
 
@@ -274,7 +280,8 @@ export function assess(audit, crawl = null, live = null) {
   const meta = audit._meta ?? {};
   const when = meta.generatedAt ?? null;
   // The Google profile as the grading API read it, or the basics from our own listing read when it didn't.
-  const lh = px?.hotel ?? null;
+  // Kept even when no rates came back: a hotel sold out on both sampled dates still has a listing.
+  const lh = live?.prices?.ok ? live.prices.hotel ?? null : null;
   const gbp = evidence(audit, /^google business profile/i)
     ?? (lh ? { ours: true, has_phone: !!lh.phone, has_website: !!lh.link, website_url: lh.link, rating: lh.rating, review_count: lh.reviews, business_status: null, photo_count: lh.photos ?? null, photosFromListing: true, google_maps_url: '' } : null);
   const bp = meta.booking_pricing ?? evidence(audit, /rate parity/i);
@@ -305,30 +312,38 @@ export function assess(audit, crawl = null, live = null) {
   // points attached, so they neither help the grade nor count as something we failed to see.
   let flag = null;
   const brandRun = (fn, id) => !!flag && (BRAND_RUN_PARTS.includes(fn) || BRAND_RUN_CHECKS.includes(`${fn}.${id}`));
-  const check = (fn, id, label, max, earned, observed, source, extra = {}) => {
+  const check = (fn, id, earned, observed, source, extra = {}) => {
+    const def = CHECKS[`${fn}.${id}`] ?? { label: id, points: 0, owner: 'gm', reliability: 'direct', why: '' };
+    const about = { owner: def.owner, why: def.why, reliability: def.reliability };
+    // Never built: listed so nobody thinks we looked, with no points and no part in coverage.
+    if (def.notBuilt) {
+      add(fn, { id, label: def.label, max: 0, earned: null, status: 'na', observed, source: '', when: null, notBuilt: true, ...about });
+      return;
+    }
     if (brandRun(fn, id)) {
-      add(fn, { id, label, max: 0, earned: null, status: 'na', observed: `Run by ${flag.parent} on ${flag.site}, which the hotel doesn’t control. Not graded.`, source: '', when: extra.when ?? when, brandRun: true });
+      add(fn, { id, label: def.label, max: 0, earned: null, status: 'na', observed: `Run by ${flag.parent} on ${flag.site}, which the hotel doesn’t control. Not graded.`, source: '', when: extra.when ?? when, brandRun: true, ...about, owner: 'brand' });
       return;
     }
     const status = extra.status ?? (earned == null ? 'unknown' : earned >= 0.85 ? 'pass' : earned >= 0.5 ? 'partial' : 'fail');
-    add(fn, { id, label, max, earned: earned == null ? null : Math.max(0, Math.min(1, earned)), status, observed, source, when: extra.when ?? when, note: extra.note });
+    // Doesn't apply to this hotel: no points, so it can't lower coverage either.
+    add(fn, { id, label: def.label, max: status === 'na' ? 0 : def.points, earned: earned == null ? null : Math.max(0, Math.min(1, earned)), status, observed, source, when: extra.when ?? when, note: extra.note, ...about });
   };
 
-  // --- Website and booking path (21) ---
+  // --- Website and booking path (19) ---
   const site = gbp?.website_url || links?.website_url || '';
   flag = brandOf(site);
   const staleDate = (links?.stale ?? []).map((x) => x.checkin).filter(Boolean)[0] ?? '';
-  check('booking', 'site-linked', 'Your Google profile links to your website', 5,
+  check('booking', 'site-linked',
     gbp ? (gbp.has_website ? 1 : 0) : null,
     gbp ? (gbp.has_website ? `Links to ${hostOf(site) || 'your site'}.` : 'No website link on the profile.') : 'Profile not read this scan.',
     'Google Business Profile');
   if (web) {
     const bk = web.booking;
-    check('booking', 'engine', 'A booking link is on your home page', 10,
+    check('booking', 'engine',
       bk.main ? 1 : webSolid ? 0 : null,
       bk.main ? `Booking links lead to ${bk.engine || hostOf(bk.main)}.` : webSolid ? 'No booking link was found in the home page.' : 'Your home page is built by script, so we couldn’t read its links.',
       'Our crawl of your home page', { when: web.fetchedAt });
-    check('booking', 'buttons', 'Booking buttons open on a usable date', 15,
+    check('booking', 'buttons',
       bk.buttons > 0 ? (bk.staleCount > 0 ? 0.3 : 1) : null,
       bk.buttons > 0
         ? (bk.staleCount > 0 ? `${bk.staleCount} of ${bk.buttons} booking links ${bk.staleCount === 1 ? 'opens' : 'open'} the booking engine on a date that has already passed${bk.stale[0]?.pastDate ? ` (${niceDay(bk.stale[0].pastDate)})` : ''}.` : `${bk.buttons} booking links found, none set to a past date.`)
@@ -338,7 +353,7 @@ export function assess(audit, crawl = null, live = null) {
     // A link to the engine's bare address, with no hotel in it, is finished by script when a guest picks dates.
     // An error from that address says nothing about whether guests can book.
     const fsBare = !!fs && !fs.ok && (() => { try { const u = new URL(fs.url); return u.pathname.length <= 1 && !u.search; } catch { return false; } })();
-    check('booking', 'first-step', 'The booking engine answers', 15,
+    check('booking', 'first-step',
       !fs || fs.blocked || fsBare ? null : fs.ok ? 1 : 0,
       !fs ? 'Not checked: no link to an outside booking engine was found.'
         : fsBare ? `Your booking link points at ${hostOf(fs.url)} with no hotel or dates in it, so the page adds those when a guest searches. We can’t follow that step, so this isn’t scored.`
@@ -346,18 +361,18 @@ export function assess(audit, crawl = null, live = null) {
           : fs.ok ? `${fs.finalHost} loaded in ${(fs.ms / 1000).toFixed(1)} seconds.`
             : `The booking link answered with an error${fs.status ? ` (${fs.status})` : ''}.`,
       'Our visit to the first page of your booking engine', { when: web.fetchedAt });
-    check('booking', 'mobile-ready', 'The page is set up for phone screens', 5,
+    check('booking', 'mobile-ready',
       web.viewport ? 1 : 0,
       web.viewport ? 'The page declares a mobile layout.' : 'The page doesn’t declare a mobile layout, so phones may show the desktop page shrunk down.',
       'Our crawl of your home page', { when: web.fetchedAt });
-    check('booking', 'journey', 'Inside the booking engine: rooms, dates, fees, policies, checkout', 50, null,
-      'Not observed. We open the first page of the booking engine and stop. We never enter guest details or make a booking.', '');
+    check('booking', 'journey', null,
+      'We open the first page of the booking engine and stop. We never enter guest details or make a booking.', '');
   } else {
-    check('booking', 'engine', 'A booking engine is reachable from your site', 10,
+    check('booking', 'engine',
       links ? (links.main ? 1 : 0) : null,
       links ? (links.main ? `Booking links lead to ${links.engine || hostOf(links.main)}.` : 'No booking link was found on the home page.') : 'Your site wasn’t crawled this scan.',
       'Crawl of your home page', { when: links?.checked_at });
-    check('booking', 'buttons', 'Booking buttons work', 15,
+    check('booking', 'buttons',
       links && links.buttons != null ? (links.buttons > 0 ? (links.stale_buttons > 0 ? 0.3 : 1) : 0) : null,
       links && links.buttons != null
         ? (links.buttons > 0
@@ -365,15 +380,17 @@ export function assess(audit, crawl = null, live = null) {
           : 'No booking buttons found on the home page.')
         : 'Your site wasn’t crawled this scan.',
       'Crawl of your home page', { when: links?.checked_at });
-    check('booking', 'journey', 'The booking engine itself: rooms, dates, fees, policies, checkout', 70, null,
-      'Not observed. We don’t step through the booking engine yet, and we never make a booking to test one.', '');
+    check('booking', 'first-step', null, 'Your site wasn’t crawled this scan, so we had no booking link to open.', '');
+    check('booking', 'mobile-ready', null, 'Your site wasn’t crawled this scan.', '');
+    check('booking', 'journey', null,
+      'We don’t step through the booking engine yet, and we never make a booking to test one.', '');
   }
 
   // --- Rates and offer (20) ---
   // One night's rates, read the same way whichever collector supplied them.
   const nightView = (list, checkIn, kind = '', stay = 1) => {
     const rs = list.filter((r) => r && r.rate > 0 && r.source).sort((a, b) => a.rate - b.rate);
-    const mine = rs.find((r) => r.official) ?? rs.find((r) => sameName(r.source, px?.hotel?.name) || sameName(r.source, bp?.matched_name) || sameName(r.source, audit.hotelName)) ?? null;
+    const mine = rs.find((r) => r.official) ?? rs.find((r) => sameName(r.source, lh?.name) || sameName(r.source, bp?.matched_name) || sameName(r.source, audit.hotelName)) ?? null;
     const rest = rs.filter((r) => r !== mine);
     const low = rest[0] ?? null;
     return { night: checkIn, kind, nights: stay, rates: rs, direct: mine, others: rest, lowest: low, gap: mine && low ? (mine.rate - low.rate) / mine.rate : null, cheaper: mine ? rest.filter((r) => r.rate < mine.rate).length : 0 };
@@ -385,7 +402,7 @@ export function assess(audit, crawl = null, live = null) {
   const priceSrc = px ? 'Google hotel search, read by our scanner' : 'Google hotel search';
   const priceWhen = px ? { when: px.fetchedAt } : {};
   const ratesRan = !!px || (!!bp && (rates.length > 0 || bp.no_bookable_rates != null || bp.ota_count != null));
-  check('rates', 'bookable', 'Rates show for the sampled night', 15,
+  check('rates', 'bookable',
     ratesRan ? (rates.length > 0 ? 1 : null) : null,
     rates.length > 0 ? `${rates.length} rates found on Google’s hotel search${night ? ` for a one-night stay checking in ${niceDay(night)}` : ''}.`
       : 'No rates came back. That can mean sold out, or that the price check failed, so it isn’t scored.',
@@ -396,7 +413,7 @@ export function assess(audit, crawl = null, live = null) {
   const dOn = dNights.filter((n) => n.direct);
   const dOff = dNights.filter((n) => !n.direct);
   const dDays = (list) => joinNames(list.map((n) => (n.night ? niceDay(n.night) : 'the sampled night')));
-  check('rates', 'direct-listed', 'Your own rate appears next to the OTAs on Google', 25,
+  check('rates', 'direct-listed',
     dNights.length ? (dOff.length === 0 ? 1 : dOn.length ? 0.75 : 0) : null,
     !dNights.length ? 'Too few rates to tell.'
       : dOff.length === 0 ? `Your official site is listed${dOn[0].direct ? ` at ${usd(dOn[0].direct.rate)}` : ''} on ${dDays(dOn)}.`
@@ -405,7 +422,7 @@ export function assess(audit, crawl = null, live = null) {
     priceSrc, priceWhen);
   const cancelKnown = px ? rates.some((r) => r.freeCancel != null) : offer && offer.has_free_cancellation != null;
   const cancelFree = px ? nights.some((n) => n.rates.some((r) => r.freeCancel === true)) : !!offer?.has_free_cancellation;
-  check('rates', 'free-cancel', 'A free-cancellation rate is on offer', 10,
+  check('rates', 'free-cancel',
     cancelKnown ? (cancelFree ? 1 : 0.4) : null,
     cancelKnown
       ? (cancelFree ? 'At least one listed rate offers free cancellation.' : 'No listed rate showed free cancellation.')
@@ -428,7 +445,7 @@ export function assess(audit, crawl = null, live = null) {
   const pNames = (list) => joinNames([...new Set(list.map((c) => c.channel))]);
   const UNSURE = { tax: 'one site showed taxes and the other didn’t', room: 'the gap was too wide to be the same room', member: 'Expedia was almost exactly 10% below, which is its member price' };
   const pUnsureLine = pUnsure.length ? ` ${pUnsure.length} more ${pUnsure.length === 1 ? 'comparison wasn’t' : 'comparisons weren’t'} scored: ${joinNames([...new Set(pUnsure.map((c) => UNSURE[c.why]).filter(Boolean))])}.` : '';
-  check('rates', 'parity', 'Rate parity with Booking.com, Expedia and Priceline', 40,
+  check('rates', 'parity',
     // Each loss counts by size: half up to 18% below your rate, which is common; in full beyond that.
     pRows.length ? 1 - pRows.reduce((t, c) => t + parityPenalty(c), 0) / pRows.length : null,
     !pRows.length
@@ -441,8 +458,8 @@ export function assess(audit, crawl = null, live = null) {
           ? `No parity losses. Parity wins on ${pCheaper.length} of ${pRows.length} channel checks: your own site was lower than ${pNames(pCheaper)}, which favours direct booking${pCheaper.length < pRows.length ? '; the rest met your rate within 1%' : ''}.${pRoomBasis ? '' : ' Lowest rate on each site; Google didn’t list rooms on both sides to match.'}${pUnsureLine}`
           : `${pNames(pRows)} met your own rate within 1% on every night we checked: in parity${pRoomBasis ? '' : ' (lowest rate on each site; Google didn’t list rooms on both sides to match)'}.${pUnsureLine}`,
     `${priceSrc}, ${pRoomBasis ? 'same room where listed' : 'lowest rate per site'}`, priceWhen);
-  check('rates', 'terms', 'Same fees and cancellation terms across channels', 10, null,
-    'Not observed. We compare the nightly rate; mandatory fees and cancellation terms on each channel aren’t matched yet.', '');
+  check('rates', 'terms', null,
+    'We compare the nightly rate. Mandatory fees and cancellation terms on each channel aren’t matched yet.', '');
   // Rate leakage: other sites (smaller OTAs, wholesalers, resellers) selling below your own rate.
   // A known problem across the industry. Shown and flagged, never scored.
   const leakage = (() => {
@@ -465,27 +482,27 @@ export function assess(audit, crawl = null, live = null) {
   const gRating = comp?.own_rating ?? gbp?.rating ?? platforms?.per_platform?.google?.rating ?? null;
   const gCount = comp?.own_reviews ?? gbp?.review_count ?? platforms?.per_platform?.google?.review_count ?? null;
   // Tripadvisor as the grading API read it, or as Google shows it on the hotel's own listing when we read that ourselves.
-  const taSeen = (px?.hotel?.otherSites ?? []).filter((o) => /tripadvisor/i.test(o.source) && o.rating != null).sort((x, y) => (y.reviews ?? 0) - (x.reviews ?? 0))[0] ?? null;
+  const taSeen = (lh?.otherSites ?? []).filter((o) => /tripadvisor/i.test(o.source) && o.rating != null).sort((x, y) => (y.reviews ?? 0) - (x.reviews ?? 0))[0] ?? null;
   const ta = platforms?.per_platform?.tripadvisor ?? (taSeen ? { rating: (taSeen.rating / (taSeen.max || 5)) * 5, review_count: taSeen.reviews ?? 0, ours: true } : null);
   // Tripadvisor's rating as Google shows it on the hotel's listing, when the grading API didn't read one.
-  const taG = (px?.hotel?.otherSites ?? []).find((o) => /tripadvisor/i.test(o.source) && o.rating != null && (o.max ?? 5) === 5);
-  check('reputation', 'google-rating', 'Google rating', 30,
+  const taG = (lh?.otherSites ?? []).find((o) => /tripadvisor/i.test(o.source) && o.rating != null && (o.max ?? 5) === 5);
+  check('reputation', 'google-rating',
     gRating != null ? scale(gRating, RATING_SCALE) : null,
     gRating != null ? `${Number(gRating).toFixed(1)} stars${gCount ? ` from ${n0(gCount)} reviews` : ''}.` : 'Not read this scan.',
     'Google');
-  check('reputation', 'vs-compset', 'Rating against your comp set', 15,
+  check('reputation', 'vs-compset',
     gRating != null && comp?.compset_avg_rating != null ? scale(gRating - comp.compset_avg_rating, [[-0.4, 0], [-0.2, 0.25], [0, 0.6], [0.2, 1]]) : null,
     gRating != null && comp?.compset_avg_rating != null
       ? `Yours is ${Number(gRating).toFixed(1)}; the comp set averages ${Number(comp.compset_avg_rating).toFixed(1)}.${comp.rating_rank != null && comp.total_in_set != null ? ` You rank #${comp.rating_rank} of ${comp.total_in_set}.` : ''}`
       : 'No comp set this scan.',
     'Google');
-  check('reputation', 'volume', 'Review count against your comp set', 10,
+  check('reputation', 'volume',
     gCount != null && comp?.compset_avg_reviews ? scale(gCount / comp.compset_avg_reviews, [[0.2, 0], [0.5, 0.4], [1, 0.9], [1.3, 1]]) : null,
     gCount != null && comp?.compset_avg_reviews
       ? `${n0(gCount)} Google reviews; the comp set averages ${n0(comp.compset_avg_reviews)}.${comp.review_rank != null && comp.total_in_set != null ? ` You rank #${comp.review_rank} of ${comp.total_in_set}.` : ''}`
       : 'No comp set this scan.',
     'Google');
-  check('reputation', 'tripadvisor', 'Tripadvisor rating', 10,
+  check('reputation', 'tripadvisor',
     ta?.rating != null ? scale(ta.rating, RATING_SCALE) : taG ? scale(taG.rating, RATING_SCALE) : null,
     ta?.rating != null ? `${Number(ta.rating).toFixed(1)} from ${n0(ta.review_count ?? 0)} reviews.`
       : taG ? `${taG.rating.toFixed(1)}${taG.reviews ? ` from ${n0(taG.reviews)} reviews` : ''}, as shown on your Google hotel listing.` : 'No Tripadvisor rating was read this scan.',
@@ -499,7 +516,7 @@ export function assess(audit, crawl = null, live = null) {
   const rs = rv && rvPool.length >= 10
     ? { total_reviews: rvPool.length, total_responded: rvReplied, response_rate: (rvReplied / rvPool.length) * 100, ours: true }
     : sent?.response_stats;
-  check('reputation', 'responses', 'Management replies to reviews', 15,
+  check('reputation', 'responses',
     rs && rs.total_reviews >= 10 ? scale(rs.response_rate, [[0, 0], [25, 0.3], [50, 0.6], [80, 1]]) : null,
     rs && rs.total_reviews >= 10 ? `${rs.total_responded} of the ${rs.total_reviews} most recent reviews we read had a reply (${Math.round(rs.response_rate)}%).` : 'Too few reviews read to tell.',
     rs?.ours ? 'Your newest Google reviews, read by our scanner' : 'Recent Google and Tripadvisor reviews', rs?.ours ? { when: rv.fetchedAt } : {});
@@ -512,7 +529,7 @@ export function assess(audit, crawl = null, live = null) {
   } : sent;
   const pos = (sentT?.positive_themes ?? []).reduce((n, t) => n + (t.mentions || 0), 0);
   const neg = (sentT?.negative_themes ?? []).reduce((n, t) => n + (t.mentions || 0), 0);
-  check('reputation', 'themes', 'What guests keep saying', 20,
+  check('reputation', 'themes',
     pos + neg >= 10 ? scale(pos / (pos + neg), [[0.5, 0], [0.6, 0.25], [0.7, 0.5], [0.8, 0.75], [0.9, 1]]) : null,
     pos + neg >= 10 ? `In ${th ? th.read : rs?.total_reviews ?? 'the'} recent reviews, positive themes came up ${pos} times and complaints ${neg} times.` : 'Too few reviews read to summarise.',
     th ? 'Your newest Google reviews, themes grouped by AI' : 'Recent reviews, themes grouped by AI', th ? { when: th.fetchedAt } : {});
@@ -521,11 +538,11 @@ export function assess(audit, crawl = null, live = null) {
   const rank = serp?.found === false ? 0 : serp?.brand_rank ?? null;
   // A results page we couldn't attribute to sites says nothing about where the hotel ranks.
   const rankKnown = !!serp && (serp.found != null || serp.brand_rank != null);
-  check('discovery', 'brand-rank', 'Your own site ranks first for your name', 25,
+  check('discovery', 'brand-rank',
     rankKnown ? (rank === 1 ? 1 : rank >= 2 && rank <= 3 ? 0.6 : rank > 3 ? 0.2 : 0) : null,
     rankKnown ? (rank ? `Your site is result #${rank} for “${serp.query}”.` : `Your site wasn’t in the top results for “${serp.query}”.`) : serp ? 'The results page couldn’t be read clearly this scan, so this isn’t scored.' : 'Not searched this scan.',
     serpSrc, { when: serp?.checked_at });
-  check('discovery', 'panel', 'Google shows a knowledge panel for the hotel', 10,
+  check('discovery', 'panel',
     serp && serp.has_knowledge_panel != null ? (serp.has_knowledge_panel ? 1 : 0) : null,
     serp && serp.has_knowledge_panel != null ? (serp.has_knowledge_panel ? 'A knowledge panel appears on a search for your name.' : 'No knowledge panel appeared.') : 'Not searched this scan.',
     serpSrc, { when: serp?.checked_at });
@@ -538,22 +555,24 @@ export function assess(audit, crawl = null, live = null) {
     og_tags: !!(web.og.title || web.og.image),
   } : geo?.result?.checks ?? null;
   const geoWhen = web ? web.fetchedAt : geo?.fetched_at;
-  const geoCheck = (id, label, max, key, yes, no) => check('discovery', id, label, max,
+  const geoCheck = (id, key, yes, no) => check('discovery', id,
     gc && gc[key] != null ? (gc[key] ? 1 : 0) : null,
     gc && gc[key] != null ? (gc[key] ? yes : no) : 'Your home page wasn’t read this scan.',
     'Your home page', { when: geoWhen });
-  geoCheck('schema-hotel', 'Hotel details in a format search engines and AI can read', 15, 'schema_lodging', 'Hotel structured data is present.', 'No Hotel or LodgingBusiness structured data on the home page.');
-  geoCheck('schema-faq', 'Guest questions marked up as FAQs', 5, 'schema_faq', 'FAQ structured data is present.', 'No FAQ structured data on the home page. It may live on another page.');
-  geoCheck('h1', 'One clear main heading', 5, 'h1_present', 'The home page has a main heading.', 'The home page has no main (H1) heading.');
-  geoCheck('meta-desc', 'A search description', 5, 'meta_description', 'A meta description is set.', 'No meta description on the home page.');
-  geoCheck('og', 'Link previews for sharing', 5, 'og_tags', 'Sharing tags are set.', 'No sharing (Open Graph) tags on the home page.');
+  geoCheck('schema-hotel', 'schema_lodging', 'Hotel structured data is present.', 'No Hotel or LodgingBusiness structured data on the home page.');
+  geoCheck('schema-faq', 'schema_faq', 'FAQ structured data is present.', 'No FAQ structured data on the home page. It may live on another page.');
+  geoCheck('h1', 'h1_present', 'The home page has a main heading.', 'The home page has no main (H1) heading.');
+  geoCheck('meta-desc', 'meta_description', 'A meta description is set.', 'No meta description on the home page.');
+  geoCheck('og', 'og_tags', 'Sharing tags are set.', 'No sharing (Open Graph) tags on the home page.');
   if (web) {
     const blocked = web.noindex || web.robots.blocksAll;
-    check('discovery', 'crawlable', 'Search engines are allowed in and given a map', 5,
+    check('discovery', 'crawlable',
       blocked ? 0 : web.sitemap.found ? 1 : 0.5,
       blocked ? (web.noindex ? 'The home page tells search engines not to index it.' : 'robots.txt tells every search engine to stay out of the whole site.')
         : web.sitemap.found ? `Nothing blocks search engines, and a sitemap lists ${web.sitemap.urls} ${web.sitemap.urls === 1 ? 'entry' : 'entries'}.` : 'Nothing blocks search engines, but no sitemap was found.',
       'robots.txt and sitemap on your site', { when: web.fetchedAt });
+  } else {
+    check('discovery', 'crawlable', null, 'Your site wasn’t crawled this scan.', '');
   }
   // Searches without the hotel's name ("hotels in Honolulu"): where Google's own hotel list places you, in the
   // whole list and among hotels of your star class. Open web results go to OTAs and guides for nearly every
@@ -570,7 +589,7 @@ export function assess(audit, crawl = null, live = null) {
   const placeText = (p) => (p.all
     ? (p.i >= 0 ? `In Google’s hotel list for “${town.query}” you’re #${p.i + 1} of ${p.n}.` : `You’re not among the ${p.n} hotels Google lists first for “${town.query}”.`)
     : (p.i >= 0 ? ` Among the ${lh.hotelClass}-star hotels there, you’re #${p.i + 1} of ${p.n}.` : ` None of the ${p.n} ${lh.hotelClass}-star hotels there is you.`));
-  check('discovery', 'non-brand', 'Found in searches that don’t include your name', web ? 25 : 30,
+  check('discovery', 'non-brand',
     places.length ? places.reduce((t, p) => t + placeScore(p.i), 0) / places.length : null,
     places.length ? `${places.map(placeText).join('')} This is where guests who haven’t picked a hotel yet start.` : 'Not observed. Google’s hotel list for your town wasn’t read this scan.',
     'Google hotel search for your town, read by our scanner', { when: town?.checkedAt });
@@ -580,57 +599,61 @@ export function assess(audit, crawl = null, live = null) {
   // Whether Google has a profile for the hotel at all, and whether the hotel has claimed it.
   const prof = live?.gbp?.ok ? live.gbp : null;
   const profileFound = prof?.found || !!lh || !!(gbp && !gbp.ours) ? true : prof ? false : null;
-  check('profiles', 'gbp-exists', 'Has a Google Business Profile', 15,
+  check('profiles', 'gbp-exists',
     profileFound == null ? null : profileFound ? 1 : 0,
     profileFound == null ? 'Not read this scan.'
       : profileFound ? `Google has a profile for ${prof?.name || lh?.name || audit.hotelName}.`
         : `We searched Google Maps for “${prof.query}” and found no profile for this hotel. Guests searching on Google or Maps won’t see you.`,
     prof ? 'Google Maps, read by our scanner' : 'Google Business Profile', { when: prof?.checkedAt ?? when });
-  check('profiles', 'gbp-claimed', 'Google profile is claimed by the hotel', 15,
+  check('profiles', 'gbp-claimed',
     prof?.found ? (prof.unclaimed ? 0 : 1) : null,
     !prof ? 'Not read this scan.'
       : !prof.found ? 'No profile found, so there is nothing to claim yet.'
         : prof.unclaimed ? 'Google shows “Own this business?” on your profile, so no one has claimed it. Until you do, anyone can suggest edits to your hours, phone and website, and you can’t reply to reviews as the owner.'
           : 'Claimed. Google doesn’t show “Own this business?” on your profile.',
     'Google Maps, read by our scanner', { when: prof?.checkedAt ?? when });
-  check('profiles', 'gbp-live', 'Google profile is live and marked open', 10,
-    gbp && gbp.business_status != null ? (gbp.business_status === 'OPERATIONAL' ? 1 : 0) : null,
-    !gbp || gbp.business_status == null ? 'Profile status not read this scan.' : (gbp.business_status === 'OPERATIONAL' ? 'Listed as open.' : `Listed as ${String(gbp.business_status || 'unknown').toLowerCase().replace(/_/g, ' ')}.`),
-    'Google Business Profile');
+  // Our own read has no open/closed flag. A listing Google shows rates on for coming dates is live and open.
+  const status = gbp?.business_status ?? null;
+  const selling = !!px && nights.some((n) => n.rates.length > 0);
+  check('profiles', 'gbp-live',
+    status != null ? (status === 'OPERATIONAL' ? 1 : 0) : selling ? 1 : null,
+    status != null ? (status === 'OPERATIONAL' ? 'Listed as open.' : `Listed as ${String(status || 'unknown').toLowerCase().replace(/_/g, ' ')}.`)
+      : selling ? 'Google shows rates on your listing for upcoming dates, so it is live and open to guests.' : 'Profile status not read this scan.',
+    status != null ? 'Google Business Profile' : selling ? priceSrc : '', status == null && selling ? priceWhen : {});
   // The phone number Google shows against the numbers on the hotel's own home page. Flagged, never scored: a tracking line is a fair reason to differ.
   const digits = (p) => String(p ?? '').replace(/\D/g, '').slice(-10);
   const sitePhones = web ? (web.contact?.phones ?? []).map(digits).filter((p) => p.length === 10) : [];
   if (lh?.phone && digits(lh.phone).length === 10 && sitePhones.length > 0 && !sitePhones.includes(digits(lh.phone))) {
     flags.push(`Your Google listing shows the phone number ${lh.phone}. It isn’t among the ${sitePhones.length === 1 ? 'number' : `${sitePhones.length} numbers`} on your home page. If it is a call-tracking line, that is fine. If it is out of date, guests are calling the wrong number.`);
   }
-  check('profiles', 'gbp-phone', 'Google profile shows a phone number', 10,
+  check('profiles', 'gbp-phone',
     gbp ? (gbp.has_phone ? 1 : 0) : null,
     gbp ? (gbp.has_phone ? 'A phone number is listed.' : 'No phone number on the profile.') : 'Profile not read this scan.',
     'Google Business Profile');
-  check('profiles', 'gbp-hours', 'Opening hours', 0, null,
+  check('profiles', 'gbp-hours', null,
     'Not applicable. Google doesn’t let hotels edit opening hours, so we don’t check them.', 'Google Business Profile', { status: 'na' });
   const sources = [...new Set([...(bp?.ota_sources ?? []), ...rates.map((r) => r.source)])];
   const big = ['booking.com', 'expedia', 'hotels.com', 'agoda', 'priceline'];
   const majors = big.filter((b) => sources.some((s) => norm(s).replace(/ /g, '').includes(b.replace(/[^a-z]/g, ''))));
-  check('profiles', 'otas', 'Listed on the major booking sites', 25,
+  check('profiles', 'otas',
     ratesRan && sources.length > 0 ? scale(majors.length, [[0, 0], [1, 0.6], [2, 1]]) : null,
     ratesRan && sources.length > 0
       ? `${bp?.ota_count ?? sources.length} booking sites showed a rate${majors.length ? `, including ${sources.filter((s) => big.some((b) => norm(s).replace(/ /g, '').includes(b.replace(/[^a-z]/g, '')))).slice(0, 3).join(', ')}` : ', none of them a major OTA in the names we could read'}.`
       : 'Not read this scan.',
     'Google hotel search');
-  check('profiles', 'tripadvisor-listed', 'A Tripadvisor listing with reviews', 15,
-    platforms || px ? (ta?.review_count > 0 ? 1 : platforms ? 0 : null) : null,
+  check('profiles', 'tripadvisor-listed',
+    platforms || lh ? (ta?.review_count > 0 ? 1 : platforms ? 0 : null) : null,
     ta?.review_count > 0 ? `Found, with ${n0(ta.review_count)} reviews${ta.ours ? ', as shown on your Google hotel listing' : ''}.`
       : platforms ? 'No Tripadvisor listing was matched to this hotel.'
-        : px ? 'Your Google hotel listing shows no Tripadvisor rating. That isn’t proof there is no listing, so this isn’t scored.' : 'Not read this scan.',
+        : lh ? 'Your Google hotel listing shows no Tripadvisor rating. That isn’t proof there is no listing, so this isn’t scored.' : 'Not read this scan.',
     ta?.ours ? 'Google hotel listing' : 'Tripadvisor');
-  check('profiles', 'accuracy', 'Room, amenity and policy details are right on each listing', 40, null,
-    'Not observed. We confirm the listings exist; we don’t yet compare their details against your site. Apple Maps, Bing and ChatGPT business profiles aren’t read yet.', '');
+  check('profiles', 'accuracy', null,
+    'We confirm the listings exist. We don’t compare their details against your site yet. Apple Maps, Bing and ChatGPT business profiles aren’t read yet.', '');
 
   // --- Photos and media (10) ---
   // Google listing (15), the photo read (coverage 30, quality 25, site images 10), and our crawl of the site (count 5, file age 5, video 10).
   const photos = gbp?.photo_count ?? null;
-  check('media', 'gbp-photos', 'Photos on your Google profile', 15,
+  check('media', 'gbp-photos',
     // Our own read of the listing returns only its first few photos, so six or more is as far as it can tell.
     photos != null ? (gbp.photosFromListing ? (photos >= 6 ? 1 : scale(photos, [[0, 0], [5, 0.8]])) : scale(photos, [[0, 0], [5, 0.5], [10, 1]])) : null,
     photos != null
@@ -647,14 +670,14 @@ export function assess(audit, crawl = null, live = null) {
   const shotsHave = SHOTS.filter(([, subj]) => lp.some((p) => subj.includes(p.subject)));
   const shotsMiss = SHOTS.filter(([, subj]) => !lp.some((p) => subj.includes(p.subject))).map(([name]) => name);
   const lookWhen = look ? { when: look.fetchedAt } : {};
-  check('media', 'coverage', 'Your first photos show the room, bathroom, view, outside and shared spaces', 30,
+  check('media', 'coverage',
     lp.length >= 5 ? shotsHave.length / SHOTS.length : null,
     lp.length >= 5
       ? (shotsMiss.length ? `Across the first ${lp.length} photos we read, none shows: ${joinNames(shotsMiss)}.` : `The first ${lp.length} photos we read cover the room, bathroom, view, outside and shared spaces.`)
       : 'Not observed. Too few photos could be read this scan.',
     'Photo read of your Google listing and website', lookWhen);
   const flawed = lp.filter((p) => p.issues.length);
-  check('media', 'quality', 'Photos are sharp, well lit and current', 25,
+  check('media', 'quality',
     lp.length >= 5 ? scale(1 - flawed.length / lp.length, [[0.4, 0], [0.6, 0.35], [0.8, 0.75], [0.95, 1]]) : null,
     lp.length >= 5
       ? (flawed.length ? `${flawed.length} of ${lp.length} photos have a problem a guest would notice: ${flawed.slice(0, 3).map((p) => `${p.src === 'site' ? 'website' : 'listing'} photo ${p.n} (${p.issues.join(', ')})`).join('; ')}.` : `None of the ${lp.length} photos we read has an obvious problem.`)
@@ -663,7 +686,7 @@ export function assess(audit, crawl = null, live = null) {
   const sitePics = (look?.photos ?? []).filter((p) => p.src === 'site' && p.w);
   const heavy = (look?.skipped ?? []).filter((x) => x.reason === 'too-heavy' && x.src === 'site');
   const smallPics = sitePics.filter((p) => p.w < 1000);
-  check('media', 'site-images', 'Your website’s photos are large enough and light enough', 10,
+  check('media', 'site-images',
     sitePics.length + heavy.length >= 2 ? 1 - (smallPics.length + heavy.length) / (sitePics.length + heavy.length) : null,
     sitePics.length + heavy.length >= 2
       ? [smallPics.length ? `${smallPics.length} of your site’s main photos ${smallPics.length === 1 ? 'is' : 'are'} under 1,000 pixels wide, which looks soft on a large screen.` : '',
@@ -676,7 +699,7 @@ export function assess(audit, crawl = null, live = null) {
   const mediaSrc = md?.galleryRead ? 'Our crawl of your home page and photo gallery' : 'Our crawl of your home page';
   const mediaWhen = { when: web?.fetchedAt };
   const tabVideo = (prof?.photoTabs ?? []).some((t) => /video/i.test(t));
-  check('media', 'site-count', 'Enough photos on your own site', 5,
+  check('media', 'site-count',
     !md ? null : md.count >= 30 ? 1 : webSolid ? scale(md.count, [[0, 0], [5, 0.3], [15, 0.7], [30, 1]]) : md.count >= 15 ? scale(md.count, [[15, 0.7], [30, 1]]) : null,
     !md ? (web ? 'This reading of your site predates our photo count.' : 'Your site wasn’t read this scan.')
       : webSolid || md.count >= 15
@@ -684,14 +707,14 @@ export function assess(audit, crawl = null, live = null) {
         : 'Your site draws its photos with script, so we couldn’t count them.',
     mediaSrc, mediaWhen);
   // File age: the server’s date for each photo file, or a date in its address. A floor, since a site move resets it.
-  check('media', 'file-age', 'Photo files on your site are recent', 5,
+  check('media', 'file-age',
     md && md.dated >= 3 ? scale(md.medianMonths, [[18, 1], [36, 0.5], [60, 0]]) : null,
     md && md.dated >= 3
       ? `The typical photo file on your site dates from ${monthYear(md.medianDate)}, about ${md.medianMonths} months ago. A site move can reset file dates, so the photos may be older than this.`
       : md ? 'Too few photo files carry a date to judge their age. Not scored.' : 'Not read this scan.',
     'The photo files on your site', mediaWhen);
   const siteVideo = !!md && (md.video.tags + md.video.embeds + md.video.files > 0 || md.video.og);
-  check('media', 'video', 'Video of the hotel', 10,
+  check('media', 'video',
     siteVideo ? 1 : tabVideo ? 0.6 : md && webSolid ? 0 : null,
     siteVideo ? `Video found on your site${md.video.hosts.length ? `, hosted on ${md.video.hosts.join(' and ')}` : ''}.${md.tour ? ' There is a virtual tour too.' : ''}`
       : tabVideo ? 'Your Google listing has video, but your own site has none on the pages we read.'
@@ -700,43 +723,43 @@ export function assess(audit, crawl = null, live = null) {
     tabVideo && !siteVideo ? 'Google Maps' : mediaSrc, mediaWhen);
 
   // --- Page speed (4) ---
-  check('speed', 'mobile', 'Home page speed on a phone', 60,
+  check('speed', 'mobile',
     speed?.mobile_score != null ? speed.mobile_score / 100 : null,
     speed?.mobile_score != null ? `Lab score ${speed.mobile_score} out of 100.` : 'Not tested this scan.',
     sp ? 'Google PageSpeed lab test, run by our scanner' : 'Lighthouse lab test', { ...(sp ? { when: sp.fetchedAt } : {}), status: speed?.mobile_score != null ? (speed.mobile_score >= 90 ? 'pass' : speed.mobile_score >= 50 ? 'partial' : 'fail') : 'unknown' });
-  check('speed', 'desktop', 'Home page speed on a desktop', 20,
+  check('speed', 'desktop',
     speed?.desktop_score != null ? speed.desktop_score / 100 : null,
     speed?.desktop_score != null ? `Lab score ${speed.desktop_score} out of 100.` : 'Not tested this scan.',
     sp ? 'Google PageSpeed lab test, run by our scanner' : 'Lighthouse lab test', { ...(sp ? { when: sp.fetchedAt } : {}), status: speed?.desktop_score != null ? (speed.desktop_score >= 90 ? 'pass' : speed.desktop_score >= 50 ? 'partial' : 'fail') : 'unknown' });
   // What Chrome measured for real visitors over the last 28 days, when the site has enough of them.
   const fld = sp?.field ?? null;
   const fldWord = { FAST: 'fast', AVERAGE: 'middling', SLOW: 'slow' }[fld?.overall] ?? '';
-  check('speed', 'field', 'Speed for real visitors', 20,
+  check('speed', 'field',
     fld && fldWord ? (fld.overall === 'FAST' ? 1 : fld.overall === 'AVERAGE' ? 0.5 : 0) : null,
     fld && fldWord
       ? `Chrome rates real visits to ${fld.origin ? 'your site as a whole' : 'this page'} as ${fldWord} over the last 28 days${fld.lcp ? `: the main content appears in ${(fld.lcp.value / 1000).toFixed(1)} seconds for three visitors in four` : ''}.`
       : sp ? 'Google has too few real visits on record for this site to report. The lab test above is one simulated visit.'
         : 'Not observed. A lab test is one simulated visit; it isn’t proof that guests have a slow experience.',
-    fld && fldWord ? 'Chrome user experience data, via PageSpeed Insights' : '', { when: sp?.fetchedAt });
+    fld && fldWord ? 'Chrome user experience data, via PageSpeed Insights' : '', { when: sp?.fetchedAt, ...(sp && !(fld && fldWord) ? { status: 'na' } : {}) });
 
   // --- Brand clarity (3) ---
   // The API's own title check is accent-sensitive ("Waikīkī" ≠ "Waikiki"), so we redo it from the search result.
   const ownResult = (serp?.top_results ?? []).find((r) => r.owner === 'you');
   const pageTitle = web?.title || ownResult?.title || '';
   const titleHasName = pageTitle ? norm(pageTitle).includes(norm(audit.hotelName).replace(/^the /, '')) : (gc?.name_in_title === true ? true : null);
-  check('brand', 'name-in-title', 'Your page title carries the hotel’s name', 30,
+  check('brand', 'name-in-title',
     titleHasName == null ? null : titleHasName ? 1 : 0,
     titleHasName == null ? 'Your page title wasn’t read this scan.'
       : pageTitle ? `Your title reads “${pageTitle}”.` : 'The hotel’s name is in the page title.',
     web ? 'Our crawl of your home page' : 'Google search result for your site', { when: web ? web.fetchedAt : serp?.checked_at });
   // The description on the Google hotel listing: the grading API's count, or the text we read ourselves.
   const descLen = offer && offer.description_length != null ? offer.description_length : lh ? String(lh.description ?? '').trim().length : null;
-  check('brand', 'listing-desc', 'Your Google hotel listing has a description', 20,
+  check('brand', 'listing-desc',
     descLen != null ? (descLen >= 150 ? 1 : descLen > 0 ? 0.5 : 0) : null,
     descLen != null ? (descLen > 0 ? `A ${descLen}-character description is shown.` : 'No description is shown.') : 'Not read this scan.',
     'Google hotel search');
   const posn = look?.positioning ?? null;
-  check('brand', 'positioning', 'A guest can tell who the hotel suits and why to choose it', 50,
+  check('brand', 'positioning',
     posn ? (posn.clarity === 'clear' ? 1 : posn.clarity === 'vague' ? 0.4 : 0) : null,
     !posn ? 'Not observed. Your home page text wasn’t read this scan.'
       : posn.clarity === 'clear' ? `Your home page says who it’s for (${posn.suits.replace(/\.$/, '')}) and why to pick it: ${posn.reasons.join('; ')}.`
@@ -761,7 +784,7 @@ export function assess(audit, crawl = null, live = null) {
   const ig = linked.instagram ? { success: true, username: linked.instagram.handle, full_name: '', followers: null, fromSite: true } : searched.instagram ?? socialData?.instagram;
   const fbOk = fb?.success && (fb.page_url || fb.followers != null);
   const fbMatch = fb?.fromSite || fb?.fromSearch ? true : fbOk ? looksLikeHotel(`${fb.page_name ?? ''} ${fb.page_url ?? ''}`, audit.hotelName) : null;
-  check('social', 'facebook', 'A Facebook page for this hotel', 25,
+  check('social', 'facebook',
     socialData || fbOk ? (fbOk ? (fbMatch === false ? null : 1) : 0) : null,
     socialData || fbOk
       ? (fbOk ? (fbMatch === false ? `We matched “${fb.page_name}”, which may be a different business, so this isn’t scored.` : fb.fromSite ? `Your site links to facebook.com/${fb.page_name}.` : fb.fromSearch ? `“${fb.page_name}” shows in a search for your name. Your website doesn’t link to it.` : `Found: ${fb.page_name || fb.page_url}${fb.followers != null ? `, ${n0(fb.followers)} followers` : ''}.`) : 'No Facebook page was found.')
@@ -771,7 +794,7 @@ export function assess(audit, crawl = null, live = null) {
   const igMatch = ig?.fromSite || ig?.fromSearch ? true : igOk ? looksLikeHotel(`${ig.full_name ?? ''} ${ig.username ?? ''}`, audit.hotelName) : null;
   if (igOk && igMatch === false) flags.push(`The Instagram account our search matched is @${ig.username} (“${ig.full_name}”), which looks like a different property. We left Instagram out of the grade.`);
   if (fbOk && fbMatch === false) flags.push(`The Facebook page our search matched is “${fb.page_name}”, which may not be this hotel. We left it out of the grade.`);
-  check('social', 'instagram', 'An Instagram account for this hotel', 25,
+  check('social', 'instagram',
     socialData || igOk ? (igOk ? (igMatch === false ? null : 1) : 0) : null,
     socialData || igOk
       ? (igOk ? (igMatch === false ? `We matched @${ig.username} (“${ig.full_name}”), which looks like a different property, so this isn’t scored.` : ig.fromSite ? `Your site links to @${ig.username}.` : ig.fromSearch ? `@${ig.username} shows in a search for your name. Your website doesn’t link to it.` : `Found: @${ig.username}${ig.followers != null ? `, ${n0(ig.followers)} followers` : ''}.`) : 'No Instagram account was found.')
@@ -782,7 +805,7 @@ export function assess(audit, crawl = null, live = null) {
   const igp = soc?.instagram ?? null;
   const fbp = soc?.facebook ?? null;
   const igDays = igp?.lastPost ? Math.floor((Date.now() - Date.parse(igp.lastPost)) / 864e5) : null;
-  check('social', 'current', 'Instagram is posted to regularly', 30,
+  check('social', 'current',
     igp && !igp.private ? (igDays == null ? 0 : scale(igDays, [[7, 1], [30, 0.75], [90, 0.35], [180, 0]]) * (igp.posts90 >= 6 ? 1 : igp.posts90 >= 3 ? 0.85 : 0.7)) : null,
     !igp ? 'Not observed. We couldn’t read your Instagram account this scan.'
       : igp.private ? `@${igp.username} is private, so guests can’t see it.`
@@ -792,7 +815,7 @@ export function assess(audit, crawl = null, live = null) {
   const myHost = hostOf(site);
   const sendsHome = (u) => !!myHost && !!u && (hostOf(u) === myHost || rootOf2(hostOf(u)) === rootOf2(myHost));
   const linkSeen = [igp ? sendsHome(igp.link) : null, fbp ? fbp.links.some(sendsHome) : null].filter((x) => x != null);
-  check('social', 'links-home', 'Your profiles send guests to your own site', 20,
+  check('social', 'links-home',
     linkSeen.length && myHost ? linkSeen.filter(Boolean).length / linkSeen.length : null,
     !linkSeen.length || !myHost ? 'Not observed.'
       : [igp ? (sendsHome(igp.link) ? `Instagram’s bio links to ${myHost}.` : `Instagram’s bio ${igp.link ? `links to ${hostOf(igp.link) || 'another site'}, not your site` : 'has no link'}.`) : '',
@@ -804,24 +827,24 @@ export function assess(audit, crawl = null, live = null) {
   if (web) {
     const c = web.contact;
     const phone = c.phones.length > 0 || c.phoneInText;
-    check('contact', 'phone', 'A phone number on your home page', 30,
+    check('contact', 'phone',
       phone ? 1 : webSolid ? 0 : null,
       phone ? (c.phones.length ? 'A phone number is shown and can be tapped to call.' : 'A phone number is shown, but it isn’t a tap-to-call link.') : webSolid ? 'No phone number was found on the home page.' : 'We couldn’t read the page’s text.',
       'Our crawl of your home page', { when: web.fetchedAt });
     const reach = c.emails.length > 0 || !!c.page || web.chat;
-    check('contact', 'reach', 'A way to write to the hotel', 20,
+    check('contact', 'reach',
       reach ? 1 : webSolid ? 0 : null,
       reach ? [c.page && 'A contact page is linked', c.emails.length && 'an email address is shown', web.chat && 'a chat tool is installed'].filter(Boolean).join(', ').replace(/^an /, 'An ').replace(/^a chat/, 'A chat') + '.' : webSolid ? 'No contact page, email address or chat was found on the home page.' : 'We couldn’t read the page’s links.',
       'Our crawl of your home page', { when: web.fetchedAt });
-    check('contact', 'signup', 'A way to join your email list', 30,
+    check('contact', 'signup',
       web.signup.found ? 1 : webSolid ? 0 : null,
       web.signup.found ? `An email signup is on the home page${web.signup.provider ? `, run through ${web.signup.provider}` : ''}.` : webSolid ? 'No email signup was found on the home page. That’s a choice, not a fault, if you don’t send email.' : 'We couldn’t read the page’s forms.',
       'Our crawl of your home page', { when: web.fetchedAt });
-    check('contact', 'programme', 'Your email programme: pre-arrival, post-stay, win-back, results', 20, null,
-      'Private. It can’t be seen from outside and isn’t scored.', '');
+    check('contact', 'programme', null,
+      'Private. It can’t be seen from outside, so it isn’t scored.', '');
   } else {
-    check('contact', 'contact', 'Contact paths and email signup on your site', 100, null,
-      'Not collected this scan. Your email programme itself (pre-arrival, post-stay, win-back) is private and can’t be scored from outside.', '');
+    for (const id of ['phone', 'reach', 'signup']) check('contact', id, null, 'Your site wasn’t crawled this scan.', '');
+    check('contact', 'programme', null, 'Private. It can’t be seen from outside, so it isn’t scored.', '');
   }
 
   // --- AI visibility, sampled (1) ---
@@ -842,14 +865,14 @@ export function assess(audit, crawl = null, live = null) {
   const validSamples = samples.filter((s) => s.valid);
   const queries = [...new Set(samples.map((s) => s.query).filter(Boolean))];
   const mentions = validSamples.filter((s) => s.mentioned).length;
-  check('ai', 'sample', 'Named by AI assistants for the questions we asked', Math.min(100, 25 * Math.max(1, queries.length)),
+  check('ai', 'sample',
     validSamples.length ? mentions / validSamples.length : null,
     validSamples.length
       ? `Named in ${mentions} of ${validSamples.length} usable answers to ${queries.length} question${queries.length === 1 ? '' : 's'}.`
       : 'No usable answers came back this scan.',
     [...new Set(validSamples.map((s) => s.surface))].join(' and ') || 'AI assistants', { when: validSamples[0]?.when });
   if (queries.length < 4) {
-    check('ai', 'breadth', 'A wider set of guest questions', 100 - Math.min(100, 25 * Math.max(1, queries.length)), null,
+    check('ai', 'breadth', null,
       `Only ${queries.length || 'no'} question${queries.length === 1 ? ' was' : 's were'} asked. A broad “best hotels in the city” question favours the biggest names, so one answer can’t show that a hotel is invisible to AI.`, '');
   }
 
@@ -871,14 +894,37 @@ export function assess(audit, crawl = null, live = null) {
   const score = seenWeight > 0 ? Math.round(functions.reduce((n, f) => n + f.weight * f.coverage * (f.score ?? 0), 0) / seenWeight) : null;
   const graded = score != null && coverage >= MIN_COVERAGE;
 
+  // How much to trust the letter. A big part that went mostly unread makes it partial, whatever the total says.
+  const gapWhy = {
+    booking: !site && !web ? 'we found no website on the hotel’s Google listing.' : crawl && !crawl.ok ? 'your website didn’t answer our scanner, or turned it away.' : web && !webSolid ? 'your home page is built by script, so its links didn’t show to our scanner.' : 'your website wasn’t read this time.',
+    rates: 'no hotel rates came back for the dates we sampled, which can simply mean sold out.',
+    reputation: 'Google’s reviews of the hotel didn’t load this time.',
+    discovery: web ? 'the searches for your name and your town didn’t load this time.' : 'your website or the search for your town wasn’t read this time.',
+    profiles: 'your Google profile didn’t load this time.',
+    media: 'the photo read didn’t come back.',
+  };
+  const gaps = functions.filter((f) => f.weight >= BIG_PART && !f.brandRun && f.coverage < 0.5)
+    .sort((a, b) => b.weight - a.weight).map((f) => ({ key: f.key, name: f.name, weight: f.weight, why: gapWhy[f.key] ?? 'it wasn’t read this time.' }));
+  const gradeState = !graded ? 'incomplete' : gaps.length ? 'partial' : 'full';
+
   // ---------- hotel identity ----------
+  let doubt = false; // the readings may not all be about this hotel
   if (bp?.matched_name && !looksLikeHotel(bp.matched_name, audit.hotelName)) {
     flags.push(`Prices were read from a Google listing named “${bp.matched_name}”. If that isn’t this hotel, the rates section is wrong.`);
+    doubt = true;
   }
+  const stays = nights.filter((n) => n.rates.length >= 3).length;
+  const confidence = {
+    level: !graded || doubt ? 'Low' : coverage >= 0.85 && !gaps.length ? 'High' : coverage >= 0.7 ? 'Medium' : 'Low',
+    why: doubt ? 'The prices may belong to a different listing. See the note below.'
+      : `We read ${Math.round(coverage * 100)}% of the assessment${gaps.length ? `, but not ${joinNames(gaps.map((g) => lower(FUNCTIONS.find((f) => f.key === g.key).short)))}` : ''}.${stays ? ` Rates come from ${stays === 1 ? 'one sampled stay' : stays === 2 ? 'two sampled stays' : `${stays} sampled stays`}.` : ''}`,
+  };
   const identity = {
     name: audit.hotelName,
     /** The brand whose website carries this hotel, or null for an independent. */
     flag: flag ? { parent: flag.parent, site: flag.site } : null,
+    /** A collection the hotel belongs to while running under its own name (Autograph, Curio...), or null. */
+    softBrand: softBrandOf(lh?.name) ?? softBrandOf(audit.hotelName),
     place: [audit.city, audit.state].filter(Boolean).join(', '),
     website: hostOf(site),
     mapsUrl: gbp?.google_maps_url ?? '',
@@ -948,9 +994,21 @@ export function assess(audit, crawl = null, live = null) {
 
   // ---------- priorities ----------
   const byId = Object.fromEntries(functions.flatMap((f) => f.checks.map((c) => [`${f.key}.${c.id}`, { c, f }])));
-  const stake = (key) => { const x = byId[key]; return x && x.c.earned != null ? x.f.weight * (x.c.max / 100) * (1 - x.c.earned) : 0; };
+  const partPoints = (f) => f.checks.reduce((n, c) => n + c.max, 0) || 100;
+  const stake = (key) => { const x = byId[key]; return x && x.c.earned != null ? x.f.weight * (x.c.max / partPoints(x.f)) * (1 - x.c.earned) : 0; };
   const cands = [];
-  const push = (p) => { if (p.points > 0.15) cands.push(p); };
+  const push = (p) => {
+    if (p.points <= 0.15) return;
+    const fix = FIXES[p.id] ?? { check: '', owner: 'gm', size: 'M' };
+    // Under a flag, the listing on Google and the ranking of the hotel's page are the brand's to change.
+    const viaBrand = !!flag && ['no-direct', 'brand-rank'].includes(p.id);
+    cands.push({
+      ...p, check: fix.check, ownerKey: viaBrand ? 'brand' : fix.owner, effortSize: fix.size,
+      ...(viaBrand ? { owner: `${flag.parent}, through your brand contact` } : {}),
+      impact: p.points >= 2.5 ? 'High' : p.points >= 1 ? 'Medium' : 'Low',
+      reliability: CHECKS[fix.check]?.reliability ?? 'direct',
+    });
+  };
 
   if (pBroken.length) {
     const chans = [...new Set(pBroken.map((c) => c.channel))];
@@ -959,8 +1017,9 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'parity', type: sure ? 'fix' : 'investigate', fn: 'rates', points: stake('rates.parity') * (sure ? 1 : 0.7),
       title: `Bring ${joinNames(chans)} back into rate parity`,
+      next: `Compare the same room on ${worst.channel} and your site for ${worst.night ? niceDay(worst.night) : 'the sampled night'}, then check the rate rules in your channel manager.`,
       evidence: `${pBroken.slice(0, 3).map(parityLine).join(' ')}${pBroken.some((c) => c.basis !== 'room') ? ' Where Google didn’t list rooms, we compared the lowest rate on each site.' : ''}`,
-      why: `A guest comparing prices on Google sees ${worst.channel} cheaper than your own site. Every booking that goes there costs you commission, and it teaches guests to book through the OTA.`,
+      why: `A guest comparing prices on Google sees ${worst.channel} below your own site for the same night.`,
       outcome: `${joinNames(chans)} ${chans.length > 1 ? 'show' : 'shows'} the same rate as your own site for the same room and dates, within 1%.`,
       owner: 'Revenue manager, with your channel manager', effort: 'Low to check', confidence: sure ? 'Likely' : 'Needs checking',
       proof: `Search the same night on Google, open your site and ${worst.channel}, and compare the same room, rate plan, fees and cancellation terms side by side. If they differ, check the rate rules in your channel manager, then call your ${worst.channel} market manager.`,
@@ -971,6 +1030,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'leakage', type: 'investigate', fn: 'rates', points: 0.2 + 0.3 * Math.min(1, -top.diff / 0.25),
       title: `Find out how ${top.source} sells your rooms below your own rate`,
+      next: `Ask your wholesale partners which of them supplies ${top.source}.`,
       evidence: `${leakage.length === 1 ? 'One site' : `${leakage.length} sites`} outside the major OTAs showed a rate below your own site: ${leakage.slice(0, 4).map((l) => `${l.source} ${usd(l.rate)}`).join(', ')}${top.night ? `, against your ${usd(top.direct)} on ${niceDay(top.night)}` : ''}. This is rate leakage. It isn’t part of your grade.`,
       why: 'A lower price on a third-party site isn’t necessarily unauthorized. It can be an opaque, package, member or wholesale rate you agreed to. If it isn’t, it undercuts your own site where guests can see it.',
       outcome: 'You know which contract or package feeds those sites, and whether that price is meant to be public.',
@@ -981,7 +1041,8 @@ export function assess(audit, crawl = null, live = null) {
   if (lp.length >= 5 && shotsMiss.length) {
     push({
       id: 'photo-gaps', type: 'fix', fn: 'media', points: stake('media.coverage'),
-      title: `Add ${joinNames(shotsMiss)} photos where guests look first`,
+      title: shotsMiss.length > 2 ? 'Add the photos guests look for first' : `Add ${joinNames(shotsMiss)} photos where guests look first`,
+      next: 'Add them to your Google listing and your home page. If they don’t exist yet, book a morning with a photographer.',
       evidence: `We read the first ${lp.length} photos on your Google listing and your website. None shows ${joinNames(shotsMiss)}.`,
       why: 'Guests decide from the first few photos. A bathroom or view they can’t see is a question they take to another hotel, or to the reviews.',
       outcome: `Your Google listing’s first photos and your home page include ${joinNames(shotsMiss)}.`,
@@ -993,8 +1054,9 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'photo-quality', type: 'fix', fn: 'media', points: stake('media.quality'),
       title: `Replace the ${flawed.length} weakest photos`,
+      next: 'Swap the photos listed here for sharp, bright, current ones.',
       evidence: `${flawed.slice(0, 4).map((p) => `${p.src === 'site' ? 'Website' : 'Listing'} photo ${p.n}: ${p.issues.join(', ')}${p.note ? ` (${p.note})` : ''}`).join('. ')}.`,
-      why: 'A dark or blurry room photo makes a good room look worse than the one next door, and guests read photo quality as a sign of how the hotel is run.',
+      why: 'These sit among the first photos a guest sees. A dark or blurry one undersells a good room.',
       outcome: 'Every photo in the first ten on your listing and your home page is sharp, bright and current.',
       owner: 'Marketing', effort: 'Medium', confidence: 'Likely',
       proof: 'Compare your first ten Google photos with your comp set’s, side by side.',
@@ -1005,8 +1067,9 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'video', type: 'fix', fn: 'media', points: stake('media.video'),
       title: 'Add a short video of the hotel to your site',
+      next: 'Film one minute on a phone: a room, the view, the shared spaces.',
       evidence: vid.observed,
-      why: 'A 30 to 60 second walk-through of a room, the view and the common spaces answers more questions than a dozen photos, and it can run on your Google profile and social channels too.',
+      why: 'Your home page and gallery have no video. A short walk-through can also run on your Google profile and social channels.',
       outcome: 'A video on your home page or gallery, hosted on YouTube or Vimeo so it doesn’t slow the page.',
       owner: 'Marketing', effort: 'Medium', confidence: 'Likely',
       proof: 'Run the scan again: the video check reads your home page and gallery.',
@@ -1016,8 +1079,9 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'positioning', type: 'fix', fn: 'brand', points: stake('brand.positioning'),
       title: 'Say on your home page who the hotel is for and why to pick it',
+      next: 'Rewrite the first screen: who it suits, and two concrete reasons to stay.',
       evidence: posn.clarity === 'missing' ? 'Your home page says almost nothing about the hotel itself.' : `Your home page uses general claims${posn.reasons.length ? `; the only specific reasons it gives are: ${posn.reasons.join('; ')}` : ''}.`,
-      why: 'A guest comparing three hotels picks the one that sounds made for their trip. Generic words like “luxury” don’t help them choose you.',
+      why: 'A guest comparing hotels looks for the one that suits their trip. General claims such as “luxury” could belong to any of them.',
       outcome: 'The first screen of your home page names who the hotel suits and two or three concrete reasons to stay.',
       owner: 'Marketing', effort: 'Low', confidence: 'Needs checking',
       proof: 'Show your home page to someone who doesn’t know the hotel for ten seconds, then ask who it’s for.',
@@ -1027,6 +1091,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'no-direct', type: 'investigate', fn: 'rates', points: stake('rates.direct-listed') * 0.8,
       title: 'Find out why your own rate is missing from Google’s hotel prices',
+      next: `Open your own booking engine for ${dDays(dOff)}. If rooms are open there, ask ${flag ? 'your brand contact' : 'your booking-engine provider'} why Google isn’t showing the rate.`,
       evidence: `On ${dDays(dOff)}, ${dOff[0].rates.length} booking sites showed a rate on Google’s hotel search and your official site wasn’t among them. We checked ${dOff.length === 1 ? 'one date' : `${dOff.length} dates`} only.`,
       why: 'When your own rate is missing, guests who find you on Google can only click through to an OTA. It may be availability on those dates rather than a missing connection, so check before changing anything.',
       outcome: 'Your official site appears in the price list on your Google hotel listing for open dates.',
@@ -1042,6 +1107,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'stale-buttons', type: 'fix', fn: 'booking', points: stake('booking.buttons'),
       title: `Fix ${staleN === 1 ? 'the booking link that opens' : `${staleN} booking links that open`} on a past date`,
+      next: 'Ask your website provider to take the fixed dates out of those links.',
       evidence: `${staleN} of ${buttonsN} booking links on your home page ${staleN === 1 ? 'opens' : 'open'} the booking engine with a check-in date that has already passed${staleDay ? `, such as ${niceDay(staleDay)}` : ''}.${staleEx?.text ? ` One is labelled “${staleEx.text}”.` : ''}`,
       why: 'A guest who taps “book” and lands on an error or an empty calendar for a past date often gives up.',
       outcome: 'Every booking button opens the booking engine on today’s date or with no date set.',
@@ -1054,6 +1120,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'engine-down', type: 'fix', fn: 'booking', points: stake('booking.first-step'),
       title: 'Fix the booking link that returns an error',
+      next: 'Tap your main “book” button on a phone. If it fails for you too, call your website provider today.',
       evidence: `Your main booking link answered with an error${web.booking.firstStep.status ? ` (${web.booking.firstStep.status})` : ''} when we opened it.`,
       why: 'If the booking engine doesn’t load, nobody can book direct.',
       outcome: 'The booking link opens a date picker.',
@@ -1065,6 +1132,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'no-engine', type: 'investigate', fn: 'booking', points: stake('booking.engine') * 0.7,
       title: 'Check that your home page links to your booking engine',
+      next: 'Open your home page on a phone and look for a “book” button.',
       evidence: 'Our crawl of your home page found no link to a booking engine.',
       why: 'If guests can’t start a booking from the home page, the site can’t sell rooms. The link may also load in a way our crawl can’t see.',
       outcome: 'A visible “book” button on the home page that opens the booking engine.',
@@ -1076,8 +1144,9 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'responses', type: 'fix', fn: 'reputation', points: stake('reputation.responses'),
       title: 'Reply to more guest reviews',
+      next: 'Answer the newest complaint first, then work back.',
       evidence: `${rs.total_responded} of the ${rs.total_reviews} most recent reviews we read had a management reply (${Math.round(rs.response_rate)}%).`,
-      why: 'Future guests read the replies as much as the reviews. An unanswered complaint stands as the last word.',
+      why: 'Future guests read the replies too. An unanswered complaint stands as the last word.',
       outcome: 'Every new review answered within a few days, complaints first.',
       owner: 'General manager or front office manager', effort: 'Low, ongoing', confidence: 'Confirmed',
       proof: 'The ten most recent Google and Tripadvisor reviews each carry a reply.',
@@ -1089,6 +1158,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'theme', type: 'operations', fn: 'reputation', points: stake('reputation.themes'),
       title: `Decide what to do about “${t.theme}”`,
+      next: 'Give it one owner, and decide: fix it, or say it plainly before guests book.',
       evidence: `It came up ${t.mentions} times in ${rs.total_reviews} recent reviews.${t.example_phrase ? ` One guest: “${String(t.example_phrase).slice(0, 180)}${String(t.example_phrase).length > 180 ? '…' : ''}”` : ''}`,
       why: 'This is about the stay itself, so a better listing won’t fix it. What your listings and photos can do is set the expectation honestly before the guest books.',
       outcome: 'Either the underlying issue is addressed, or your room descriptions and photos say plainly what guests will find.',
@@ -1100,8 +1170,9 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'mobile-speed', type: 'fix', fn: 'speed', points: stake('speed.mobile'),
       title: 'Speed up your home page on phones',
+      next: 'Send your website provider the PageSpeed Insights result for your home page and ask what loads first.',
       evidence: `A lab test scored the home page ${speed.mobile_score} out of 100 on a phone${speed.desktop_score != null ? ` and ${speed.desktop_score} on a desktop` : ''}.`,
-      why: 'Most travel browsing happens on a phone. A slow first load loses guests before they see a room.',
+      why: speed.desktop_score != null && speed.desktop_score > speed.mobile_score ? `The phone score is ${speed.desktop_score - speed.mobile_score} points below desktop. Guests on a phone wait longer for the first screen.` : 'Guests on a phone wait longer for the first screen.',
       outcome: 'A phone lab score of 80 or more, and a first screen that appears in under about 2.5 seconds.',
       owner: 'Website provider', effort: 'Medium', confidence: 'Likely',
       proof: 'Run the page through Google’s PageSpeed Insights and check the mobile score and the real-visitor data, if shown.',
@@ -1111,6 +1182,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'schema', type: 'fix', fn: 'discovery', points: stake('discovery.schema-hotel'),
       title: 'Add hotel structured data to your home page',
+      next: 'Send your website provider the block of code in this report.',
       evidence: 'The home page carries no Hotel or LodgingBusiness structured data.',
       why: 'This is the block of code that tells Google and AI assistants, without guessing, your name, address, rating and amenities.',
       outcome: 'A Hotel block on the home page that passes Google’s Rich Results Test.',
@@ -1122,8 +1194,9 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'brand-rank', type: 'investigate', fn: 'discovery', points: stake('discovery.brand-rank'),
       title: 'Find out why your site isn’t the first result for your own name',
+      next: 'Search your hotel’s name and city in a private window and note who ranks first.',
       evidence: rank ? `Your site was result #${rank} for “${serp.query}”.` : `Your site wasn’t in the top results for “${serp.query}”.`,
-      why: 'Guests who already want you are the cheapest bookings you will get. Whoever ranks above you takes them first.',
+      why: 'Someone searching your name already wants your hotel. Whoever ranks above you gets that click first.',
       outcome: 'Your own site is the first organic result for your name and city.',
       owner: 'Website or SEO provider', effort: 'Medium', confidence: 'Likely',
       proof: 'Search your hotel’s name and city in a private window and find your site first.',
@@ -1136,6 +1209,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'brand-squatter', type: 'investigate', fn: 'discovery', points: 0.9,
       title: `Check the ${squatter.domain} page that ranks for your name`,
+      next: 'Open the page and check whether its rates and details are yours.',
       evidence: `Result #${squatter.position} for “${serp.query}” is “${squatter.title}” on ${squatter.domain}, which isn’t your site or a booking site.`,
       why: 'If it is an old management company or reseller page, it may show out-of-date rates or details under your name.',
       outcome: 'The page is current and approved by you, or it is taken down or redirected to your site.',
@@ -1147,6 +1221,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'gbp-basics', type: 'fix', fn: 'profiles', points: stake('profiles.gbp-phone') + stake('booking.site-linked'),
       title: `Add the missing ${!gbp.has_phone && !gbp.has_website ? 'phone number and website' : !gbp.has_phone ? 'phone number' : 'website link'} to your Google profile`,
+      next: 'Add it in your Google Business Profile. It takes a few minutes.',
       evidence: `Your Google Business Profile shows ${gbp.has_phone ? 'a phone number' : 'no phone number'} and ${gbp.has_website ? 'a website link' : 'no website link'}.`,
       why: 'The profile is the first thing most guests see when they search for you.',
       outcome: 'Phone and website both show on the profile.',
@@ -1158,6 +1233,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'title', type: 'fix', fn: 'brand', points: stake('brand.name-in-title'),
       title: 'Put the hotel’s name in your home page title',
+      next: 'Ask your website provider to start the page title with the hotel’s name.',
       evidence: pageTitle ? `Your title reads “${pageTitle}”.` : 'The hotel’s name isn’t in the page title.',
       why: 'The title is the blue link guests see in search results.',
       outcome: `A title that begins with “${audit.hotelName}”.`,
@@ -1231,8 +1307,8 @@ export function assess(audit, crawl = null, live = null) {
   } : null;
 
   // Google's own review topics and star spread for the listing. Shown, not scored: the themes check already covers what guests say.
-  const gTopics = (px?.hotel?.topics ?? []).filter((t) => t.mentions >= 10);
-  const gStars = px?.hotel?.stars ?? [];
+  const gTopics = (lh?.topics ?? []).filter((t) => t.mentions >= 10);
+  const gStars = lh?.stars ?? [];
   const starTotal = gStars.reduce((t, r) => t + r.count, 0);
   const voice = gTopics.length >= 3 || starTotal >= 20 ? {
     topics: gTopics.map((t) => ({ ...t, negShare: t.negative / Math.max(1, t.positive + t.negative) })).sort((a, b) => b.negShare - a.negShare).slice(0, 10),
@@ -1424,6 +1500,20 @@ export function assess(audit, crawl = null, live = null) {
     return parts.join(' ');
   })();
 
+  // The 30-second version: three things to do, and where the hotel stands. Rank is on guest rating only, and says so.
+  const setWord = comp?.basis === 'same-class' && comp.hotel_class ? `${comp.hotel_class}-star hotels` : comp?.basis === 'near-class' ? 'hotels of a similar class' : 'hotels';
+  const summary = {
+    findings: priorities.slice(0, 3).map((p) => ({ id: p.id, title: p.title, next: p.next, ownerKey: p.ownerKey })),
+    position: comp?.ours && comp.rating_rank && comp.total_in_set ? `${ordinal(comp.rating_rank)} of ${comp.total_in_set} on Google guest rating, among ${setWord} near you.` : '',
+  };
+  // Each stay we priced: whether the hotel's own rate showed, and how many other sites were selling it.
+  const availability = (live?.prices?.ok ? live.prices.nights ?? [] : []).filter((n) => n.ok).map((n) => {
+    const v = nights.find((x) => x.night === n.checkIn) ?? null;
+    const sellers = v ? v.others.length : 0;
+    return { night: n.checkIn ?? null, nights: n.nights ?? 1, kind: n.kind ?? '', own: !!v?.direct, sellers, state: v?.direct ? 'listed' : sellers ? 'own-missing' : 'no-rates' };
+  });
+  const count = (test) => functions.reduce((n, f) => n + f.checks.filter(test).length, 0);
+
   return {
     version: METHOD_VERSION,
     scannedAt: when,
@@ -1434,12 +1524,17 @@ export function assess(audit, crawl = null, live = null) {
     rawScore: score,
     letter: graded ? letterFor(score) : '-',
     graded,
+    /** full, partial (a big part went mostly unread) or incomplete (not enough for a letter). */
+    gradeState, gaps, confidence, summary, availability,
     coverage,
     functions, priorities, strengths, identity, choice, example, ads, themes, voice, recent, visibility, listings, access, speed: speedView, prices, headline, media: mediaView,
     ai: { samples, queries },
     counts: {
-      checks: functions.reduce((n, f) => n + f.checks.filter((c) => c.status !== 'na').length, 0),
-      observed: functions.reduce((n, f) => n + f.checks.filter((c) => c.earned != null).length, 0),
+      checks: count((c) => c.status !== 'na'),
+      observed: count((c) => c.earned != null),
+      needWork: count((c) => c.max > 0 && c.earned != null && c.earned < 0.85),
+      brandRun: count((c) => c.brandRun),
+      notBuilt: count((c) => c.notBuilt),
     },
   };
 }
@@ -1451,3 +1546,4 @@ export function websiteOf(audit) {
 }
 
 function lower(s) { return s ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
+function ordinal(n) { return `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`; }

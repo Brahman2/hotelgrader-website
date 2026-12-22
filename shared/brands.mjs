@@ -48,5 +48,24 @@ export const BRAND_RUN_PARTS = ['booking', 'speed', 'contact'];
 export const BRAND_RUN_CHECKS = [
   'discovery.schema-hotel', 'discovery.schema-faq', 'discovery.h1', 'discovery.meta-desc', 'discovery.og', 'discovery.crawlable',
   'media.site-images', 'media.site-count', 'media.file-age',
-  'brand.positioning',
+  'brand.positioning', 'brand.name-in-title',
 ];
+
+/** Collections a hotel joins while keeping its own name, and the company behind each. */
+const SOFT = [
+  ['Autograph Collection', 'Marriott'], ['Tribute Portfolio', 'Marriott'], ['Luxury Collection', 'Marriott'], ['Design Hotels', 'Marriott'],
+  ['Curio Collection', 'Hilton'], ['Tapestry Collection', 'Hilton'], ['LXR Hotels', 'Hilton'],
+  ['Unbound Collection', 'Hyatt'], ['Destination by Hyatt', 'Hyatt'], ['JdV by Hyatt', 'Hyatt'],
+  ['Vignette Collection', 'IHG'], ['Trademark Collection', 'Wyndham'], ['Registry Collection', 'Wyndham'],
+  ['Ascend', 'Choice Hotels'], ['BW Premier Collection', 'Best Western'], ['BW Signature Collection', 'Best Western'],
+  ['MGallery', 'Accor'], ['Handwritten Collection', 'Accor'],
+];
+/**
+ * The collection in a hotel's name ("Hotel Chicago Downtown, Autograph Collection"), or null. Shown to the
+ * reader only: whether the hotel is graded on its website still depends on whose website it is (brandOf).
+ */
+export function softBrandOf(name) {
+  const n = String(name ?? '').toLowerCase();
+  const hit = SOFT.find(([c]) => (c === 'Ascend' ? /\bascend (hotel )?collection\b/.test(n) : n.includes(c.toLowerCase())));
+  return hit ? { name: hit[0] === 'Ascend' ? 'Ascend Hotel Collection' : hit[0], parent: hit[1] } : null;
+}

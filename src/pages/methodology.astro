@@ -2,9 +2,19 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import HeroForm from '../components/HeroForm.tsx';
 import { FUNCTIONS, METHOD_VERSION, MIN_COVERAGE } from '../../shared/assess.mjs';
+import { OWNERS, checksIn } from '../../shared/checks.mjs';
 
-// The weights, names and the "not yet" lists on this page are read from
-// shared/assess.mjs, the same file that scores the report. They can't drift apart.
+// The weights, the checks and the "not yet" lists on this page are read from shared/assess.mjs and
+// shared/checks.mjs, the same files that score the report. They can't drift apart.
+
+const HOW = { direct: 'read directly', sampled: 'sampled', ai: 'AI read' };
+const floor = Math.round(MIN_COVERAGE * 100);
+
+const states = [
+  { name: 'A letter', body: 'Every part worth ten points or more was mostly read.' },
+  { name: 'A letter marked partial', body: 'We read enough for a letter, but one of the big parts, such as your website or your rates, went mostly unread. The report names the part and says why.' },
+  { name: 'No grade yet', body: `Less than ${floor}% of the assessment could be read. The report shows what it found and prints no letter and no score.` },
+];
 
 // Same cutoffs as CUTOFFS in shared/assess.mjs.
 const bands = [
@@ -23,11 +33,11 @@ const answers = [
 
 const rules = [
   { head: 'Importance first', body: 'The 100 points are shared out across eleven parts of the job before any check is written. Checks split their part’s points. Adding small checks never makes a part count for more.' },
-  { head: 'Only what was observed', body: 'A check with no evidence is left out. It earns nothing and costs nothing. It lowers how much of the assessment the grade rests on, and the report shows that share next to the grade.' },
+  { head: 'Only what was observed', body: 'A check with no evidence this time is left out. It earns nothing and costs nothing. It lowers how much of the assessment the grade rests on, and the report shows that share next to the grade.' },
   { head: 'One owner per issue', body: 'A problem is scored once, in the part it belongs to. A missing page title counts under brand, not again under search.' },
   { head: 'Hotel rules apply', body: 'Advice that doesn’t apply to hotels is never given. Google doesn’t let hotels edit opening hours, so we don’t check them.' },
   { head: 'Samples are called samples', body: 'One night of prices and one question to an AI assistant are observations. They carry little or no weight and are labelled as what they are.' },
-  { head: 'Not enough, no grade', body: `If the evidence covers less than ${Math.round(MIN_COVERAGE * 100)}% of the assessment by importance, the report shows what it found and prints no letter.` },
+  { head: 'Never built, never counted', body: 'Some things we don’t check yet, such as the steps inside your booking engine. They are listed as not assessed yet. They carry no points, so they can’t raise or lower a grade.' },
 ];
 
 const sources = [
@@ -36,7 +46,7 @@ const sources = [
   { name: 'Your website', items: 'Our own crawl of the home page, robots.txt and sitemap · the first page of your booking engine · Lighthouse lab speed test' },
   { name: 'Social', items: 'Facebook · Instagram' },
   { name: 'Advertising, not graded', items: 'Google Ads Transparency Center · Meta Ad Library' },
-  { name: 'AI assistants', items: 'ChatGPT · Gemini, one question at present' },
+  { name: 'AI assistants', items: 'Google’s AI Mode, a question or two at present' },
 ];
 ---
 
@@ -99,7 +109,23 @@ const sources = [
             <div>
               <h3 class="text-[17px] font-semibold tracking-tight">{f.name}</h3>
               {f.covers && <p class="text-[14px] text-ink-60 mt-1.5 leading-relaxed max-w-[540px]">{f.covers}</p>}
-              <p class="meta mt-2.5 leading-relaxed max-w-[540px]"><span class="text-ink">Not observed yet:</span> {f.notYet}</p>
+              <p class="meta mt-2.5 leading-relaxed max-w-[540px]"><span class="text-ink">Not assessed yet:</span> {f.notYet}</p>
+              <details class="mt-3 max-w-[560px]">
+                <summary class="meta cursor-pointer text-ink">See the {checksIn(f.key).filter((c) => !c.notBuilt).length} checks</summary>
+                <ul class="list-none m-0 p-0 mt-2 border-t border-edge">
+                  {checksIn(f.key).filter((c) => !c.notBuilt).map((c) => (
+                    <li class="grid grid-cols-[1fr_auto] gap-4 py-2.5 border-b border-edge">
+                      <div>
+                        <span class="text-[14px]">{c.label}</span>
+                        <p class="text-[13px] text-ink-60 leading-relaxed mt-0.5">{c.why}</p>
+                        <span class="meta">{OWNERS[c.owner]} · {HOW[c.reliability]}</span>
+                      </div>
+                      <span class="meta tabular text-ink">{c.points}%</span>
+                    </li>
+                  ))}
+                </ul>
+                <p class="meta mt-2">The share of this part’s {f.weight} {f.weight === 1 ? 'point' : 'points'} each check carries.</p>
+              </details>
             </div>
             <div class="text-right">
               <span class="text-[30px] leading-none text-accent tabular">{f.weight}</span>
@@ -112,6 +138,22 @@ const sources = [
         These weights are our working estimate of commercial importance, not measured revenue
         coefficients. They will be revised as we validate them with operators, and every
         change gets a new version number so a change in method can’t pass for a change at the hotel.
+      </p>
+    </section>
+
+    <section class="mt-14">
+      <h2 class="headline text-[24px] sm:text-[28px] mb-6">When there is a letter</h2>
+      <div class="border-t border-edge">
+        {states.map((s) => (
+          <div class="grid grid-cols-1 sm:grid-cols-[210px_1fr] gap-1 sm:gap-6 py-4 border-b border-edge">
+            <h3 class="text-[15px] font-semibold tracking-tight">{s.name}</h3>
+            <p class="text-[14px] text-ink-60 leading-relaxed">{s.body}</p>
+          </div>
+        ))}
+      </div>
+      <p class="text-[13px] text-ink-60 mt-3 leading-relaxed max-w-[640px]">
+        A brand’s website is left out of a flagged hotel’s grade, not counted as unread. It never
+        makes a grade partial.
       </p>
     </section>
 
@@ -140,10 +182,10 @@ const sources = [
       <div>
         <h2 class="headline text-[22px] sm:text-[24px] mb-3">The comparison set</h2>
         <p class="text-[14px] text-ink-60 leading-relaxed">
-          Up to five hotels near yours that our model places in a similar class. Today
-          they’re compared on Google rating and review count only, and the report says so.
-          Nearby isn’t the same as comparable: if the set is wrong, the report has a form to
-          tell us, free.
+          Hotels near yours in a similar star class and price range, picked from Google’s own
+          hotel listings. The report says why each one was picked, how sure we are of the set,
+          and compares guest rating, review count and each hotel’s own rate for the same night.
+          Nearby isn’t the same as comparable: if the set is wrong, tell us from the report, free.
         </p>
       </div>
     </section>
@@ -176,6 +218,10 @@ const sources = [
     <section class="mt-14">
       <h2 class="headline text-[22px] sm:text-[24px] mb-3">Versions</h2>
       <div class="border-t border-edge text-[14px]">
+        <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
+          <span class="meta tabular pt-0.5">2.8</span>
+          <p class="text-ink-60 leading-relaxed">December 2026. Things we have never checked, such as the steps inside a booking engine, no longer carry points. They used to count as unseen, so even a complete reading looked half finished; their points are now shared among the checks we do run, in close to the same proportions. The bar for a letter rises with it, from 35% of the assessment to {floor}%, and a grade is marked partial when a part worth ten points or more went mostly unread. In practice a hotel whose website or rates we couldn’t read used to get a plain letter and no longer does. A hotel with no rates on either sampled date now keeps the rest of its Google listing in the assessment. Whether the listing is live is read again, from Google showing rates for it. Real-visitor speed is left out when Google has too few visits to report. Every check is now listed on this page with its share of the points and who can fix it. On the one complete reading we have re-scored so far, the grade moved up by a point. A grade from 2.8 isn’t comparable with an earlier one.</p>
+        </div>
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
           <span class="meta tabular pt-0.5">2.7</span>
           <p class="text-ink-60 leading-relaxed">December 2026. The comp set is now chosen in steps. Condos, apartments, hostels and vacation rentals are left out, and so is anything beyond a distance set by the area: 3 km in a city, 15 km in a resort area, 40 km elsewhere. We start with hotels in your star class, give or take half a star, and priced within 35% of you; if that gives fewer than five, we widen to one star and a wider price range, and finally to the nearest hotels within one star, never below a third of your rate. If the hotels near you still don’t make a set, we search your star class and the one below across your whole town, once. How far we had to widen sets the confidence label: High, Medium or Low. Inside that, hotels are ranked on price (35%), distance (25%), type and positioning (25%: star class, resort, beachfront, all-suite, extended stay, branded or independent) and amenities (15%). We aim for five to eight hotels and need at least three; with fewer there is no comp set, and the two reputation checks that use it aren’t scored. Each competitor now shows why it was picked, and the report ranks you separately on guest rating, review count and price.</p>
