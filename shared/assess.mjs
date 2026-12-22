@@ -25,6 +25,7 @@
 import { pickSet, MIN_SET } from './compset.mjs';
 import { brandOf, softBrandOf, BRAND_RUN_PARTS, BRAND_RUN_CHECKS } from './brands.mjs';
 import { CHECKS, FIXES } from './checks.mjs';
+import { digits, namedIn, sameNumber } from './match.mjs';
 
 export const METHOD_VERSION = '2.8';
 
@@ -636,11 +637,12 @@ export function assess(audit, crawl = null, live = null) {
     status != null ? (status === 'OPERATIONAL' ? 'Listed as open.' : `Listed as ${String(status || 'unknown').toLowerCase().replace(/_/g, ' ')}.`)
       : selling ? 'Google shows rates on your listing for upcoming dates, so it is live and open to guests.' : 'Profile status not read this scan.',
     status != null ? 'Google Business Profile' : selling ? priceSrc : '', status == null && selling ? priceWhen : {});
-  // The phone number Google shows against the numbers on the hotel's own home page. Flagged, never scored: a tracking line is a fair reason to differ.
-  const digits = (p) => String(p ?? '').replace(/\D/g, '').slice(-10);
-  const sitePhones = web ? (web.contact?.phones ?? []).map(digits).filter((p) => p.length === 10) : [];
-  if (lh?.phone && digits(lh.phone).length === 10 && sitePhones.length > 0 && !sitePhones.includes(digits(lh.phone))) {
-    flags.push(`Your Google listing shows the phone number ${lh.phone}. It isn’t among the ${sitePhones.length === 1 ? 'number' : `${sitePhones.length} numbers`} on your home page. If it is a call-tracking line, that is fine. If it is out of date, guests are calling the wrong number.`);
+  // The phone number Google shows against the home page's tap-to-call links. Flagged, never scored: a tracking line is a
+  // fair reason to differ. The crawl keeps four numbers, so with four one may be missing, and a number that a script
+  // writes into the page isn't seen at all.
+  const tapToCall = web?.inScripts?.phone ? [] : web?.contact?.phones ?? [];
+  if (digits(lh?.phone).length > 7 && tapToCall.length > 0 && tapToCall.length < 4 && tapToCall.every((p) => digits(p).length > 7 && !sameNumber(p, lh.phone))) {
+    flags.push(`Your Google listing shows the phone number ${lh.phone}. The tap-to-call ${tapToCall.length === 1 ? 'number on your home page is' : 'numbers on your home page are'} different. If Google’s is a call-tracking line, that is fine. If it is out of date, guests are calling the wrong number.`);
   }
   check('profiles', 'gbp-phone',
     gbp ? (gbp.has_phone ? 1 : 0) : null,
@@ -871,17 +873,18 @@ export function assess(audit, crawl = null, live = null) {
   // --- AI visibility, sampled (1) ---
   // The grading API's samples plus our own (a narrower question, asked of Google's AI Mode).
   const records = [...(aiData?.records ?? []), ...(live?.ai?.records ?? [])];
-  const nameKey = (s) => { const c = core(s); return c.split(' ').length >= 2 ? c : norm(s); };
-  const says = (text, name) => { const k = nameKey(name); return !!k && norm(text).replace(/\b(the|hotel|hotels|resort|resorts|by|and|a|an)\b/g, ' ').replace(/\s+/g, ' ').includes(k); };
+  const says = (text, name) => namedIn(text, name, `${audit.city ?? ''} ${audit.state ?? ''}`);
   const samples = records.map((r) => {
     const ours = r.model === 'google-ai-mode';
     const surface = ours ? 'Google AI Mode' : /gpt|chatgpt/i.test(`${r.surface} ${r.model}`) ? 'ChatGPT' : /gemini/i.test(`${r.surface} ${r.model}`) ? 'Gemini' : /claude/i.test(`${r.surface} ${r.model}`) ? 'Claude' : (r.surface || r.model || 'assistant');
     const text = String(r.response_text ?? '');
-    const valid = !!r.ok && text.length >= 150;
+    const whole = !!r.ok && text.length >= 150;
     // For our own sample we read the answer ourselves: was this hotel named, and which of its comparison set were.
-    const mentioned = ours ? says(text, audit.hotelName) : !!r.mentioned;
-    const named = ours && valid ? (comp?.top_competitors ?? []).map((c) => c.name).filter((n) => says(text, n)) : [];
-    return { surface, query: r.query, mentioned: valid ? mentioned : null, valid, when: r.fetched_at, why: valid ? '' : r.ok ? 'the answer came back cut short' : 'the request failed', named, sources: ours ? (r.sources ?? []).slice(0, 6) : [] };
+    const mentioned = !whole ? null : ours ? says(text, audit.hotelName) : !!r.mentioned;
+    const valid = mentioned != null;
+    const named = ours && whole ? (comp?.top_competitors ?? []).map((c) => c.name).filter((n) => says(text, n)) : [];
+    const why = valid ? '' : whole ? 'it uses words from your name, and we couldn’t tell if it means you' : r.ok ? 'the answer came back cut short' : 'the request failed';
+    return { surface, query: r.query, mentioned, valid, when: r.fetched_at, why, named, sources: ours ? (r.sources ?? []).slice(0, 6) : [] };
   });
   const validSamples = samples.filter((s) => s.valid);
   const queries = [...new Set(samples.map((s) => s.query).filter(Boolean))];
@@ -937,7 +940,7 @@ export function assess(audit, crawl = null, live = null) {
   const stays = nights.filter((n) => n.rates.length >= 3).length;
   const confidence = {
     level: !graded || doubt ? 'Low' : coverage >= 0.85 && !gaps.length ? 'High' : coverage >= 0.7 ? 'Medium' : 'Low',
-    why: doubt ? 'The prices may belong to a different listing. See the note below.'
+    why: doubt ? 'The rates may belong to a different hotel’s listing.'
       : `We read ${Math.round(coverage * 100)}% of the assessment${gaps.length ? `, but not ${joinNames(gaps.map((g) => lower(FUNCTIONS.find((f) => f.key === g.key).short)))}` : ''}.${stays ? ` Rates come from ${stays === 1 ? 'one sampled stay' : stays === 2 ? 'two sampled stays' : `${stays} sampled stays`}.` : ''}`,
   };
   const identity = {
@@ -1203,7 +1206,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'schema', type: 'fix', fn: 'discovery', points: stake('discovery.schema-hotel'),
       title: markup === 'broken' ? 'Fix the mistake in your hotel structured data' : 'Add hotel structured data to your home page',
-      next: markup === 'broken' ? 'Ask your website provider to correct the block that is already there, or swap in the one in this report.' : 'Send your website provider the block of code in this report.',
+      next: markup === 'broken' ? 'Ask your website provider to correct the block that is already there, or to use the starting code in the online report.' : 'Send your website provider the starting code from the online report.',
       evidence: markup === 'broken' ? 'Your home page has a Hotel block, but its code has a mistake in it and doesn’t parse.'
         : markup === 'local' ? 'Your home page describes itself to search engines as a local business, not as a hotel.' : 'The home page carries no Hotel or LodgingBusiness structured data.',
       why: 'This is the block of code that tells Google and AI assistants, without guessing, your name, address, rating and amenities.',

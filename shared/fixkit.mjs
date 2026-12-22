@@ -14,6 +14,7 @@
 //
 // Runs in the browser and in the tests. Types are in fixkit.d.mts.
 import { FIXES, OWNERS } from './checks.mjs';
+import { digits, sameNumber } from './match.mjs';
 
 const MAX_ITEMS = 4;
 const MAX_BODY = 1600; // characters
@@ -45,12 +46,6 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const list = (xs, last = 'and') => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${last} ${xs[xs.length - 1]}`);
 const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const uniq = (xs) => [...new Set(xs)];
-const digits = (p) => String(p ?? '').replace(/\D/g, '').replace(/^0+/, '');
-/**
- * Whether two phone numbers could be one number written two ways. A country code, a leading zero and an extension come
- * and go between Google and a tap-to-call link, so eight digits in a row in common are enough.
- */
-const sameNumber = (p, q) => { const [a, b] = [digits(p), digits(q)]; return a.includes(b.slice(-8)) || b.includes(a.slice(-8)); };
 /** Letters and digits only, without accents, for comparing names. */
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 

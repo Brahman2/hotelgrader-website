@@ -96,7 +96,7 @@ export default function Gate({ target, ready, graded = true, onUnlock, title, bl
               {busy ? 'sending' : 'email me a code'}
             </button>
           </div>
-          <p className="meta mt-3">We may follow up about your grade. We never sell your details. <a href="/privacy">privacy</a></p>
+          <p className="meta mt-3">We may follow up about your grade. We never sell your details. <a href="/privacy">privacy</a>{!title && <> · <a href="/sample" target="_blank" rel="noopener">see a sample report</a></>}</p>
         </form>
       ) : (
         <form onSubmit={submitCode} noValidate>

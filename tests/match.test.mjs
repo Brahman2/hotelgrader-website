@@ -1,0 +1,96 @@
+// The rules that decide "same phone number?" and "does this text name the hotel?" (shared/match.mjs). No real hotel is meant by any name here.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { assess } from '../shared/assess.mjs';
+import { namedIn, sameNumber } from '../shared/match.mjs';
+
+const AT = 'Anytown ME';
+const says = (text, name, place = AT) => namedIn(text, name, place);
+
+test('a hotel is named by its full name, or by the short form people use', () => {
+  for (const [name, text] of [
+    ['The Marlow Hotel', 'Good choices are The Marlow Hotel and two others.'],
+    ['The Marlow Hotel', 'Good choices are The Marlow and two others.'],
+    ['The Marlow Hotel', 'Stay at **the Marlow Hotel** downtown.'],
+    ['The Marlow', 'Marlow Inn? No: The Marlow, on the harbor.'],
+    ['Halfmoon', 'Halfmoon — 4.6 stars, on the water.'],
+    ['Hôtel Bellérive', 'The Hotel Bellerive is the oldest in town.'],
+    ['The Juniper, a Paper Collection Hotel', 'The Juniper has the best breakfast.'],
+    ['The Juniper Anytown - a PaperTree by Bigbrand Hotel', 'The Juniper is downtown.'],
+    ['Kestrel Harborview Anytown Resort by Bigbrand', 'Kestrel Harborview is the largest.'],
+    ['Hotel Quince at Pearl Yard', 'Hotel Quince sits in an old mill.'],
+    ['Hotel Anytown', 'The grandest is Hotel Anytown, built in 1911.'],
+    ['Cordwainer House', 'Cordwainer House is a former shoe factory.'],
+    ['Harbor Lantern Inn & Spa', 'Families like the Harbor Lantern.'],
+  ]) assert.equal(says(text, name) ?? 'unsure', name === 'Harbor Lantern Inn & Spa' ? 'unsure' : true, `${name} in “${text}”`);
+});
+
+test('a hotel that isn’t in the text is not named', () => {
+  for (const [name, text] of [
+    ['The Marlow Hotel', 'Good choices are Cordwainer House and Hotel Quince.'],
+    ['Phoenix Hotel', 'The best hotels are Cordwainer House and Hotel Quince.'],
+    ['Hotel Anytown', 'The best hotels in Anytown are Cordwainer House and Hotel Quince.'],
+    ['Seaside Beach Bigbrand Resort', 'On Seaside Beach, try Hotel Quince.'],
+    ['The Plaza Hotel', 'It has a small plaza with a fountain.'],
+  ]) assert.equal(says(text, name), false, `${name} in “${text}”`);
+});
+
+test('the same words, not clearly as the hotel’s name: couldn’t tell', () => {
+  for (const [name, text] of [
+    ['The Plaza Hotel', 'All of these are a short walk from the Plaza.'],
+    ['Phoenix Hotel', 'It is a direct flight from Phoenix.'],
+    ['Ocean View Inn', 'Ask for a room with an ocean view.'],
+    ['Crane Hotel Golf Resort & Spa', 'The Crane Hotel has 36 holes.'],
+    ['ホテル', 'The best hotels are Cordwainer House and Hotel Quince.'],
+    ['The Marlow Hotel', ''],
+  ]) assert.equal(says(text, name), null, `${name} in “${text}”`);
+});
+
+test('one phone number written two ways is one number', () => {
+  assert.ok(sameNumber('+1 (505) 555-0142', '505-555-0142'));
+  assert.ok(sameNumber('+15055550142,12', '(505) 555-0142'), 'an extension');
+  assert.ok(sameNumber('+33 1 99 00 12 34', '01 99 00 12 34'), 'a country code in place of the zero');
+  assert.ok(!sameNumber('(505) 555-0142', '(505) 555-0143'));
+});
+
+// The saved reading, with its names changed and its answer replaced.
+const real = JSON.parse(readFileSync(new URL('./fixtures/halekulani-2026-12.json', import.meta.url)));
+const copy = () => JSON.parse(JSON.stringify(real));
+const ask = (name, text) => {
+  const r = copy();
+  r.base.hotelName = name;
+  r.live.ai.records[0].response_text = text.padEnd(200, ' Rates change by season.');
+  const a = assess(r.base, r.crawl, r.live);
+  return { sample: a.ai.samples[0], check: a.functions.find((f) => f.key === 'ai').checks.find((c) => c.id === 'sample') };
+};
+
+test('the report says an assistant didn’t name the hotel only when it didn’t', () => {
+  const yes = ask('The Marlow Hotel', 'The Marlow is the pick for a quiet stay.');
+  assert.equal(yes.sample.mentioned, true);
+  assert.equal(yes.check.earned, 1);
+  const no = ask('The Marlow Hotel', 'Cordwainer House is the pick for a quiet stay.');
+  assert.equal(no.sample.mentioned, false);
+  assert.equal(no.check.earned, 0);
+  const unsure = ask('The Plaza Hotel', 'Cordwainer House is two blocks from the Plaza.');
+  assert.equal(unsure.sample.valid, false);
+  assert.match(unsure.sample.why, /couldn’t tell/);
+  assert.equal(unsure.check.earned, null, 'nothing is scored');
+});
+
+test('a phone number is called different only when it is', () => {
+  const flags = (listing, site, scripts = false) => {
+    const r = copy();
+    r.live.prices.hotel.phone = listing;
+    r.crawl.contact.phones = site;
+    r.crawl.inScripts = { ...r.crawl.inScripts, phone: scripts };
+    return assess(r.base, r.crawl, r.live).identity.flags.filter((f) => /phone number/.test(f));
+  };
+  assert.deepEqual(flags('(505) 555-0142', ['+15055550142']), []);
+  assert.deepEqual(flags('+33 1 99 00 12 34', ['0199001234']), []);
+  assert.deepEqual(flags('(505) 555-0142', ['+150555501427']), [], 'an extension run into the number');
+  assert.deepEqual(flags('(505) 555-0142', ['5055550143'], true), [], 'a script writes another number into the page');
+  assert.deepEqual(flags('(505) 555-0142', ['5055550143', '5055550144', '5055550145', '5055550146']), [], 'the crawl keeps four, so one may be missing');
+  assert.match(flags('(505) 555-0142', ['5055550143'])[0], /The tap-to-call number on your home page is different/);
+  assert.match(flags('(505) 555-0142', ['5055550143', '5055550144'])[0], /tap-to-call numbers on your home page are different/);
+});

@@ -431,6 +431,9 @@ export default function ReportCard() {
   const [target, setTarget] = useState<Target | null | undefined>(undefined);
   const [user, setUser] = useState<User | null>(null);
   const [viaLink, setViaLink] = useState(false); // opened from an emailed report link
+  // A report link opens someone's finished report. This visitor is reading it, not grading the hotel, so they aren't
+  // logged as a lead, emailed a copy, or given this hotel in their monthly list. Asking for it on this page changes that.
+  const [reading, setReading] = useState(false);
   const [audit, setAudit] = useState<Audit | null>(null);
   // Our own crawl of the hotel's website. undefined = still reading, null = couldn't read.
   const [crawl, setCrawl] = useState<unknown | null | undefined>(undefined);
@@ -477,8 +480,9 @@ export default function ReportCard() {
     const k = q.get('k');
     if (hotel && k) {
       const outreach = q.get('utm_source') === 'outreach';
+      setReading(true);
       checkLink({ hotel, city: q.get('city') || '', state: q.get('state') || '' }, k).then((ok) => {
-        if (!ok) return;
+        if (!ok) return setReading(false);
         setViaLink(true);
         setFromOutreach(outreach);
         track(outreach ? 'outreach_report_view' : 'shared_report_view', { hotel, touch: q.get('utm_content') || '' });
@@ -652,20 +656,20 @@ export default function ReportCard() {
   useEffect(() => {
     // Testers (see the ?test=on switch in BaseLayout) don't count as leads, and neither does someone who
     // opened the list a note links to: they aren't grading this hotel.
-    if (target && user && !forOwner && user.proof !== 'tester') recordLead(user, target);
-  }, [target, user, forOwner]);
+    if (target && user && !forOwner && !reading && user.proof !== 'tester') recordLead(user, target);
+  }, [target, user, forOwner, reading]);
 
   // Email the report card once per hotel to visitors who verified their address.
   useEffect(() => {
     // Wait for the settled report, so the emailed grade matches the page. Never to someone who only opened
-    // the list a note links to: that page leaves the grade out, and they didn't ask for the report.
-    if (!target || !audit || settling || !user || forOwner || ['tester', 'unverified'].includes(user.proof)) return;
+    // a report link or the list a note links to: they didn't ask for one.
+    if (!target || !audit || settling || !user || forOwner || reading || ['tester', 'unverified'].includes(user.proof)) return;
     const id = [target.hotel, target.city, target.state].join('|').toLowerCase();
     const mailed = readStore(MAILED_KEY).split('\n').filter(Boolean);
     if (mailed.includes(id)) return;
     writeStore(MAILED_KEY, [...mailed, id].slice(-50).join('\n'));
     void sendReport(user, target);
-  }, [target, audit, settling, user, forOwner]);
+  }, [target, audit, settling, user, forOwner, reading]);
 
   // Fetched ahead of the click, so copying stays a single tap.
   useEffect(() => {
@@ -727,6 +731,7 @@ export default function ReportCard() {
           saveUser(u);
           setUser(u);
           setForOwner(undefined); // a note's link that no longer opens by itself: the gate offered the whole report
+          setReading(false);
           // The conversion: a visitor gave a name and email to see the grade.
           track('generate_lead', { ...hotelParams(target), method: u.proof === 'unverified' ? 'unverified' : 'email_code' });
         }}
@@ -774,6 +779,7 @@ export default function ReportCard() {
                 onUnlock={(u) => {
                 saveUser(u);
                 setUser(u);
+                setReading(false);
                 track('generate_lead', { ...hotelParams(target), method: u.proof === 'unverified' ? 'unverified' : 'email_code', source: 'outreach' });
               }} />
             </div>
