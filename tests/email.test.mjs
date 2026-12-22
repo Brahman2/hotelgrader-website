@@ -1,5 +1,5 @@
-// What the emails say about a grade. They have to match the page: a partial grade is never sent as a plain letter,
-// and a hotel we couldn't grade never gets one.
+// What the emails say about a grade, and who may get the monthly one. They have to match the page: a partial grade
+// is never sent as a plain letter, and a hotel we couldn't grade never gets one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,6 +7,7 @@ import { reportEmail, monthlyEmail } from '../netlify/lib/email.mjs';
 import { summarize } from '../netlify/lib/report.mjs';
 import { snapshotOf } from '../netlify/lib/monthly.mjs';
 import { outreachRow } from '../netlify/lib/outreach.mjs';
+import { consentFrom, eligible, eligibilityReason } from '../netlify/lib/contacts.mjs';
 
 const real = JSON.parse(readFileSync(new URL('./fixtures/halekulani-2026-12.json', import.meta.url)));
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -84,4 +85,20 @@ test('a partial grade never goes on the outreach list', () => {
   assert.equal(row(turnedAway()).fix1, undefined);
   assert.equal(row(thin()).status, 'not-graded');
   assert.ok(['ready', 'no-safe-fix'].includes(row(full()).status));
+});
+
+test('the monthly email goes only to people who ticked the box themselves', () => {
+  const person = (country, box) => ({ country, hotels: [{ key: 'h' }], unsubscribed: false, consent: box && consentFrom({ ...box, at: '2027-01-02T00:00:00Z', source: 'gate', country }) });
+  for (const country of ['US', 'GB', 'CA', '']) {
+    assert.equal(eligible(person(country, { optIn: true, explicit: true })), true, country);
+    assert.equal(eligible(person(country, { optIn: true, explicit: false })), false, `${country}: ticked, but not by them`);
+    assert.equal(eligible(person(country, { optIn: false, explicit: true })), false, `${country}: left empty`);
+    assert.equal(eligible(person(country, null)), false, `${country}: never saw the box`);
+  }
+  assert.equal(eligible({ ...person('US', { optIn: true, explicit: true }), unsubscribed: true }), false);
+  // A US contact from when the box started ticked there still counts, and is listed apart.
+  const earlier = { ...person('US', null), consent: { monthly: true, explicit: false, country: 'US' } };
+  assert.equal(eligible(earlier), true);
+  assert.equal(eligibilityReason(earlier), 'opted in by default (US)');
+  assert.equal(eligible({ ...earlier, country: 'GB' }), false);
 });

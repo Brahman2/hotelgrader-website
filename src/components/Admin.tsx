@@ -329,7 +329,7 @@ export default function Admin() {
         <Row label="Total">{s.contacts.total}</Row>
         <Row label="Would get the email">{s.contacts.eligible}</Row>
         {Object.entries(s.contacts.byReason).map(([k, v]) => <Row key={k} label={k}>{String(v)}</Row>)}
-        <p className="text-[13px] text-ink-60 mt-3">EU/EEA, UK, Swiss and Canadian contacts, and anyone whose country we couldn’t tell, only count once they opt in.</p>
+        <p className="text-[13px] text-ink-60 mt-3">Only people who ticked the box themselves count. The exception is US contacts from before December 2026, when it started ticked there.</p>
         <DeleteContact onDone={async () => { setDeletions((n) => n + 1); await load(); }} />
       </section>
 
