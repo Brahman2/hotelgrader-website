@@ -48,6 +48,19 @@ test('a partial grade says so in the subject, the preview line, the email and th
   }
 });
 
+test('a part that went mostly unread shows no score', () => {
+  const r = turnedAway();
+  const s = summarize(r.base, r.crawl, r.live);
+  const unread = s.sections.filter((x) => x.seen < 50);
+  assert.ok(unread.length > 0);
+  for (const x of unread) assert.equal(x.score, null, x.name);
+  for (const x of s.sections.filter((y) => y.seen >= 50)) assert.ok(x.score >= 0, x.name);
+  const m = report(r);
+  assert.match(m.html, /mostly unread/);
+  assert.match(m.text, /pts\): mostly unread/);
+  assert.doesNotMatch(m.html, /null|undefined|NaN/);
+});
+
 test('a hotel we couldn’t grade gets no letter', () => {
   const s = summarize(thin().base, null, thin().live);
   assert.equal(s.graded, false);

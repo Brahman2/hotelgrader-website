@@ -106,8 +106,8 @@ export function reportEmail({ theme, name: fullName, summary: s, link }) {
 
   const sections = s.sections.map((x) => `<tr>
 <td style="padding:6px 10px 6px 0;font-size:13.5px;color:${t.ink};">${e(x.name)} <span style="color:${t.faint};font-size:12px;">${x.weight} pts, ${x.seen}% seen</span></td>
-<td width="42%" style="padding:6px 0;">${bar(t, x.score, x.letter)}</td>
-<td align="right" style="padding:6px 0 6px 12px;font-family:${t.num};font-size:13.5px;font-weight:600;color:${tone(t, x.letter)};white-space:nowrap;">${x.score ?? '-'}</td></tr>`).join('');
+${x.score == null ? `<td colspan="2" align="right" style="padding:6px 0;font-size:12.5px;color:${t.muted};">mostly unread</td></tr>` : `<td width="42%" style="padding:6px 0;">${bar(t, x.score, x.letter)}</td>
+<td align="right" style="padding:6px 0 6px 12px;font-family:${t.num};font-size:13.5px;font-weight:600;color:${tone(t, x.letter)};white-space:nowrap;">${x.score}</td></tr>`}`).join('');
 
   const fixes = s.fixes.map((f, i) => `<tr>
 <td width="34" valign="top" style="padding:9px 10px 9px 0;font-family:${t.num};font-size:20px;line-height:1.1;color:${t.faint};">${i + 1}</td>
@@ -257,7 +257,7 @@ ${market}
     ...s.fixes.map((f, i) => `  ${i + 1}. [${f.kind}] ${f.name}. ${f.step}`),
     '',
     'What the grade is made of:',
-    ...s.sections.map((x) => `  ${x.name} (${x.weight} pts): ${x.score}`),
+    ...s.sections.map((x) => `  ${x.name} (${x.weight} pts): ${x.score ?? 'mostly unread'}`),
     '',
     ...(s.prices && s.prices.direct != null ? [`One night on your site: ${usd(s.prices.direct)}. ${s.prices.cheaper} of ${s.prices.total} other sites showed a lower rate${s.prices.cheaper && s.prices.lowest ? `, from ${usd(s.prices.lowest.rate)} on ${s.prices.lowest.source}` : ''}. Rooms and fees aren't matched.`, ''] : []),
     ...(s.reviews ? [`Your newest Google reviews: ${s.reviews.replied} of ${s.reviews.total} have a reply.${s.reviews.low ? ` ${s.reviews.lowUnanswered} of the ${s.reviews.low} at three stars or below ${s.reviews.lowUnanswered === 1 ? 'is' : 'are'} unanswered.` : ''}`, ''] : []),

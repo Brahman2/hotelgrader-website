@@ -47,7 +47,11 @@ export function summarize(audit, crawl = null, live = null) {
       own: a.choice.rows.find((r) => r.you),
       rivals: a.choice.rows.filter((r) => !r.you).slice(0, 5),
     } : null,
-    sections: a.functions.filter((f) => f.score != null).map((f) => ({ name: f.name, score: f.score, letter: letterFor(f.score), weight: f.weight, seen: Math.round(f.coverage * 100) })),
+    // `score` is null for a part that went mostly unread, as on the page: a score from the little we saw would mislead.
+    sections: a.functions.filter((f) => f.score != null).map((f) => {
+      const score = f.coverage < 0.5 ? null : f.score;
+      return { name: f.name, score, letter: score == null ? '' : letterFor(score), weight: f.weight, seen: Math.round(f.coverage * 100) };
+    }),
     fixes: a.priorities.map((x) => ({ name: x.title, kind: x.type === 'fix' ? 'Fix' : x.type === 'investigate' ? 'Check first' : 'Operations', step: x.evidence, owner: x.owner })),
     prices: p ? {
       direct: p.direct ? p.direct.rate : null,
