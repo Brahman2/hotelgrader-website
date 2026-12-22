@@ -9,7 +9,7 @@
 // the result says so (`rendered: 'script'`) instead of reporting things as missing.
 
 import { parse } from 'node-html-parser';
-import { readMedia } from './media.mjs';
+import { readMedia, isJunkImage } from './media.mjs';
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 hotelgrader/2.0 (+https://hotelgrader.com/methodology)';
 const MAX_BYTES = 6_000_000; // site builders such as Framer send pages of 2 MB and more
@@ -17,14 +17,26 @@ const MAX_BYTES = 6_000_000; // site builders such as Framer send pages of 2 MB 
 /** Booking engines we can name from a link's host. */
 const ENGINES = [
   [/synxis\.com|sabre/i, 'Sabre SynXis'], [/cloudbeds\.com/i, 'Cloudbeds'], [/travelclick\.com|ihotelier/i, 'Amadeus iHotelier'],
-  [/webrezpro\.com/i, 'WebRezPro'], [/thinkreservations\.com/i, 'ThinkReservations'], [/guestcentric/i, 'GuestCentric'],
+  [/webrezpro\.com|webrez\.com/i, 'WebRezPro'], [/thinkreservations\.com/i, 'ThinkReservations'], [/guestcentric/i, 'GuestCentric'],
   [/siteminder\.com|thebookingbutton|direct-book\.com/i, 'SiteMinder'], [/mews\.com|mews\.li/i, 'Mews'], [/littlehotelier\.com/i, 'Little Hotelier'],
   [/profitroom/i, 'Profitroom'], [/d-edge\.com|securehotelbooking|availpro/i, 'D-EDGE'], [/avvio\.com/i, 'Avvio'], [/roomraccoon/i, 'RoomRaccoon'],
   [/reservations\.verticalbooking|verticalbooking/i, 'Vertical Booking'], [/bookingsuite|booking\.com\/hotel/i, 'Booking.com'], [/reseze\.net|rezstream/i, 'RezStream'],
   [/stayntouch|rover\.stayntouch/i, 'Stayntouch'], [/hotelrunner/i, 'HotelRunner'], [/guesty/i, 'Guesty'], [/lodgify/i, 'Lodgify'], [/innroad/i, 'innRoad'],
   [/reservhotel/i, 'ReservHotel'], [/windsurfercrs|sht\.io|shrgroup/i, 'SHR Windsurfer'], [/pegs\.com|pegasus/i, 'Pegasus'], [/hotelkeyapp|hotelkey/i, 'HotelKey'],
-  [/triptease/i, 'Triptease'], [/bookdirect|book-direct|bookings?\.|reservations?\.|reserve\.|secure\./i, ''],
+  [/resnexus\.com/i, 'ResNexus'], [/roomkeypms/i, 'RoomKeyPMS'], [/rmscloud\.com/i, 'RMS Cloud'], [/newbook\.cloud/i, 'Newbook'], [/ipms247\.com|ezeereservation/i, 'eZee'],
+  [/staah\.(com|net)/i, 'STAAH'], [/eviivo\.com/i, 'eviivo'], [/freetobook\.com/i, 'freetobook'], [/hotelogix\./i, 'Hotelogix'], [/beds24\.com/i, 'Beds24'], [/simplebooking\./i, 'Simple Booking'],
+  [/bookassist\./i, 'Bookassist'], [/netaffinity\./i, 'Net Affinity'], [/roiback\.com/i, 'Roiback'], [/omnibees\.com/i, 'Omnibees'], [/skipperhospitality\.com/i, 'Skipper'], [/iqwebbook\.com/i, 'IQware'],
+  [/triptease/i, 'Triptease'], [/bookdirect|book-direct|bookings?\.|reservations?\.|reserve\.|secure\.|^(book|res|be)\./i, ''],
 ];
+/** Engines that run on the hotel's own address, such as reservations.hotel.com. The rest of the link gives them away. */
+const ENGINE_MARKS = [
+  [(u) => /^\d+$/.test(param(u, 'chain')) && /^\d+$/.test(param(u, 'hotel')), 'Sabre SynXis'],
+  [(u) => /\/ibe\/\w+\.aspx/i.test(u.pathname), 'SHR Windsurfer'],
+];
+const param = (u, name) => { for (const [k, v] of u.searchParams.entries()) if (k.toLowerCase() === name) return v; return ''; };
+/** A brand's own booking pages. A hotel in a soft brand often has its own website and sells rooms there. */
+const BRAND_BOOKING = [[/(^|\.)marriott\.com$/i, 'Marriott'], [/(^|\.)hilton\.com$/i, 'Hilton'], [/(^|\.)hyatt\.com$/i, 'Hyatt'], [/(^|\.)ihg\.com$/i, 'IHG'], [/(^|\.)choicehotels\.com$/i, 'Choice Hotels'],
+  [/(^|\.)wyndhamhotels\.com$/i, 'Wyndham'], [/(^|\.)bestwestern\.com$/i, 'Best Western'], [/(^|\.)(accor|ennismore)\.com$/i, 'Accor'], [/(^|\.)radissonhotels\.com$/i, 'Radisson']];
 const BOOK_WORDS = /\b(book( now| direct| a room| online| your stay)?|reserve( now)?|reservations?|check (availability|rates)|availability|rooms? & rates)\b/i;
 const DATE_KEYS = ['arrive', 'arrival', 'checkin', 'check_in', 'check-in', 'datein', 'startdate', 'start_date', 'from', 'ci', 'arrivaldate', 'checkindate'];
 const SOCIAL = [['facebook', /(?:\/\/|\.)facebook\.com\/(?!sharer|share|tr\b|plugins|dialog)([^/?#]+)/i], ['instagram', /(?:\/\/|\.)instagram\.com\/(?!p\/|reels?\/|explore|stories|tv\/)([A-Za-z0-9._]{2,})/i], ['tiktok', /tiktok\.com\/(@[^/?#]+)/i],
@@ -65,10 +77,50 @@ async function get(url, { timeout = 7000, text = true } = {}) {
   }
 }
 
-const tidy = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+// Icon fonts put private characters in the text; they mean nothing outside the page.
+const tidy = (s) => String(s ?? '').replace(/[\uE000-\uF8FF]/g, '').replace(/\s+/g, ' ').trim();
 const abs = (href, base) => { try { return new URL(href, base).toString(); } catch { return ''; } };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-const engineOf = (u) => { for (const [re, name] of ENGINES) if (re.test(hostOf(u))) return name || hostOf(u); return ''; };
+const engineOf = (href) => {
+  let u;
+  try { u = new URL(href); } catch { return ''; }
+  const host = hostOf(href);
+  for (const [is, name] of ENGINE_MARKS) if (is(u)) return name;
+  // On a brand's site only the booking pages count: a link to the brand's home page isn't a way to book this hotel.
+  const brand = BRAND_BOOKING.find(([re]) => re.test(host));
+  if (brand) return /^book\.|\bres(erv|\.)|\/book|availab/i.test(host + u.pathname) ? brand[1] : '';
+  for (const [re, name] of ENGINES) if (re.test(host)) return name || host;
+  return '';
+};
+/**
+ * An address exactly as the page wrote it. The parser's own decoding turns "&currency=USD" into "¤cy=USD", because
+ * "&curren" is an old HTML entity, and the link we then quote or open isn't the hotel's.
+ */
+const attrUrl = (el, name) => {
+  const v = el.rawAttributes?.[name];
+  if (v == null) return el.getAttribute(name) ?? '';
+  return v.replace(/&(amp|#0*38|#x0*26);/gi, '&').replace(/&(apos|#0*39|#x0*27);/gi, "'").replace(/&(quot|#0*34|#x0*22);/gi, '"').trim();
+};
+/** What an element says to a guest: its words, or the text a picture or label stands in for. */
+const saysText = (el) => tidy(el.text) || tidy(el.getAttribute('aria-label')) || tidy(el.getAttribute('title')) || tidy(el.querySelectorAll('img[alt], [aria-label]').map((i) => i.getAttribute('alt') || i.getAttribute('aria-label')).join(' ')) || tidy(el.getAttribute('value'));
+/** The first outside booking engine named in a page's frames, forms, links or code. */
+function engineIn(html, base, siteHost) {
+  const root = parse(html, { comment: false });
+  const spots = [
+    ...root.querySelectorAll('iframe[src], iframe[data-src]').map((e) => attrUrl(e, e.getAttribute('src') ? 'src' : 'data-src')),
+    ...root.querySelectorAll('form[action]').map((e) => attrUrl(e, 'action')),
+    ...root.querySelectorAll('a[href]').map((e) => attrUrl(e, 'href')),
+  ].map((u) => abs(u, base));
+  for (const url of spots) { const engine = hostOf(url) !== siteHost ? engineOf(url) : ''; if (engine) return { engine, url }; }
+  // Named in a script, there is an engine but no address a guest would land on. Only names we know count here.
+  for (const m of html.replace(/\\\//g, '/').matchAll(/https?:\/\/[a-z0-9.-]+\.[a-z]{2,}[^\s"'<>\\)]*/gi)) {
+    const host = hostOf(m[0]);
+    if (host === siteHost) continue;
+    const engine = engineOf(m[0]);
+    if (engine && (engine !== host || /^(book|booking|bookings|reservations?|res|reserve)\./i.test(host))) return { engine, url: '' };
+  }
+  return null;
+}
 
 function pastDate(url, today) {
   // A date only a few days gone usually means the page was cached with "today" filled in, which the booking engine corrects.
@@ -121,6 +173,16 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   const root = parse(home.body, { comment: false });
   const base = home.url;
   const siteHost = hostOf(base);
+  // Google often lists an old address that forwards to the current site. Everything on the old one, robots.txt
+  // included, then forwards to the home page, so read those files again from where the site really is.
+  const finalOrigin = new URL(base).origin;
+  const isRobots = (r) => r.ok && /user-agent/i.test(r.body) && !/<html/i.test(r.body);
+  const isSitemap = (r) => r.ok && /<(urlset|sitemapindex)/i.test(r.body);
+  let [robotsFile, sitemapFile, llmsFile, filesAt] = [robotsRes, sitemapRes, llmsRes, origin];
+  if (finalOrigin !== origin && (hostOf(finalOrigin) !== hostOf(origin) || !isRobots(robotsRes) || !isSitemap(sitemapRes))) {
+    [robotsFile, sitemapFile, llmsFile] = await Promise.all(['robots.txt', 'sitemap.xml', 'llms.txt'].map((f) => get(`${finalOrigin}/${f}`, { timeout: 3000 })));
+    filesAt = finalOrigin;
+  }
   const meta = (sel) => tidy(root.querySelector(sel)?.getAttribute('content'));
   const ld = jsonLd(root);
   const ldBlocks = root.querySelectorAll('script[type="application/ld+json"]').length;
@@ -133,7 +195,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   const rendered = bodyText.length < 400 && scripts > 3 ? 'script' : 'html';
 
   // ---- links ----
-  const anchors = root.querySelectorAll('a[href]').map((a) => ({ href: abs(a.getAttribute('href'), base), text: tidy(a.text || a.getAttribute('aria-label') || a.getAttribute('title') || '') }))
+  const anchors = root.querySelectorAll('a[href]').map((a) => ({ href: abs(attrUrl(a, 'href'), base), text: saysText(a), title: tidy(a.getAttribute('title') || a.getAttribute('aria-label')) }))
     .filter((a) => /^https?:/i.test(a.href));
   const tel = [...new Set(root.querySelectorAll('a[href^="tel:"]').map((a) => a.getAttribute('href').replace(/^tel:/i, '').replace(/[^\d+]/g, '')).filter((t) => t.length >= 7))];
   const mail = [...new Set(root.querySelectorAll('a[href^="mailto:"]').map((a) => a.getAttribute('href').replace(/^mailto:/i, '').split('?')[0].trim().toLowerCase()).filter((m) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m)))];
@@ -156,12 +218,27 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   }
   // Forms that post to a booking engine count as a booking path too.
   for (const f of root.querySelectorAll('form[action]')) {
-    const action = abs(f.getAttribute('action'), base);
+    const action = abs(attrUrl(f, 'action'), base);
     const engine = engineOf(action);
     if (engine && hostOf(action) !== siteHost) bookLinks.push({ url: action, text: 'booking form', engine, offsite: true, pastDate: '', form: true });
   }
+  // A booking button run by script has no address to read. It is still a way to book, so never report it as missing.
+  const pressed = root.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"], a').filter((b) => { const h = attrUrl(b, 'href'); return !h || /^javascript:/i.test(h); });
+  const scripted = pressed.map(saysText).filter((t) => BOOK_WORDS.test(t) && t.length <= 40 && !/table|spa\b|dining|restaurant|tee time/i.test(t));
+  // No link to an outside engine: look on the hotel's own booking page, then in the home page's code.
+  let ownPage = null;
+  if (!bookLinks.some((l) => l.engine)) {
+    const own = bookLinks.find((l) => !l.offsite && l.url.split('#')[0] !== base.split('#')[0]);
+    if (own) {
+      const p = await get(own.url, { timeout: 3500 });
+      const hit = p.ok && /html/i.test(p.type) ? engineIn(p.body, p.url, siteHost) : null;
+      ownPage = { url: own.url, ok: p.ok, status: p.status, ms: p.ms, error: p.error || '', finalHost: p.url ? hostOf(p.url) : '', engine: hit?.engine ?? '' };
+      if (hit?.url) bookLinks.push({ url: hit.url, text: 'on your booking page', engine: hit.engine, offsite: true, pastDate: pastDate(hit.url, today), form: true, inside: true });
+    }
+  }
+  const coded = bookLinks.some((l) => l.engine) || ownPage?.engine ? null : engineIn(home.body, base, siteHost);
   const engineLinks = bookLinks.filter((l) => l.engine);
-  const engine = engineLinks.map((l) => l.engine).sort((a, b) => engineLinks.filter((l) => l.engine === b).length - engineLinks.filter((l) => l.engine === a).length)[0] || '';
+  const engine = engineLinks.map((l) => l.engine).sort((a, b) => engineLinks.filter((l) => l.engine === b).length - engineLinks.filter((l) => l.engine === a).length)[0] || ownPage?.engine || coded?.engine || '';
   const worded = (l) => BOOK_WORDS.test(l.text);
   const main = (engineLinks.find((l) => !l.pastDate && !l.form && worded(l)) || engineLinks.find((l) => !l.pastDate && !l.form) || engineLinks[0]
     || bookLinks.find((l) => !l.pastDate && l.offsite) || bookLinks.find((l) => !l.pastDate) || bookLinks[0])?.url || '';
@@ -186,6 +263,11 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     };
   }
 
+  // The booking page is on the hotel's own site: whether that page answers is the first step.
+  if (!firstStep && ownPage && main === ownPage.url) {
+    firstStep = { url: main, status: ownPage.status, ok: ownPage.ok, ms: ownPage.ms, blocked: [401, 403, 429].includes(ownPage.status) || ownPage.error === 'timed out', finalHost: ownPage.finalHost, error: ownPage.error, title: '', readable: false, mentionsRooms: false, own: true };
+  }
+
   // ---- structured data ----
   const lodging = ld.find((o) => typesOf(o).some((t) => LODGING.test(t)));
   const has = (o, k) => o && o[k] != null && o[k] !== '';
@@ -206,7 +288,10 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   const provider = SIGNUP_PROVIDERS.find(([re]) => re.test(home.body))?.[1] || '';
   const emailForms = root.querySelectorAll('form').filter((f) => f.querySelector('input[type="email"], input[name*="email" i], input[placeholder*="email" i]'));
   const signupForm = emailForms.find((f) => /newsletter|subscribe|sign.?up|offers|updates|mailing|stay in touch|exclusive/i.test(f.outerHTML));
-  const signupLink = anchors.find((a) => /newsletter|subscribe|sign up for|email (offers|sign)|mailing list/i.test(a.text));
+  const SIGNUP = /newsletter|subscribe|sign[\s-]?up (here )?for|email (offers|sign|club|list)|mailing list|stay in the (know|loop)/i;
+  // A bare "Sign up" could be for anything, so it counts only when the page says what it is for.
+  const asksForEmail = /\b(sign[\s-]?up|join|register)\b[^.!?]{0,60}\b(offers?|updates?|specials?|news|deals|emails?|promotions?)\b|\bstay in touch\b/i.test(bodyText);
+  const signupLink = anchors.find((a) => SIGNUP.test(`${a.text} ${a.title}`)) ?? (asksForEmail ? anchors.find((a) => /^(sign[\s-]?up( now| here| today)?|join( now| us| the list)?)$/i.test(a.text)) : null);
   const pick = (re) => anchors.find((a) => hostOf(a.href) === siteHost && (re.test(a.text) || re.test(new URL(a.href).pathname)))?.href || '';
   const pages = {
     rooms: pick(/\b(rooms?|suites?|accommodations?|stay)\b/i),
@@ -238,17 +323,24 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   for (const a of [...anchors, ...sameAs]) for (const [name, re] of SOCIAL) { const m = a.href.match(re); if (m && !social[name]) social[name] = { url: a.href.split('?')[0], handle: decodeURIComponent(m[1]).replace(/\/$/, '') }; }
 
   // ---- robots, sitemap, llms.txt ----
-  const robotsOk = robotsRes.ok && /user-agent/i.test(robotsRes.body) && !/<html/i.test(robotsRes.body);
+  const robotsOk = isRobots(robotsFile);
   const robots = {
     found: robotsOk,
-    blocksAll: robotsOk && /user-agent:\s*\*[^]*?disallow:\s*\/\s*(\n|$)/i.test(robotsRes.body.split(/\n\s*\n/).find((b) => /user-agent:\s*\*/i.test(b)) || ''),
-    sitemaps: robotsOk ? [...robotsRes.body.matchAll(/^sitemap:\s*(\S+)/gim)].map((m) => m[1]).slice(0, 5) : [],
+    blocksAll: robotsOk && /user-agent:\s*\*[^]*?disallow:\s*\/\s*(\n|$)/i.test(robotsFile.body.split(/\n\s*\n/).find((b) => /user-agent:\s*\*/i.test(b)) || ''),
+    sitemaps: robotsOk ? [...robotsFile.body.matchAll(/^sitemap:\s*(\S+)/gim)].map((m) => m[1]).slice(0, 5) : [],
   };
-  let sitemap = { found: sitemapRes.ok && /<(urlset|sitemapindex)/i.test(sitemapRes.body), urls: 0, url: `${origin}/sitemap.xml` };
+  let sitemap = { found: isSitemap(sitemapFile), urls: 0, url: `${filesAt}/sitemap.xml` };
   if (!sitemap.found && robots.sitemaps[0] && publicUrl(robots.sitemaps[0])) {
     const alt = await get(robots.sitemaps[0], { timeout: 3000 });
-    sitemap = { found: alt.ok && /<(urlset|sitemapindex)/i.test(alt.body), urls: 0, url: robots.sitemaps[0], body: alt.body };
-  } else sitemap.body = sitemapRes.body;
+    sitemap = { found: isSitemap(alt), urls: 0, url: robots.sitemaps[0], body: alt.body };
+  } else sitemap.body = sitemapFile.body;
+  if (!sitemap.found) {
+    // The other two names common site builders use.
+    const names = ['sitemap_index.xml', 'wp-sitemap.xml'];
+    const tries = await Promise.all(names.map((f) => get(`${filesAt}/${f}`, { timeout: 2500 })));
+    const i = tries.findIndex(isSitemap);
+    if (i >= 0) sitemap = { found: true, urls: 0, url: `${filesAt}/${names[i]}`, body: tries[i].body };
+  }
   if (sitemap.found) sitemap.urls = (sitemap.body.match(/<loc>/gi) || []).length;
   delete sitemap.body;
 
@@ -299,7 +391,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     const best = set.sort((a, b) => (parseInt(b[1]) || 0) - (parseInt(a[1]) || 0))[0]?.[0];
     return abs(best || i.getAttribute('data-src') || i.getAttribute('data-lazy-src') || i.getAttribute('src') || '', base);
   };
-  const skipImg = (u, i) => !/^https:/.test(u) || /\.svg(\?|$)|logo|icon|sprite|favicon|pixel|spacer|badge|award|tripadvisor|payment/i.test(u)
+  const skipImg = (u, i) => !/^https:/.test(u) || /\.(svg|gif)(\?|$)/i.test(u) || isJunkImage(u, i?.getAttribute('alt') ?? '')
     || (Number(i?.getAttribute('width')) > 0 && Number(i.getAttribute('width')) < 300)
     // CMS thumbnails such as photo-270x180.jpg: shown small, so not fair to judge as photos
     || (() => { const m = u.match(/-(\d{2,4})x(\d{2,4})(?:-c-[a-z0-9]+)?\.(?:jpe?g|png|webp)(\?|$)/i); return !!m && Number(m[1]) < 500; })();
@@ -312,7 +404,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     url: start.toString(), finalUrl: home.url, host: siteHost, status: home.status, ms: home.ms, bytes: home.body.length, https: home.url.startsWith('https:'), frameable: !!home.frameable,
     rendered, words: bodyText.split(' ').filter(Boolean).length,
     title: tidy(root.querySelector('title')?.text), description: meta('meta[name="description"]'),
-    h1: root.querySelectorAll('h1').map((h) => tidy(h.text)).filter(Boolean).slice(0, 5),
+    h1: root.querySelectorAll('h1').map(saysText).filter(Boolean).slice(0, 5),
     lang: root.querySelector('html')?.getAttribute('lang') || '',
     viewport: !!root.querySelector('meta[name="viewport"]'),
     canonical: root.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
@@ -323,12 +415,12 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     // The opening words of the home page, for the read of who the hotel is for.
     excerpt: bodyText.slice(0, 2500),
     schema,
-    booking: { links: bookLinks.slice(0, 25), buttons: bookLinks.length, engine, main, stale: stale.slice(0, 10), staleCount: stale.length, firstStep },
+    booking: { links: bookLinks.slice(0, 25), buttons: bookLinks.filter((l) => !l.inside).length, scripted: scripted.length, scriptedText: scripted[0] ?? '', ownPage, engine, main, stale: stale.slice(0, 10), staleCount: stale.length, firstStep },
     contact: { phones: tel.slice(0, 4), emails: mail.slice(0, 4), page: pages.contact, phoneInText: /\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}/.test(bodyText) },
     signup: { found: !!(signupForm || signupLink || provider), form: !!signupForm, link: signupLink?.href || '', provider },
     chat: /intercom|drift\.com|tawk\.to|livechat|zendesk|hubspot.*conversations|asksuite|quicktext|whistle|myma\.ai/i.test(htmlLower),
     pages, social, robots, sitemap, access, media,
-    llms: { found: llmsRes.ok && !/<html/i.test(llmsRes.body) && llmsRes.body.trim().length > 20 },
+    llms: { found: llmsFile.ok && !/<html/i.test(llmsFile.body) && llmsFile.body.trim().length > 20 },
     fetchedAt,
   };
 }

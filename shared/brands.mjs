@@ -46,7 +46,7 @@ export function brandOf(site) {
 export const BRAND_RUN_PARTS = ['booking', 'speed', 'contact'];
 /** Single checks inside the other parts that read the brand's website. */
 export const BRAND_RUN_CHECKS = [
-  'discovery.schema-hotel', 'discovery.schema-faq', 'discovery.h1', 'discovery.meta-desc', 'discovery.og', 'discovery.crawlable',
+  'discovery.schema-hotel', 'discovery.h1', 'discovery.meta-desc', 'discovery.og', 'discovery.crawlable',
   'media.site-images', 'media.site-count', 'media.file-age',
   'brand.positioning', 'brand.name-in-title',
 ];
