@@ -28,16 +28,16 @@ export const CHECKS = {
   // Website and booking path
   'booking.site-linked': c('Your Google profile links to your website', 10, 'marketing', 'direct', 'It is the shortest path from a Google search to a direct booking.'),
   'booking.engine': c('A booking link is on your home page', 20, 'web', 'direct', 'If guests can’t start a booking from the home page, the site can’t sell rooms.'),
-  'booking.buttons': c('Booking buttons open on a usable date', 30, 'web', 'direct', 'A guest who lands on a past date or an empty calendar often gives up.'),
+  'booking.buttons': c('Booking buttons open on a usable date', 30, 'web', 'direct', 'Some booking engines open on an error or an empty calendar when the date has passed.'),
   'booking.first-step': c('The booking engine answers', 30, 'engine', 'direct', 'If the first page doesn’t load, nobody can book direct.'),
-  'booking.mobile-ready': c('The page is set up for phone screens', 10, 'web', 'direct', 'Most travel browsing happens on a phone.'),
+  'booking.mobile-ready': c('The page is set up for phone screens', 10, 'web', 'direct', 'Without it, a phone shows the desktop page shrunk down.'),
   'booking.journey': c('Inside the booking engine: rooms, dates, fees, policies, checkout', 0, 'engine', 'direct', 'This is where bookings are finished or dropped.', { notBuilt: true }),
 
   // Rates and offer
   'rates.bookable': c('Rates show for the sampled night', 15, 'revenue', 'sampled', 'A hotel with no rate showing isn’t in the running for that night.'),
   'rates.direct-listed': c('Your own rate appears next to the OTAs on Google', 30, 'engine', 'sampled', 'When your own rate is missing, a guest on Google can only click through to an OTA.'),
   'rates.free-cancel': c('A free-cancellation rate is on offer', 10, 'revenue', 'sampled', 'Many guests filter for it before they compare anything else.'),
-  'rates.parity': c('Rate parity with Booking.com, Expedia and Priceline', 45, 'revenue', 'sampled', 'A cheaper OTA rate sends guests to the channel that charges you commission.'),
+  'rates.parity': c('Rate parity with Booking.com, Expedia and Priceline', 45, 'revenue', 'sampled', 'A guest comparing prices sees the cheaper OTA rate next to yours.'),
   'rates.terms': c('Same fees and cancellation terms across channels', 0, 'revenue', 'sampled', 'Two equal rates can still differ once fees and terms are added.', { notBuilt: true }),
 
   // Reputation
@@ -49,14 +49,13 @@ export const CHECKS = {
   'reputation.themes': c('What guests keep saying', 20, 'gm', 'ai', 'A complaint that repeats is about the stay itself, and guests notice the pattern.'),
 
   // Search and local discovery
-  'discovery.brand-rank': c('Your own site ranks first for your name', 25, 'web', 'direct', 'Guests searching for you by name are the cheapest bookings you will get.'),
+  'discovery.brand-rank': c('Your own site ranks first for your name', 25, 'web', 'direct', 'Someone typing your name is already looking for you.'),
   'discovery.panel': c('Google shows a knowledge panel for the hotel', 10, 'marketing', 'direct', 'The panel puts your phone, photos and booking links beside the results.'),
   'discovery.schema-hotel': c('Hotel details in a format search engines and AI can read', 15, 'web', 'direct', 'It tells Google and AI assistants your name, address and amenities without guessing.'),
-  'discovery.schema-faq': c('Guest questions marked up as FAQs', 5, 'web', 'direct', 'It gives assistants and search engines answers in your own words.'),
   'discovery.h1': c('One clear main heading', 5, 'web', 'direct', 'It tells search engines what the page is about.'),
   'discovery.meta-desc': c('A search description', 5, 'web', 'direct', 'It is the text under your link in search results.'),
   'discovery.og': c('Link previews for sharing', 5, 'web', 'direct', 'It decides what shows when someone sends your link to a friend.'),
-  'discovery.crawlable': c('Search engines are allowed in and given a map', 5, 'web', 'direct', 'A blocked page can’t show up in search at all.'),
+  'discovery.crawlable': c('Search engines are allowed in and given a map', 10, 'web', 'direct', 'A blocked page can’t show up in search at all.'),
   'discovery.non-brand': c('Found in searches that don’t include your name', 25, 'marketing', 'sampled', 'This is where guests who haven’t picked a hotel yet start.'),
 
   // Profiles and listings
@@ -72,21 +71,21 @@ export const CHECKS = {
   // Photos and media
   'media.gbp-photos': c('Photos on your Google profile', 15, 'marketing', 'direct', 'It is where most guests see the hotel for the first time.'),
   'media.coverage': c('Your first photos show the room, bathroom, view, outside and shared spaces', 30, 'marketing', 'ai', 'A room or bathroom a guest can’t see is a question they take to another hotel.'),
-  'media.quality': c('Photos are sharp, well lit and current', 25, 'marketing', 'ai', 'A dark photo makes a good room look worse than the one next door.'),
+  'media.quality': c('Photos are sharp, well lit and current', 25, 'marketing', 'ai', 'Guests compare your photos side by side with other hotels.'),
   'media.site-images': c('Your website’s photos are large enough and light enough', 10, 'web', 'direct', 'Small photos look soft and heavy ones slow the page.'),
   'media.site-count': c('Enough photos on your own site', 5, 'marketing', 'direct', 'Guests expect to see more on your site than on an OTA.'),
   'media.file-age': c('Photo files on your site are recent', 5, 'marketing', 'direct', 'Old photos show rooms as they used to be.'),
-  'media.video': c('Video of the hotel', 10, 'marketing', 'direct', 'A short walk-through answers more questions than a dozen photos.'),
+  'media.video': c('Video of the hotel', 10, 'marketing', 'direct', 'Video shows the size of a room and how spaces connect, which photos can’t.'),
 
   // Page speed
-  'speed.mobile': c('Home page speed on a phone', 60, 'web', 'direct', 'A slow first load loses guests before they see a room.'),
+  'speed.mobile': c('Home page speed on a phone', 60, 'web', 'direct', 'It decides how long a guest on a phone waits to see your hotel.'),
   'speed.desktop': c('Home page speed on a desktop', 20, 'web', 'direct', 'Longer stays and groups are often booked at a desk.'),
   'speed.field': c('Speed for real visitors', 20, 'web', 'direct', 'It is what your actual visitors had to wait, measured by Chrome.'),
 
   // Brand clarity
   'brand.name-in-title': c('Your page title carries the hotel’s name', 30, 'web', 'direct', 'The title is the blue link guests see in search results.'),
   'brand.listing-desc': c('Your Google hotel listing has a description', 20, 'marketing', 'direct', 'It is a free paragraph to say who the hotel suits.'),
-  'brand.positioning': c('A guest can tell who the hotel suits and why to choose it', 50, 'marketing', 'ai', 'A guest comparing three hotels picks the one that sounds made for their trip.'),
+  'brand.positioning': c('A guest can tell who the hotel suits and why to choose it', 50, 'marketing', 'ai', 'It tells a guest whether your hotel fits their trip.'),
 
   // Social presence
   'social.facebook': c('A Facebook page for this hotel', 25, 'marketing', 'direct', 'Guests check it to see that the hotel is real and open.'),

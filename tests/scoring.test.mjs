@@ -182,3 +182,37 @@ test('no copy blames the hotel for lost money', () => {
   assert.doesNotMatch(text, /losing (revenue|money|bookings)|guarantee/i);
   assert.doesNotMatch(text, /—/);
 });
+
+test('a few old offer links cost less than an old date on every booking button', () => {
+  const withStale = (stale, all) => { const r = full(); Object.assign(r.crawl.booking, { buttons: all, staleCount: stale, stale: stale ? [{ url: 'https://be.synxis.com/?arrive=2026-06-01', text: 'Book now', pastDate: '2026-06-01' }] : [] }); return run(r); };
+  const [none, few, every] = [[0, 36], [9, 36], [6, 6]].map((x) => find(withStale(...x), 'booking', 'buttons').earned);
+  assert.equal(none, 1);
+  assert.ok(few > every && few < 1, `${few} ${every}`);
+  // We can read the date in a link. We often can't see what the engine does with it, so the report must not say.
+  const top = withStale(9, 36).priorities.find((p) => p.id === 'stale-buttons');
+  assert.match(top.evidence, /^9 of 36 booking links on your home page carry a check-in date/);
+  assert.doesNotMatch(`${top.title} ${top.evidence}`, /opens? the booking engine/);
+});
+
+test('a booking button run by script counts as a way to book', () => {
+  const r = full();
+  Object.assign(r.crawl.booking, { links: [], buttons: 0, staleCount: 0, stale: [], main: '', engine: '', firstStep: null, scripted: 2, scriptedText: 'Book' });
+  const c = find(run(r), 'booking', 'engine');
+  assert.equal(c.earned, 1);
+  assert.match(c.observed, /“Book” button/);
+});
+
+test('a home page with few photos is not a fault when no gallery page was read', () => {
+  const r = full();
+  Object.assign(r.crawl.media, { count: 9, galleryRead: false });
+  assert.equal(find(run(r), 'media', 'site-count').earned, null);
+  Object.assign(r.crawl.media, { count: 9, galleryRead: true });
+  assert.ok(find(run(r), 'media', 'site-count').earned < 0.85);
+});
+
+test('a page marked up as a local business gets part of the credit for hotel markup', () => {
+  const r = full();
+  Object.assign(r.crawl.schema, { lodging: null, types: ['WebSite', 'LocalBusiness'] });
+  const c = find(run(r), 'discovery', 'schema-hotel');
+  assert.ok(c.earned > 0 && c.earned < 1, String(c.earned));
+});

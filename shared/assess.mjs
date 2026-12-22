@@ -337,16 +337,19 @@ export function assess(audit, crawl = null, live = null) {
     gbp ? (gbp.has_website ? 1 : 0) : null,
     gbp ? (gbp.has_website ? `Links to ${hostOf(site) || 'your site'}.` : 'No website link on the profile.') : 'Profile not read this scan.',
     'Google Business Profile');
+  // An old date on a few offer links is a smaller fault than one on every booking button.
+  const staleScore = (stale, all) => (stale > 0 ? Math.min(0.8, 1 - 0.8 * Math.min(1, stale / all)) : 1);
   if (web) {
     const bk = web.booking;
     check('booking', 'engine',
-      bk.main ? 1 : webSolid ? 0 : null,
-      bk.main ? `Booking links lead to ${bk.engine || hostOf(bk.main)}.` : webSolid ? 'No booking link was found in the home page.' : 'Your home page is built by script, so we couldn’t read its links.',
+      bk.main || bk.scripted ? 1 : webSolid ? 0 : null,
+      bk.main ? `Booking links lead to ${bk.engine || hostOf(bk.main)}.`
+        : bk.scripted ? `There is a “${bk.scriptedText || 'Book'}” button on your home page. A script runs it, so we couldn’t read where it leads.` : webSolid ? 'No booking link was found in the home page.' : 'Your home page is built by script, so we couldn’t read its links.',
       'Our crawl of your home page', { when: web.fetchedAt });
     check('booking', 'buttons',
-      bk.buttons > 0 ? (bk.staleCount > 0 ? 0.3 : 1) : null,
+      bk.buttons > 0 ? staleScore(bk.staleCount, bk.buttons) : null,
       bk.buttons > 0
-        ? (bk.staleCount > 0 ? `${bk.staleCount} of ${bk.buttons} booking links ${bk.staleCount === 1 ? 'opens' : 'open'} the booking engine on a date that has already passed${bk.stale[0]?.pastDate ? ` (${niceDay(bk.stale[0].pastDate)})` : ''}.` : `${bk.buttons} booking links found, none set to a past date.`)
+        ? (bk.staleCount > 0 ? `${bk.staleCount} of ${bk.buttons} booking links ${bk.staleCount === 1 ? 'carries' : 'carry'} a check-in date that has already passed${bk.stale[0]?.pastDate ? ` (${niceDay(bk.stale[0].pastDate)})` : ''}.` : `${bk.buttons} booking links found, none set to a past date.`)
         : 'No booking links to check.',
       'Our crawl of your home page', { when: web.fetchedAt });
     const fs = bk.firstStep;
@@ -358,7 +361,7 @@ export function assess(audit, crawl = null, live = null) {
       !fs ? 'Not checked: no link to an outside booking engine was found.'
         : fsBare ? `Your booking link points at ${hostOf(fs.url)} with no hotel or dates in it, so the page adds those when a guest searches. We can’t follow that step, so this isn’t scored.`
         : fs.blocked ? `${fs.finalHost || hostOf(fs.url)} turned away our automated visit, which is normal for some engines. Not scored.`
-          : fs.ok ? `${fs.finalHost} loaded in ${(fs.ms / 1000).toFixed(1)} seconds.`
+          : fs.ok ? `${fs.own ? `Your own booking page${bk.engine ? `, which runs ${bk.engine},` : ''}` : fs.finalHost} loaded in ${(fs.ms / 1000).toFixed(1)} seconds.`
             : `The booking link answered with an error${fs.status ? ` (${fs.status})` : ''}.`,
       'Our visit to the first page of your booking engine', { when: web.fetchedAt });
     check('booking', 'mobile-ready',
@@ -373,10 +376,10 @@ export function assess(audit, crawl = null, live = null) {
       links ? (links.main ? `Booking links lead to ${links.engine || hostOf(links.main)}.` : 'No booking link was found on the home page.') : 'Your site wasn’t crawled this scan.',
       'Crawl of your home page', { when: links?.checked_at });
     check('booking', 'buttons',
-      links && links.buttons != null ? (links.buttons > 0 ? (links.stale_buttons > 0 ? 0.3 : 1) : 0) : null,
+      links && links.buttons != null ? (links.buttons > 0 ? staleScore(links.stale_buttons ?? 0, links.buttons) : 0) : null,
       links && links.buttons != null
         ? (links.buttons > 0
-          ? (links.stale_buttons > 0 ? `${links.stale_buttons} of ${links.buttons} booking buttons open the booking engine on a date that has already passed${staleDate ? ` (${niceDay(staleDate)})` : ''}.` : `${links.buttons} booking buttons found, none out of date.`)
+          ? (links.stale_buttons > 0 ? `${links.stale_buttons} of ${links.buttons} booking buttons carry a check-in date that has already passed${staleDate ? ` (${niceDay(staleDate)})` : ''}.` : `${links.buttons} booking buttons found, none out of date.`)
           : 'No booking buttons found on the home page.')
         : 'Your site wasn’t crawled this scan.',
       'Crawl of your home page', { when: links?.checked_at });
@@ -549,7 +552,6 @@ export function assess(audit, crawl = null, live = null) {
   // Our own crawl is the better reading of the page when we have one.
   const gc = web ? {
     schema_lodging: web.schema.lodging ? true : webSolid ? false : null,
-    schema_faq: web.schema.faq ? true : webSolid ? false : null,
     h1_present: web.h1.length > 0 ? true : webSolid ? false : null,
     meta_description: !!web.description,
     og_tags: !!(web.og.title || web.og.image),
@@ -559,8 +561,10 @@ export function assess(audit, crawl = null, live = null) {
     gc && gc[key] != null ? (gc[key] ? 1 : 0) : null,
     gc && gc[key] != null ? (gc[key] ? yes : no) : 'Your home page wasn’t read this scan.',
     'Your home page', { when: geoWhen });
-  geoCheck('schema-hotel', 'schema_lodging', 'Hotel structured data is present.', 'No Hotel or LodgingBusiness structured data on the home page.');
-  geoCheck('schema-faq', 'schema_faq', 'FAQ structured data is present.', 'No FAQ structured data on the home page. It may live on another page.');
+  // A page that calls itself a local business tells search engines something, but not that it is a hotel.
+  if (web && !web.schema.lodging && web.schema.types.includes('LocalBusiness')) {
+    check('discovery', 'schema-hotel', 0.4, 'Your home page describes itself to search engines as a local business, not as a hotel.', 'Your home page', { when: geoWhen });
+  } else geoCheck('schema-hotel', 'schema_lodging', 'Hotel structured data is present.', 'No Hotel or LodgingBusiness structured data on the home page.');
   geoCheck('h1', 'h1_present', 'The home page has a main heading.', 'The home page has no main (H1) heading.');
   geoCheck('meta-desc', 'meta_description', 'A meta description is set.', 'No meta description on the home page.');
   geoCheck('og', 'og_tags', 'Sharing tags are set.', 'No sharing (Open Graph) tags on the home page.');
@@ -700,10 +704,11 @@ export function assess(audit, crawl = null, live = null) {
   const mediaWhen = { when: web?.fetchedAt };
   const tabVideo = (prof?.photoTabs ?? []).some((t) => /video/i.test(t));
   check('media', 'site-count',
-    !md ? null : md.count >= 30 ? 1 : webSolid ? scale(md.count, [[0, 0], [5, 0.3], [15, 0.7], [30, 1]]) : md.count >= 15 ? scale(md.count, [[15, 0.7], [30, 1]]) : null,
+    // Without a gallery page we have only counted the home page, which says little about the rest of the site.
+    !md ? null : md.count >= 30 ? 1 : md.galleryRead && webSolid ? scale(md.count, [[0, 0], [5, 0.3], [15, 0.7], [30, 1]]) : null,
     !md ? (web ? 'This reading of your site predates our photo count.' : 'Your site wasn’t read this scan.')
-      : webSolid || md.count >= 15
-        ? `${md.count} distinct ${md.count === 1 ? 'photo' : 'photos'} found${md.galleryRead ? ` on your home page and gallery page (${md.onGallery} on the gallery)` : ' on your home page, and no gallery page was linked from it'}.`
+      : webSolid || md.count >= 30
+        ? `${md.count} different ${md.count === 1 ? 'photo' : 'photos'} found on your home page${md.galleryRead ? ' and gallery page' : ''}.${md.galleryRead || md.count >= 30 ? '' : ' We saw no gallery page linked from it, so we can’t count the rest of your site. Not scored.'}`
         : 'Your site draws its photos with script, so we couldn’t count them.',
     mediaSrc, mediaWhen);
   // File age: the server’s date for each photo file, or a date in its address. A floor, since a site move resets it.
@@ -1106,10 +1111,10 @@ export function assess(audit, crawl = null, live = null) {
   if (staleN > 0) {
     push({
       id: 'stale-buttons', type: 'fix', fn: 'booking', points: stake('booking.buttons'),
-      title: `Fix ${staleN === 1 ? 'the booking link that opens' : `${staleN} booking links that open`} on a past date`,
+      title: staleN === 1 ? 'Take the old date out of a booking link' : `Take the old dates out of ${staleN} booking links`,
       next: 'Ask your website provider to take the fixed dates out of those links.',
-      evidence: `${staleN} of ${buttonsN} booking links on your home page ${staleN === 1 ? 'opens' : 'open'} the booking engine with a check-in date that has already passed${staleDay ? `, such as ${niceDay(staleDay)}` : ''}.${staleEx?.text ? ` One is labelled “${staleEx.text}”.` : ''}`,
-      why: 'A guest who taps “book” and lands on an error or an empty calendar for a past date often gives up.',
+      evidence: `${staleN} of ${buttonsN} booking links on your home page ${staleN === 1 ? 'carries' : 'carry'} a check-in date that has already passed${staleDay ? `, such as ${niceDay(staleDay)}` : ''}.${staleEx?.text ? ` One is labelled “${staleEx.text}”.` : ''}`,
+      why: 'Some booking engines correct an old date. Others open on an error or an empty calendar. Tap one to see what a guest gets on yours.',
       outcome: 'Every booking button opens the booking engine on today’s date or with no date set.',
       owner: 'Website provider', effort: 'Low', confidence: 'Confirmed',
       proof: 'Tap each booking button on a phone and reach a date picker every time.',
