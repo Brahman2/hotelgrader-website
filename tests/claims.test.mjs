@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assess, compSet, ownRate, siteCount } from '../shared/assess.mjs';
+import { assess, compSet, ofLow, ownRate, siteCount } from '../shared/assess.mjs';
 import { fixKit } from '../shared/fixkit.mjs';
 import { leadsHome, siteOf } from '../shared/match.mjs';
 import { readPhotos, siteImages, sizedPhoto, facePhoto } from '../shared/photos.mjs';
@@ -254,4 +254,28 @@ test('one of something reads as one', () => {
   const a = run(r);
   assert.match(check(a, 'reputation', 'google-rating').observed, /^5\.0 stars from 1 review\.$/);
   assert.doesNotMatch(JSON.stringify(a.functions), /\b1 (reviews|followers|times|months|sites|photos)\b/);
+});
+
+test('a tag that is there but empty is called empty, not missing', () => {
+  const r = copy();
+  Object.assign(r.crawl, { description: '', og: { title: '', image: '', description: '' }, blankTags: ['description', 'og:title'] });
+  const a = run(r);
+  assert.equal(check(a, 'discovery', 'meta-desc').observed, 'The meta description on the home page is empty.');
+  assert.equal(check(a, 'discovery', 'og').observed, 'The sharing (Open Graph) tags on the home page are empty.');
+  const notes = JSON.stringify(fixKit(a, { crawl: r.crawl, live: r.live, audit: r.base }));
+  assert.match(notes, /The home page’s meta description is empty\./);
+  assert.doesNotMatch(notes, /has no meta description|has no Open Graph/);
+});
+
+test('low reviews without a reply are counted in words that fit', () => {
+  assert.deepEqual([[3, 3], [2, 2], [1, 1], [3, 1]].map(([low, lowUnanswered]) => ofLow({ low, lowUnanswered })), ['All 3', 'Both', 'The one', '1 of the 3']);
+});
+
+test('a few dated files don’t speak for all of a site’s photos', () => {
+  const aged = (over) => { const r = copy(); Object.assign(r.crawl.media, { medianDate: '2022-10-15', medianMonths: 50, ...over }); return check(run(r), 'media', 'file-age'); };
+  assert.equal(aged({ placed: 40, dated: 12 }).earned, null);
+  assert.match(aged({ placed: 40, dated: 12 }).observed, /^Only 12 of the 40 photo files we looked at carry a date/);
+  assert.match(aged({ placed: 40, dated: 0, medianDate: '', medianMonths: null }).observed, /^None of the photo files/);
+  assert.match(aged({ placed: 40, dated: 30 }).observed, /^Of the 30 photo files on your site that carry a date, half are from October 2022 or earlier, 50 months ago\./);
+  assert.ok(aged({ placed: 40, dated: 30 }).earned < 0.5);
 });

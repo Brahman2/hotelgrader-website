@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { assess, MIN_COVERAGE, type Assessment, type Check, type FunctionResult, type OwnerKey, type ParityRow, type Priority } from '../../shared/assess.mjs';
+import { assess, MIN_COVERAGE, ofLow, type Assessment, type Check, type FunctionResult, type OwnerKey, type ParityRow, type Priority } from '../../shared/assess.mjs';
 import { OWNERS } from '../../shared/checks.mjs';
 import { fixKit, type Kit } from '../../shared/fixkit.mjs';
 import { facePhoto } from '../../shared/photos.mjs';
@@ -797,7 +797,7 @@ function Recent({ a }: { a: Assessment }) {
           ? <><span className="grade--f">None</span> of your {r.total} newest reviews has a reply.</>
           : <><span className={rate >= 80 ? 'grade--a' : rate >= 50 ? 'grade--c' : 'grade--f'}>{r.replied} of {r.total}</span> newest reviews have a reply.</>}
         {r.low > 0 && <> {r.lowUnanswered > 0
-          ? <>{r.lowUnanswered} of the {r.low} at three stars or below {r.lowUnanswered === 1 ? 'sits' : 'sit'} <span className="grade--f">unanswered</span>.</>
+          ? <>{ofLow(r)} at three stars or below {r.lowUnanswered === 1 ? 'has' : 'have'} <span className="grade--f">no reply</span>.</>
           : <>Every one at three stars or below was answered.</>}</>}
       </p>
       <ul className="list-none m-0 p-0 grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1153,7 +1153,7 @@ function PartsNav({ a }: { a: Assessment }) {
             <span className="block text-[13px] leading-tight font-medium group-hover:text-accent">{f.name}</span>
             <span className={`block text-[12px] leading-tight ${partScore(f) == null ? 'text-ink-60' : toneFor(f.score)}`}>{partWord(f)}</span>
           </span>
-          {!f.brandRun && <span className="meta tabular">{f.weight} pts</span>}
+          {!f.brandRun && <span className="meta tabular">{f.weight} {f.weight === 1 ? 'pt' : 'pts'}</span>}
         </a>
       ))}
     </nav>

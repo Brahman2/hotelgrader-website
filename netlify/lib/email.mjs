@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import { escapeHtml as e } from './verify.mjs';
 import { TIPS, tipFor } from './tips.mjs';
+import { ofLow } from '../../shared/assess.mjs';
 
 const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace";
 const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
@@ -107,7 +108,7 @@ export function reportEmail({ theme, name: fullName, summary: s, link }) {
 <p style="margin:6px 0 0;font-size:12.5px;color:${t.muted};">${s.graded && s.confidence ? `Confidence: ${s.confidence}. ` : ''}Based on ${s.coverage}% of the assessment, weighted by importance. The rest couldn't be seen from outside and isn't guessed.</p>`;
 
   const sections = s.sections.map((x) => `<tr>
-<td style="padding:6px 10px 6px 0;font-size:13.5px;color:${t.ink};">${e(x.name)} <span style="color:${t.faint};font-size:12px;">${x.weight} pts, ${x.seen}% seen</span></td>
+<td style="padding:6px 10px 6px 0;font-size:13.5px;color:${t.ink};">${e(x.name)} <span style="color:${t.faint};font-size:12px;">${x.weight} ${x.weight === 1 ? 'pt' : 'pts'}, ${x.seen}% seen</span></td>
 ${x.score == null ? `<td colspan="2" align="right" style="padding:6px 0;font-size:12.5px;color:${t.muted};">${e(x.word)}</td></tr>` : `<td width="42%" style="padding:6px 0;">${bar(t, x.score, x.letter)}</td>
 <td align="right" style="padding:6px 0 6px 12px;font-family:${t.num};font-size:13.5px;font-weight:600;color:${tone(t, x.letter)};white-space:nowrap;">${x.score}</td></tr>`}`).join('');
 
@@ -158,7 +159,7 @@ ${s.searches.map((r) => `<tr><td style="${td}padding-right:10px;">${e(r.query)}<
       : `<span style="font-weight:600;"><span style="color:${rate >= 80 ? t.grade.A : rate >= 50 ? t.grade.C : t.grade.F};">${r.replied} of ${r.total}</span> newest Google reviews have a reply.</span>`;
     const low = r.low > 0
       ? (r.lowUnanswered > 0
-        ? ` <span style="color:${t.muted};">${r.lowUnanswered} of the ${r.low} at three stars or below ${r.lowUnanswered === 1 ? 'sits' : 'sit'} unanswered.</span>`
+        ? ` <span style="color:${t.muted};">${ofLow(r)} at three stars or below ${r.lowUnanswered === 1 ? 'has' : 'have'} no reply.</span>`
         : ` <span style="color:${t.muted};">Every one at three stars or below was answered.</span>`)
       : '';
     const cards = r.rows.map((x) => `<tr><td style="padding:0 0 8px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ${t.edge};border-radius:${t.radius}px;"><tr><td style="padding:11px 13px;">
@@ -259,10 +260,10 @@ ${market}
     ...s.fixes.map((f, i) => `  ${i + 1}. [${f.kind}] ${f.name}. ${f.step}`),
     '',
     'What the grade is made of:',
-    ...s.sections.map((x) => `  ${x.name} (${x.weight} pts): ${x.score ?? x.word}`),
+    ...s.sections.map((x) => `  ${x.name} (${x.weight} ${x.weight === 1 ? 'pt' : 'pts'}): ${x.score ?? x.word}`),
     '',
     ...(s.prices && s.prices.direct != null ? [`${s.prices.checkIn ? `For the night of ${s.prices.checkIn}` : 'On the sampled night'}, your site showed ${usd(s.prices.direct)} and ${s.prices.cheaper ? `${s.prices.cheaper} of ${s.prices.total} other sites showed less${s.prices.lowest ? `, from ${usd(s.prices.lowest.rate)} on ${s.prices.lowest.source}` : ''}` : 'no other site showed less'}. Rooms and fees aren't matched.`, ''] : []),
-    ...(s.reviews ? [`Your newest Google reviews: ${s.reviews.replied} of ${s.reviews.total} have a reply.${s.reviews.low ? ` ${s.reviews.lowUnanswered} of the ${s.reviews.low} at three stars or below ${s.reviews.lowUnanswered === 1 ? 'is' : 'are'} unanswered.` : ''}`, ''] : []),
+    ...(s.reviews ? [`Your newest Google reviews: ${s.reviews.replied} of ${s.reviews.total} have a reply.${s.reviews.low ? ` ${s.reviews.lowUnanswered ? `${ofLow(s.reviews)} at three stars or below ${s.reviews.lowUnanswered === 1 ? 'has' : 'have'} no reply` : 'Every one at three stars or below was answered'}.` : ''}`, ''] : []),
     ...(s.themes ? ['What guests keep saying:', ...(s.themes.positive.length ? [`  They value: ${s.themes.positive.map((x) => `${x.theme} (${x.mentions})`).join(', ')}`] : []), ...(s.themes.negative.length ? [`  They complain about: ${s.themes.negative.map((x) => `${x.theme} (${x.mentions})`).join(', ')}`] : []), ''] : []),
     ...(s.speed ? [`Page speed: ${s.speed.mobile ?? '-'} out of 100 on a phone, ${s.speed.desktop ?? '-'} on a desktop.${s.speed.field ? ` Real visitors: rated ${{ FAST: 'fast', AVERAGE: 'middling', SLOW: 'slow' }[s.speed.field.overall] ?? 'unknown'}.` : ''}`, ''] : []),
     ...(s.listings ? [`Where you're listed: ${s.listings.total} booking sites showed a rate${s.listings.majors.some((x) => !x.listed) ? `. No rate showed on ${either(s.listings.majors.filter((x) => !x.listed))}` : ', every major one among them'}.`, ''] : []),

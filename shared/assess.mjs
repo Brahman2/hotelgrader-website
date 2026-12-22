@@ -218,6 +218,9 @@ const METASEARCH = ['KAYAK', 'momondo', 'trivago', 'Tripadvisor', 'Wego', 'gosee
 const chanKey = (x) => norm(x).replace(/\b(com|net|ca|co|uk|deals)\b/g, '').replace(/ /g, '');
 /** The hotel's own rate among one night's: the one Google marks official, or one sold under the hotel's own name. */
 export const ownRate = (rates, names = []) => rates.find((r) => r.official) ?? rates.find((r) => names.some((n) => sameName(r.source, n))) ?? null;
+/** How many of the low reviews went unanswered, in words: "All 3", "2 of the 3". */
+export const ofLow = ({ low, lowUnanswered: n }) => (n < low ? `${n} of the ${low}` : low === 1 ? 'The one' : low === 2 ? 'Both' : `All ${low}`);
+
 /** How many booking sites a list of rates comes from. "trivago" and "trivago DEALS" are one. Leave the hotel's own rate out of the list. */
 export const siteCount = (rates) => new Set(rates.map((r) => chanKey(r.source))).size;
 const BEDS = ['king', 'queen', 'double', 'twin', 'single', 'suite', 'studio'];
@@ -605,8 +608,9 @@ export function assess(audit, crawl = null, live = null) {
     check('discovery', 'schema-hotel', 0.4, 'Your home page describes itself to search engines as a local business, not as a hotel.', 'Your home page', { when: geoWhen });
   } else geoCheck('schema-hotel', 'schema_lodging', 'Hotel structured data is present.', 'No Hotel or LodgingBusiness structured data on the home page.');
   geoCheck('h1', 'h1_present', 'The home page has a main heading.', 'The home page has no main (H1) heading.');
-  geoCheck('meta-desc', 'meta_description', 'A meta description is set.', 'No meta description on the home page.');
-  geoCheck('og', 'og_tags', 'Sharing tags are set.', 'No sharing (Open Graph) tags on the home page.');
+  const blank = (name) => (web?.blankTags ?? []).includes(name);
+  geoCheck('meta-desc', 'meta_description', 'A meta description is set.', blank('description') ? 'The meta description on the home page is empty.' : 'No meta description on the home page.');
+  geoCheck('og', 'og_tags', 'Sharing tags are set.', blank('og:title') || blank('og:image') ? 'The sharing (Open Graph) tags on the home page are empty.' : 'No sharing (Open Graph) tags on the home page.');
   if (web) {
     const blocked = web.noindex || web.robots.blocksAll;
     check('discovery', 'crawlable',
@@ -774,12 +778,14 @@ export function assess(audit, crawl = null, live = null) {
         : 'Your site draws its photos with script, so we couldn’t count them.',
     mediaSrc, mediaWhen);
   // File age: the server’s date for each photo file, or a date in its address. A floor, since a site move resets it.
-  const datedWell = !!md && md.dated >= 3 && !!md.medianDate && md.medianMonths != null;
+  // At least half the photos have to carry a date, or a few old ones would speak for all of them.
+  const agePool = md ? md.placed ?? md.count : 0;
+  const datedWell = !!md && md.dated >= 5 && md.dated >= agePool / 2 && !!md.medianDate && md.medianMonths != null;
   check('media', 'file-age',
     datedWell ? scale(md.medianMonths, [[18, 1], [36, 0.5], [60, 0]]) : null,
     datedWell
-      ? `The typical photo file on your site dates from ${monthYear(md.medianDate)}${md.medianMonths > 0 ? `, about ${nOf(md.medianMonths, 'month')} ago` : ''}. A site move can reset file dates, so the photos may be older than this.`
-      : md ? 'Too few photo files carry a date to judge their age. Not scored.' : 'Not read this scan.',
+      ? `Of the ${md.dated} photo files on your site that carry a date, half are from ${monthYear(md.medianDate)} or earlier${md.medianMonths > 0 ? `, ${nOf(md.medianMonths, 'month')} ago` : ''}. A site move can reset file dates, so the photos may be older than this.`
+      : !md ? 'Not read this scan.' : md.dated ? `Only ${md.dated} of the ${agePool} photo files we looked at ${md.dated === 1 ? 'carries' : 'carry'} a date, too few to say how old your photos are. Not scored.` : 'None of the photo files we looked at carries a date, so we can’t say how old they are. Not scored.',
     'The photo files on your site', mediaWhen);
   const siteVideo = !!md && (md.video.tags + md.video.embeds + md.video.files > 0 || md.video.og);
   check('media', 'video',

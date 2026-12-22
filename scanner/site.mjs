@@ -247,6 +247,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   // Names are matched in any case, and either attribute will do: sites write name="Description" and name="og:title" too.
   const metas = root.querySelectorAll('meta').map((m) => ({ names: [m.getAttribute('name'), m.getAttribute('property')].map((x) => String(x ?? '').trim().toLowerCase()), content: tidy(m.getAttribute('content')) }));
   const meta = (name) => metas.find((m) => m.content && m.names.includes(name))?.content ?? '';
+  const blank = (name) => !meta(name) && metas.some((m) => m.names.includes(name)); // the tag is there, with nothing in it
   const { items: ld, broken: ldBroken } = jsonLd(root);
   const ldBlocks = root.querySelectorAll('script[type*="ld+json" i]').length;
   const scripts = root.querySelectorAll('script').length;
@@ -504,6 +505,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     canonical: root.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
     noindex: /noindex/i.test(meta('robots')),
     og: { title: meta('og:title'), image: meta('og:image'), description: meta('og:description') },
+    blankTags: ['description', 'og:title', 'og:image'].filter(blank),
     images: { count: images.length, withAlt: images.filter((i) => tidy(i.getAttribute('alt')).length > 2).length },
     photos,
     // The opening words of the home page, for the read of who the hotel is for.

@@ -227,10 +227,11 @@ function websiteFindings({ audit, web, live, flag, failed, has, hotel, checks })
       small: { act: 'make the phone number tap-to-call' },
     });
   }
+  const blank = (tag) => (web?.blankTags ?? []).includes(tag); // the tag is there, with nothing in it
   const minor = (check, saw, done, add) => { if (failed(check)) out.push({ check, sure: solid, minor: true, saw, done, small: { add } }); };
-  minor('discovery.meta-desc', 'The home page has no meta description.', 'it has one that names us, up to 155 characters long.', 'a meta description');
+  minor('discovery.meta-desc', blank('description') ? 'The home page’s meta description is empty.' : 'The home page has no meta description.', 'it has one that names us, up to 155 characters long.', 'a meta description');
   minor('discovery.h1', 'The home page has no H1 heading.', 'it has one that names us.', 'one H1 heading');
-  minor('discovery.og', 'The home page has no Open Graph tags.', 'our link shows a photo and a title when it is pasted into a message.', 'Open Graph tags');
+  minor('discovery.og', blank('og:title') || blank('og:image') ? 'The home page’s Open Graph tags are empty.' : 'The home page has no Open Graph tags.', 'our link shows a photo and a title when it is pasted into a message.', 'Open Graph tags');
   if (checks.get('discovery.crawlable')?.earned === 0.5) out.push({ check: 'discovery.crawlable', sure: true, minor: true, saw: 'The check found no sitemap on our site.', done: 'one loads, and robots.txt points to it.', small: { add: 'a sitemap' } });
   minor('contact.reach', 'The check found no contact link, email address or chat on our home page.', 'a guest can write to us from it.', 'a way to write to us');
   return out.map((f) => ({ to: 'web', ...f }));
@@ -438,9 +439,9 @@ function marketingFindings({ a, web, live, flag, failed, has, host, checks }) {
     const month = day(web.media.medianDate, { month: 'long', year: 'numeric' });
     out.push({
       check: 'media.file-age', sure: false, aside: true,
-      saw: `The typical photo file on our site dates from ${month}.`,
+      saw: `Half of the dated photo files on our site are from ${month} or earlier.`,
       done: 'you’ve checked that the photos still show the hotel as it is.',
-      small: { act: `check that our website photos still show the hotel as it is (the typical file dates from ${month})` },
+      small: { act: `check that our website photos still show the hotel as it is (half of the dated files are from ${month} or earlier)` },
     });
   }
   return out.map((f) => ({ to: 'marketing', ...f }));

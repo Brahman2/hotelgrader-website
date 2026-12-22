@@ -207,6 +207,8 @@ export function assess(audit: unknown, crawl?: unknown, live?: unknown): Assessm
 export function ownRate<R extends { source: string; official?: boolean }>(rates: R[], names?: (string | null | undefined)[]): R | null;
 /** How many booking sites a list of rates comes from. Leave the hotel's own rate out of the list. */
 export function siteCount(rates: { source: string }[]): number;
+/** How many of the low reviews went unanswered, in words: "All 3", "2 of the 3". */
+export function ofLow(r: { low: number; lowUnanswered: number }): string;
 export function websiteOf(audit: unknown): string;
 export interface CompSet {
   basis: string; ours: true; tier_label: string; rating_rank: number; review_rank: number | null; price_rank: number | null; total_in_set: number;
