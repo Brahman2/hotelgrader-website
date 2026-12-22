@@ -4,6 +4,7 @@
 
 import { reviewThemes, hasThemesKey } from '../../scanner/themes.mjs';
 import { blobStore } from './blobs.mjs';
+import { allow } from './limits.mjs';
 import { countRead } from './meter.mjs';
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
@@ -26,6 +27,9 @@ export async function themesFor(key, reviews, { fresh = false, why = null } = {}
     if (hit?.ok && hit.mark === stamp && Date.now() - Date.parse(hit.fetchedAt) < WEEK) return hit;
   } catch { /* cache miss */ }
   if (!fresh || !hasThemesKey()) { if (why) why.reason = fresh ? 'no-key' : 'not-cached'; return null; }
+  // The same hotel asked for many times at once is read once or twice, not every time.
+  const within = (await allow('themes', key, [{ max: 2, minutes: 5 }], { ifDown: false })) && (await allow('themes', 'site', [{ max: Number(process.env.THEMES_DAILY_CAP || 150) }], { ifDown: false }));
+  if (!within) { if (why) why.reason = 'limited'; return null; }
   const got = await reviewThemes(reviews);
   countRead('themeReads', got);
   if (!got.ok) { if (why) why.reason = got.error || 'failed'; return null; }

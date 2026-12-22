@@ -15,6 +15,8 @@ export const RULES = [
   // <day>/<anything>
   { store: 'feedback-v1', months: 24, byDay: true, dayIn: (key) => key.split('/')[0] },
   { store: 'meter-v1', months: 13, byDay: true, dayIn: (key) => key.split('/')[0] },
+  // Uses counted against the day's limits (limits.mjs): today's and yesterday's.
+  { store: 'limits-v1', days: 1, byDay: true, max: 3000, dayIn: (key) => key.split('/')[0] },
 ];
 
 /** The first day that is still kept: the same date `months` months ago, or that month's last day when it has no such date. */
@@ -27,7 +29,7 @@ export function keptFrom(months, now = new Date()) {
 
 /** Deletes what is past one rule's limit. Returns how many keys went. */
 export async function prune(rule, { store, now = new Date(), max = MAX_PER_STORE }) {
-  const from = keptFrom(rule.months, now);
+  const from = rule.days != null ? dayOf(new Date(now.getTime() - rule.days * 864e5)) : keptFrom(rule.months, now);
   const old = (key) => { const day = rule.dayIn(key); return isDay(day) && day < from; };
   const keysIn = async (query) => (await store.list(query)).blobs.map((b) => b.key);
   let keys = [];
@@ -50,7 +52,7 @@ export async function pruneAll({ open = blobStore, now = new Date(), max = MAX_P
   for (const rule of RULES) {
     try {
       const store = await open({ name: rule.store, consistency: 'strong' });
-      done[rule.store] = store ? await prune(rule, { store, now, max }) : 0;
+      done[rule.store] = store ? await prune(rule, { store, now, max: rule.max ?? max }) : 0;
     } catch { done[rule.store] = null; }
   }
   return done;

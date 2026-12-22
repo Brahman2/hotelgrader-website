@@ -2,25 +2,26 @@
 // Each test is a fault a report would have stated about a hotel that didn't have it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readsEnglish, scanSite, showsPhone } from '../scanner/site.mjs';
+import { readsEnglish, scanSite, showsPhone, shutsOut } from '../scanner/site.mjs';
 import { isJunkImage, realImage } from '../scanner/media.mjs';
 
 const NOW = new Date('2026-12-22T06:00:00Z');
 const words = '<p>' + 'A small hotel by the river with twelve rooms and a garden. '.repeat(12) + '</p>';
 const html = (body, head = '') => `<!doctype html><html lang="en"><head><title>Hotel Test</title>${head}</head><body>${body}${words}</body></html>`;
 
-/** Run the crawl with the web replaced by `pages`: address → { body, type, status, url }. */
+/** Run the crawl with the web replaced by `pages`: address → { body, bytes, type, status, url, to, down }. */
 async function crawl(pages, start = 'https://hotel.test.com/') {
   const real = globalThis.fetch;
   globalThis.fetch = async (u) => {
     const p = pages[String(u)];
     if (!p) return { ok: false, status: 404, url: String(u), headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0) };
     const page = typeof p === 'string' ? { body: p } : p;
+    if (page.down) throw new Error('dropped');
     const status = page.status ?? 200;
     return {
       ok: status < 300, status, url: page.url ?? String(u),
-      headers: { get: (k) => (k.toLowerCase() === 'content-type' ? page.type ?? 'text/html' : null) },
-      arrayBuffer: async () => new TextEncoder().encode(page.body ?? '').buffer,
+      headers: { get: (k) => ({ 'content-type': page.type ?? 'text/html', location: page.to })[k.toLowerCase()] ?? null },
+      arrayBuffer: async () => (page.bytes ?? new TextEncoder().encode(page.body ?? '')).buffer,
     };
   };
   try { return await scanSite(start, { now: NOW }); } finally { globalThis.fetch = real; }
@@ -178,4 +179,109 @@ test('the page’s words are the ones a visitor sees, one block apart from the n
   const r = await crawl({ 'https://hotel.test.com/': html('<noscript><img src="https://px.test.com/a.gif?id=1"> <p>Turn on scripts</p></noscript><template><p>Hidden</p></template><ul><li>Rooms</li><li>Offers</li></ul><p>Call<br>505-555-0142</p>') });
   assert.ok(r.excerpt.startsWith('Rooms Offers Call 505-555-0142 A small hotel'), r.excerpt.slice(0, 80));
   assert.equal(r.contact.phoneInText, true);
+});
+
+const HOME = 'https://hotel.test.com/';
+
+test('a bot check or an empty shell is not graded as the hotel’s site', async () => {
+  const wall = await crawl({ [HOME]: { status: 202, body: html('') } });
+  assert.equal(wall.ok, false);
+  const shell = await crawl({ [HOME]: '<!doctype html><html><head><title>One moment</title></head><body><p>Checking your browser</p></body></html>' });
+  assert.equal(shell.ok, false);
+  assert.match(shell.error, /nearly empty/);
+});
+
+test('a page is read in its own character set, and its links from the address it gives', async () => {
+  const text = `<!doctype html><html lang="fr"><head><meta charset="windows-1252"><base href="https://hotel.test.com/fr/"><title>H\xf4tel Test</title></head><body><a href="contact">Contact</a>${words}</body></html>`;
+  const bytes = Uint8Array.from([...text].map((c) => c.charCodeAt(0)));
+  const r = await crawl({ [HOME]: { bytes } });
+  assert.equal(r.title, 'Hôtel Test');
+  assert.equal(r.contact.page, 'https://hotel.test.com/fr/contact');
+});
+
+test('tags count in any case, and by either attribute', async () => {
+  const r = await crawl({ [HOME]: html('<A HREF="Mailto:Stay@test.com">Write to us</A><a href="TEL:+15055550142">Call</a>', '<META NAME="Description" CONTENT="Twelve rooms by the river."><meta name="Viewport" content="width=device-width"><meta name="og:title" content="Hotel Test"><meta name="description" content="">') });
+  assert.equal(r.description, 'Twelve rooms by the river.');
+  assert.equal(r.viewport, true);
+  assert.equal(r.og.title, 'Hotel Test');
+  assert.deepEqual(r.contact.emails, ['stay@test.com']);
+  assert.deepEqual(r.contact.phones, ['+15055550142']);
+});
+
+test('hotel markup counts however the page writes it', async () => {
+  const block = (type, attr = 'application/ld+json') => html('', `<script type="${attr}">{"@context":"https://schema.org","@type":"${type}","name":"Hotel Test"}</script>`);
+  for (const page of [block('https://schema.org/Hotel'), block('Hotel', 'application/ld+json; charset=utf-8'), block('schema:LodgingBusiness'),
+    html('<div itemscope itemtype="https://schema.org/Hotel"><span itemprop="name">Hotel Test</span><span itemprop="telephone">505-555-0142</span></div>')]) {
+    const r = await crawl({ [HOME]: page });
+    assert.equal(r.schema.lodging?.name, 'Hotel Test');
+  }
+  const tags = await crawl({ [HOME]: html('<div itemscope itemtype="http://schema.org/Hotel"><span itemprop="telephone">505-555-0142</span></div>') });
+  assert.equal(tags.schema.lodging.has.telephone, true);
+  assert.equal(tags.schema.lodging.has.address, false);
+  assert.equal((await crawl({ [HOME]: html('<div itemscope itemtype="https://schema.org/BreadcrumbList"></div>') })).schema.lodging, null);
+});
+
+test('a sitemap we couldn’t open is not called missing', async () => {
+  const none = await crawl({ [HOME]: html('') });
+  assert.equal(none.sitemap.found, false);
+  assert.equal(none.sitemap.unsure, undefined);
+  const down = await crawl({ [HOME]: html(''), 'https://hotel.test.com/sitemap.xml': { status: 503 } });
+  assert.equal(down.sitemap.unsure, true);
+  const other = await crawl({ [HOME]: html(''), 'https://hotel.test.com/sitemap.xml': { status: 403 }, 'https://hotel.test.com/wp-sitemap.xml': { body: '<sitemapindex><sitemap><loc>x</loc></sitemap></sitemapindex>', type: 'text/xml' } });
+  assert.equal(other.sitemap.found, true);
+  assert.equal(other.sitemap.unsure, undefined);
+});
+
+test('robots.txt shuts everyone out only when nothing is allowed back in', () => {
+  assert.equal(shutsOut('User-agent: *\nDisallow: /'), true);
+  assert.equal(shutsOut('User-agent: BadBot\nDisallow: /\n\nUser-agent: *\nDisallow: /admin'), false);
+  assert.equal(shutsOut('User-agent: BadBot\nUser-agent: *\nDisallow: / # all of it'), true);
+  assert.equal(shutsOut('User-agent: *\nDisallow: /\nAllow: /rooms'), false);
+});
+
+test('an address in plain sight is a way to write, and a stray word is not a chat', async () => {
+  const r = await crawl({ [HOME]: html('<p>Write to stay@test.com. The snow can drift, and the kettle will whistle.</p>') });
+  assert.deepEqual(r.contact.emails, ['stay@test.com']);
+  assert.equal(r.chat, false);
+  assert.equal(r.signup.provider, '');
+  assert.equal((await crawl({ [HOME]: html('<script src="https://js.driftt.com/include/1.js"></script>') })).chat, true);
+});
+
+test('a date is past only when it is past however it is read', async () => {
+  const at = async (d) => (await crawl({ [HOME]: html(`<a href="https://hotels.cloudbeds.com/reservation/abc?checkin=${d}">Book now</a>`) })).booking.staleCount;
+  assert.equal(await at('2026-10-01'), 1);
+  assert.equal(await at('03/09/2026'), 1, 'March or September, both gone');
+  assert.equal(await at('02/01/2027'), 0);
+  assert.equal(await at('12/01/2027'), 0);
+});
+
+test('a booking link that dropped the connection is not called broken', async () => {
+  const link = 'https://hotels.cloudbeds.com/reservation/abc';
+  const page = html(`<a href="${link}">Book now</a>`);
+  assert.equal((await crawl({ [HOME]: page, [link]: { down: true } })).booking.firstStep.blocked, true);
+  const gone = (await crawl({ [HOME]: page })).booking.firstStep;
+  assert.equal(gone.blocked, false);
+  assert.equal(gone.status, 404);
+});
+
+test('sharing buttons and other companies’ pages are not the hotel’s profiles', async () => {
+  const r = await crawl({ [HOME]: html('<a href="https://www.facebook.com/sharer/sharer.php?u=x">Share</a><a href="https://www.facebook.com/privacy/policy">Policy</a><a href="https://www.netflix.com/title/1">Watch</a><a href="https://www.instagram.com/p/abc/">A post</a><a href="https://www.facebook.com/hoteltest">Facebook</a><a href="https://www.instagram.com/hotel.test/">Instagram</a>') });
+  assert.equal(r.social.facebook.handle, 'hoteltest');
+  assert.equal(r.social.instagram.handle, 'hotel.test');
+  assert.equal(r.social.x, undefined);
+});
+
+test('an address that forwards somewhere private is refused', async () => {
+  for (const to of ['http://127.0.0.1/', 'http://localhost/admin', 'https://intranet.local/', 'https://user:pass@hotel.test.com/']) {
+    const r = await crawl({ [HOME]: { status: 302, to } });
+    assert.equal(r.ok, false, to);
+  }
+  const moved = await crawl({ [HOME]: { status: 301, to: 'https://www.test-hotel.com/' }, 'https://www.test-hotel.com/': html('<h1>Hotel Test</h1>') });
+  assert.equal(moved.ok, true);
+});
+
+test('a film the page links to is a video, and photos that share one file name are counted apart', async () => {
+  const r = await crawl({ [HOME]: html(`<a href="https://www.youtube.com/watch?v=EPf0EqmW9u4">Watch our film</a>${[1, 2, 3, 4].map((n) => `<img src="https://images.test.com/content/v1/site/${n}/image-asset.jpeg" width="1200">`).join('')}`) });
+  assert.equal(r.media.video.embeds, 1);
+  assert.equal(r.media.count, 4);
 });

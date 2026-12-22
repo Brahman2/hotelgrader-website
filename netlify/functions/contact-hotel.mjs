@@ -27,5 +27,4 @@ export default async (req, context) => {
 
 export const config = {
   path: '/api/contact-hotel',
-  rateLimit: { windowLimit: 20, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

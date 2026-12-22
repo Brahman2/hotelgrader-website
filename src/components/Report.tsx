@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useId, useMemo, useRef, useState,
 import { assess, MIN_COVERAGE, type Assessment, type Check, type FunctionResult, type OwnerKey, type ParityRow, type Priority } from '../../shared/assess.mjs';
 import { OWNERS } from '../../shared/checks.mjs';
 import { fixKit, type Kit } from '../../shared/fixkit.mjs';
+import { facePhoto } from '../../shared/photos.mjs';
 import { gradeTone, type Audit } from '../lib/hg';
 import { sendCorrection, sendFeedback, type Verdict } from '../lib/verify';
 import { track } from '../lib/track';
@@ -57,16 +58,50 @@ function Grade({ letter, className }: { letter: string; className: string }) {
   );
 }
 
-function Section({ id, title, kicker, children }: { id?: string; title: string; kicker?: string; children: ReactNode }) {
+/** `fold`: on a phone the section is one line until it's tapped. The checks above it already say what we found. */
+function Section({ id, title, kicker, fold = false, children }: { id?: string; title: string; kicker?: string; fold?: boolean; children: ReactNode }) {
+  const [phone] = useState(() => window.matchMedia('(max-width: 639px)').matches);
+  const why = kicker && <p className="text-ink-60 text-[13.5px] mt-1 max-w-[72ch]">{kicker}</p>;
+  if (fold && phone) {
+    return (
+      <section id={id} className="px-5 border-t border-edge scroll-mt-20">
+        <details>
+          <summary className="disclose justify-between w-full py-3.5"><h2 className="label label--ink">{title}</h2></summary>
+          <div className="pb-7"><div className="mb-5">{why}</div>{children}</div>
+        </details>
+      </section>
+    );
+  }
   return (
     <section id={id} className="px-5 sm:px-8 py-7 border-t border-edge scroll-mt-20">
       <div className="mb-5">
         <h2 className="label label--ink">{title}</h2>
-        {kicker && <p className="text-ink-60 text-[13.5px] mt-1 max-w-[72ch]">{kicker}</p>}
+        {why}
       </div>
       {children}
     </section>
   );
+}
+
+/** A link to something folded away opens it on the way there. */
+function useUnfold() {
+  useEffect(() => {
+    const show = (hash: string) => {
+      const el = hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
+      if (!el) return;
+      const folds: HTMLDetailsElement[] = [];
+      const own = el.querySelector<HTMLDetailsElement>(':scope > details');
+      if (own && el.tagName === 'SECTION') folds.push(own);
+      for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') ?? null) folds.push(d);
+      if (!folds.some((d) => !d.open)) return;
+      folds.forEach((d) => { d.open = true; });
+      el.scrollIntoView();
+    };
+    const click = (e: MouseEvent) => { const link = (e.target as Element | null)?.closest?.('a[href^="#"]'); if (link) setTimeout(() => show(link.getAttribute('href') ?? '')); };
+    show(window.location.hash);
+    document.addEventListener('click', click);
+    return () => document.removeEventListener('click', click);
+  }, []);
 }
 
 /** Where the grade's 100 points sit, how much of each was seen, and how it scored. */
@@ -200,7 +235,7 @@ function PriorityCard({ p, n, kit }: { p: Priority; n: number; kit?: Kit }) {
           <Fact k="What we saw">{p.evidence}</Fact>
           <Fact k="Done when">{p.outcome}</Fact>
         </dl>
-        <p className="meta mt-3">Impact: {p.impact} · Effort: {EFFORT[p.effortSize]} · {SURE[p.confidence]}</p>
+        <p className="meta mt-3">{p.points >= 0.95 ? `Worth about ${Math.round(p.points)} ${Math.round(p.points) === 1 ? 'point' : 'points'} of the grade` : 'Worth under a point of the grade'} · Effort: {EFFORT[p.effortSize]} · {SURE[p.confidence]}</p>
         <details className="mt-3" onToggle={(e) => { const d = e.currentTarget; if (d.open && !d.dataset.printing) track('recommendation_open', { id: p.id }); }}>
           <summary className="disclose">Show the evidence</summary>
           <dl className="m-0 mt-2.5 space-y-2 text-ink-60">
@@ -300,7 +335,7 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
     : [];
   const more = c.ranks?.of ? c.ranks.of - rows.length : 0;
   return (
-    <Section id="choice" title="How you compare for a guest choosing"
+    <Section fold id="choice" title="How you compare for a guest choosing"
       kicker="A separate question from the grade. A hotel can have a strong online presence and still lose a guest on price, room or location.">
       <p className="headline text-[19px] sm:text-[22px] max-w-[60ch]">{c.verdict}</p>
       {c.ranks?.of ? (
@@ -398,6 +433,8 @@ function Prices({ a }: { a: Assessment }) {
   const cheaper = (par?.nights ?? []).flatMap((n) => n.channels.filter((c) => c.status === 'direct-cheaper'));
   const leaks = p.leakage ?? [];
   const stay = (n: (typeof pn)[number]) => <>{n.night ? day(n.night) : ''}{n.kind ? ` · ${n.kind}` : ''}{n.nights && n.nights > 1 ? <span className="block font-normal text-[12px] text-ink-40">{n.nights} nights{n.per === 'stay' ? ', whole stay' : ', a night'}</span> : null}</>;
+  const own = (n: (typeof pn)[number]) => (n.direct == null ? <span className="text-ink-40">not listed</span>
+    : <>{usd(n.direct)}{n.beforeTax && n.beforeTax < n.direct ? <span className="block text-[12px] text-ink-40">{usd(n.beforeTax)} before taxes and fees</span> : null}</>);
   const cell = (c: ParityRow) => {
     if (c.status === 'ota-unavailable') return <span className="text-ink-40">no rate shown</span>;
     if (c.status === 'direct-unavailable') return <span className="text-ink-60 num">{c.rate != null ? usd(c.rate) : ''}</span>;
@@ -414,14 +451,16 @@ function Prices({ a }: { a: Assessment }) {
     );
   };
   return (
-    <Section id="rates" title={pn.length >= 2 ? 'Rate parity on two stays' : 'Rate parity'}
+    <Section fold id="rates" title={pn.length >= 2 ? 'Rate parity on two stays' : 'Rate parity'}
       kicker="Your own site against Booking.com, Expedia and Priceline for the same dates, read from Google’s hotel search: a midweek night, and a Friday-to-Sunday weekend priced as the whole two-night stay. Within 1% is parity; an OTA below your rate is a parity loss (up to 18% below counts at half weight; beyond that in full), your site below theirs a parity win. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.">
       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] gap-8 items-start">
         <div>
-          {!p.direct ? (
-            <p className="text-ink-60 text-[14px]">We found {p.rows.length} rates for the same night and couldn’t tell which one is your own site’s, so parity couldn’t be checked.</p>
+          {par && par.compared === 0 && (par.notComparable ?? 0) > 0 ? (
+            <p className="headline text-[21px] sm:text-[25px]">Rates showed, but none could be compared fairly with yours, so parity isn’t scored.</p>
+          ) : !p.direct && !(par?.nights ?? []).some((n) => n.direct != null) ? (
+            <p className="text-ink-60 text-[14px]">{p.others === 1 ? 'One booking site' : `${p.others} booking sites`} showed a rate for that night and your own site wasn’t among them, so there was no rate of yours to check them against.</p>
           ) : !par || par.compared === 0 ? (
-            <p className="headline text-[21px] sm:text-[25px]">None of Booking.com, Expedia or Priceline showed a rate, so parity couldn’t be checked.</p>
+            <p className="headline text-[21px] sm:text-[25px]">No stay showed both your own rate and one from Booking.com, Expedia or Priceline, so parity couldn’t be checked.</p>
           ) : broken.length === 0 && cheaper.length ? (
             <>
               <p className="headline text-[21px] sm:text-[25px]">No parity losses. <span className="grade--a">Parity wins</span> on {cheaper.length} of {par.compared} checks: your own site was lower.</p>
@@ -443,7 +482,7 @@ function Prices({ a }: { a: Assessment }) {
                 <div key={n.night ?? n.kind} className="border-t border-edge pt-3">
                   <h4 className="text-[13.5px]">{stay(n)}</h4>
                   <dl className="m-0 mt-1 text-[13px] divide-y divide-[var(--edge)]">
-                    <div className="grid grid-cols-[92px_1fr] gap-x-3 py-2"><dt className="font-semibold">Your site</dt><dd className="m-0 num">{n.direct != null ? usd(n.direct) : <span className="text-ink-40">not listed</span>}</dd></div>
+                    <div className="grid grid-cols-[92px_1fr] gap-x-3 py-2"><dt className="font-semibold">Your site</dt><dd className="m-0 num">{own(n)}</dd></div>
                     {par.channels.map((ch, i) => <div key={ch} className="grid grid-cols-[92px_1fr] gap-x-3 py-2"><dt className="text-ink-60">{ch}</dt><dd className="m-0 min-w-0">{cell(n.channels[i])}</dd></div>)}
                   </dl>
                 </div>
@@ -461,7 +500,7 @@ function Prices({ a }: { a: Assessment }) {
               <tbody>
                 <tr className="border-t border-edge">
                   <td className="py-2 font-semibold">Your site</td>
-                  {pn.map((n) => <td key={n.night ?? n.kind} className="py-2 num">{n.direct != null ? usd(n.direct) : <span className="text-ink-40">not listed</span>}</td>)}
+                  {pn.map((n) => <td key={n.night ?? n.kind} className="py-2 num align-top">{own(n)}</td>)}
                 </tr>
                 {par.channels.map((ch, i) => (
                   <tr key={ch} className="border-t border-edge align-top">
@@ -486,7 +525,7 @@ function Prices({ a }: { a: Assessment }) {
           <p className="meta mt-3">Read {day(a.scannedAt)}. {pn.length >= 2 ? 'Two dates are a sample, not a pattern.' : 'One date can’t show a lasting pattern.'}</p>
         </div>
         <div>
-          <div className="meta mb-2">Every site’s lowest rate{p.night ? `, check-in ${day(p.night)}` : ''}</div>
+          <div className="meta mb-2">The lowest rate on each site{p.night ? `, check-in ${day(p.night)}` : ''}</div>
           <ul className="list-none m-0 p-0 space-y-1.5">
             {p.rows.map((r) => (
               <li key={r.source} className="grid grid-cols-[minmax(0,34%)_1fr_auto] items-center gap-3 text-[13px]">
@@ -498,6 +537,7 @@ function Prices({ a }: { a: Assessment }) {
               </li>
             ))}
           </ul>
+          {p.others > p.rows.filter((r) => !r.mine).length && <p className="meta mt-3">{p.rows.filter((r) => !r.mine).length} of the {p.others} booking sites: the three we check for parity, then the cheapest.</p>}
         </div>
       </div>
     </Section>
@@ -523,7 +563,7 @@ function Themes({ a }: { a: Assessment }) {
     </div>
   );
   return (
-    <Section id="guests" title="What guests keep saying"
+    <Section fold id="guests" title="What guests keep saying"
       kicker={`Themes from ${t.reviews ?? 'recent'} ${t.ours ? 'of your newest Google reviews' : 'recent Google and Tripadvisor reviews'}, grouped by AI. The number is how many reviews raised each one.`}>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         {col('They value', t.positive, 'var(--grade-a)')}
@@ -539,7 +579,7 @@ function Voice({ a }: { a: Assessment }) {
   if (!v) return null;
   const worst = v.topics.filter((t) => t.negShare >= 0.25).slice(0, 2);
   return (
-    <Section id="topics" title="Where the praise and the complaints land"
+    <Section fold id="topics" title="Where the praise and the complaints land"
       kicker={`Google groups every review it holds for your listing${v.total ? ` (${v.total.toLocaleString('en-US')})` : ''} by topic. Green is praise, red is complaint. Not scored: it shows where to look.`}>
       {worst.length > 0 && (
         <p className="headline text-[19px] sm:text-[22px] max-w-[60ch] mb-6">
@@ -574,7 +614,7 @@ function Voice({ a }: { a: Assessment }) {
                 </li>
               ))}
             </ul>
-            {v.low != null && <p className="meta mt-3">{Math.round(v.low * 100)}% of ratings are one or two stars.</p>}
+            {v.low != null && <p className="meta mt-3">{v.low < 0.005 ? 'Under 1%' : `${Math.round(v.low * 100)}%`} of ratings are one or two stars.</p>}
           </div>
         )}
       </div>
@@ -607,8 +647,8 @@ function Visibility({ a }: { a: Assessment }) {
         {r.boxShown && r.boxTop.length > 0 && r.box !== 1 && <span className="block text-ink-40 truncate">listed first: {r.boxTop.filter((_, k) => k < 2).join(', ')}</span>}
       </>;
   return (
-    <Section id="searches" title="Where you appear when travellers search"
-      kicker={`Google searches run from ${town}. The first is your own name. The rest are what someone types before they have picked a hotel. Hotel search is Google’s own list of hotels for the town, the one behind the hotel box on a results page. Not scored: it shows who holds the page.`}>
+    <Section fold id="searches" title="Where you appear when travellers search"
+      kicker={`Google searches run from ${town}. The first is your own name. The rest are what someone types before they have picked a hotel. Hotel search is Google’s own list of hotels for the town, the one behind the hotel box on a results page. Your places here feed two checks in the grade, under Search and local discovery.`}>
       <p className="headline text-[19px] sm:text-[22px] max-w-[60ch] mb-6">
         {v.boxSearches > 0
           ? v.boxHits > 0
@@ -616,7 +656,9 @@ function Visibility({ a }: { a: Assessment }) {
             : <>Google’s hotel search for {town} lists {firstOf || 'a page of'} hotels first, and <span className="grade--f">you aren’t one of them</span>.</>
           : v.organicHits > 0
             ? <>Your own site reaches the first page for {v.organicHits} of {v.searches} open searches for a hotel in {town}.</>
-            : <>Your own site isn’t on the first page for any open search for a hotel in {town}.</>}
+            : v.rows.every((r) => r.kind === 'brand' || r.organicKnown)
+              ? <>Your own site isn’t on the first page for any open search for a hotel in {town}.</>
+              : <>We couldn’t tell where your own site ranks when someone searches for a hotel in {town}.</>}
       </p>
       {/* Phones: one card per search. */}
       <ul className="sm:hidden list-none m-0 p-0">
@@ -666,8 +708,8 @@ function Photos({ a }: { a: Assessment }) {
     <div className="border-t border-edge px-5 sm:px-8 py-5">
       <div className="meta mb-1">The photos we read: the first on your Google listing, then your website’s main images</div>
       <p className="text-ink-60 text-[13.5px] mb-4 max-w-[72ch]">
-        {m.missing.length ? <>None shows <span className="grade--c">{m.missing.join(', ')}</span>. </> : <>They cover the room, bathroom, view, outside and shared spaces. </>}
-        {m.flawed ? <><span className="grade--c">{m.flawed} of {m.read}</span> have a problem a guest would notice, marked below.</> : <>None has an obvious problem.</>}
+        {m.missing.length ? <>None shows <span className="grade--c">{m.missingText}</span>. </> : <>They show a guest room, a bathroom, the outside of the hotel and the shared spaces. </>}
+        {m.flawed ? <><span className="grade--c">{m.flawed} of the {m.judged}</span> that show the hotel’s spaces may have a fault, marked below.</> : m.judged > 0 ? <>None of the {m.judged} that show the hotel’s spaces has an obvious fault.</> : null}
       </p>
       <ul className="list-none m-0 p-0 grid grid-cols-2 sm:grid-cols-4 gap-3">
         {m.photos.map((p) => (
@@ -675,12 +717,12 @@ function Photos({ a }: { a: Assessment }) {
             <div className="aspect-[4/3] bg-edge overflow-hidden" style={p.issues.length ? { outline: '2px solid var(--attention, #c2410c)' } : undefined}>
               <img src={p.url} alt={`${p.src === 'site' ? 'Website' : 'Listing'} photo ${p.n}: ${p.subject}`} loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
             </div>
-            <div className="mt-1 text-ink-60">{p.src === 'site' ? 'Website' : 'Listing'} {p.n} · {p.subject}{p.w ? ` · ${p.w}px` : ''}</div>
+            <div className="mt-1 text-ink-60">{p.src === 'site' ? 'Website' : 'Listing'} {p.n} · {p.subject}</div>
             {p.issues.length > 0 && <div className="grade--f">{p.issues.join(', ')}</div>}
           </li>
         ))}
       </ul>
-      <p className="meta mt-3">Read by an AI model looking for problems a hotel photographer would fix. Taste isn’t judged.</p>
+      <p className="meta mt-3">Read by an AI model, which can be wrong. It looks for technical faults in photos of the hotel’s spaces. People, history, food and style aren’t judged.</p>
     </div>
   );
 }
@@ -713,7 +755,7 @@ function Speed({ a }: { a: Assessment }) {
   const word: Record<string, [string, string]> = { FAST: ['fast', 'grade--a'], AVERAGE: ['middling', 'grade--c'], SLOW: ['slow', 'grade--f'] };
   const f = sp.field && word[sp.field.overall] ? sp.field : null;
   return (
-    <Section id="speed" title="How the home page loads on a phone"
+    <Section fold id="speed" title="How the home page loads on a phone"
       kicker="One lab visit by Google’s PageSpeed test on a mid-range phone with a slowed connection. It’s a fixed test, so it reads slower than most guests’ phones.">
       <div className="flex flex-col sm:flex-row gap-7 items-start">
         {sp.screenshot && <div className="phone"><img src={sp.screenshot} alt="Your home page as the test phone drew it" className="block w-full h-full object-cover object-top" /></div>}
@@ -748,7 +790,7 @@ function Recent({ a }: { a: Assessment }) {
   const rate = Math.round((r.replied / r.total) * 100);
   const stars = (n: number | null) => (n == null ? '' : `${Number.isInteger(n) ? n : n.toFixed(1)}/5`);
   return (
-    <Section id="recent" title="Your newest reviews, and whether you answered"
+    <Section fold id="recent" title="Your newest reviews, and whether you answered"
       kicker={`The ${r.total} most recent Google reviews of your hotel. A reply is written for the next guest reading, as much as for the one who wrote.`}>
       <p className="headline text-[19px] sm:text-[22px] max-w-[60ch] mb-6">
         {r.replied === 0
@@ -781,8 +823,8 @@ function Access({ a }: { a: Assessment }) {
   const page = x.page;
   const scoreTone = (n: number) => (n >= 90 ? 'grade--a' : n >= 70 ? 'grade--c' : 'grade--f');
   return (
-    <Section id="accessibility" title="Accessibility issues we could detect"
-      kicker="Hotel websites are a common target of accessibility claims. This is what an automated scan can see on your home page. It is not a legal review, and a clean result here does not mean a site is accessible: automated checks catch only part of what a guest using a screen reader or keyboard would run into. Not scored.">
+    <Section fold id="accessibility" title="Accessibility issues we could detect"
+      kicker="What an automated scan can see on your home page. It is not a legal review, and a clean result here does not mean a site is accessible: automated checks catch only part of what a guest using a screen reader or keyboard would run into. Not scored.">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
         <div>
           <div className="meta mb-2">Google’s automated checks on your home page</div>
@@ -819,7 +861,9 @@ function Access({ a }: { a: Assessment }) {
                       ? <>Your accessibility page names <span className={page.missing.length <= 1 ? 'grade--a' : 'grade--c'}>{page.named.length}</span> features.</>
                       : <>Your accessibility page names <span className="grade--f">no room features</span> we could find.</>
                     : <>Your home page links to an accessibility page, which we couldn’t read.</>
-                  : <>Your home page <span className="grade--f">doesn’t link</span> to an accessibility page.</>}
+                  : page.unsure
+                    ? <>Part of your home page is drawn by script, so we couldn’t tell whether it links to an accessibility page.</>
+                    : <>Your home page <span className="grade--f">doesn’t link</span> to an accessibility page.</>}
               </p>
               {page.link && <p className="text-ink-60 text-[13.5px] mt-1 truncate">Read from <a className="link" href={page.link} target="_blank" rel="noopener noreferrer">{page.link.replace(/^https?:\/\/(www\.)?/, '')}</a></p>}
               {(page.named.length > 0 || (page.link && page.pageRead)) && (
@@ -858,11 +902,11 @@ function Listings({ a }: { a: Assessment }) {
   if (!l || l.total < 1) return null;
   const missing = l.majors.filter((m) => !m.listed);
   return (
-    <Section id="listings" title="Where guests can find and book you"
-      kicker={`Every site that showed a rate for you on Google’s hotel search across ${l.nights === 1 ? 'the night' : `the ${l.nights} nights`} we sampled, and the review sites Google gathers on your listing. A site with no rate shown may list you and be sold out or closed for those dates.`}>
+    <Section fold id="listings" title="Where guests can find and book you"
+      kicker={`Every site that showed a rate for you on Google’s hotel search across ${l.nights === 1 ? 'the stay' : `the ${l.nights} stays`} we sampled, and the review sites Google gathers on your listing. “From” is the lowest nightly rate ${l.nights === 1 ? 'for that stay' : 'across them'}. A site with no rate shown may list you and be sold out or closed for those dates.`}>
       <p className="headline text-[19px] sm:text-[22px] max-w-[60ch] mb-6">
         <span className="grade--a">{l.total}</span> booking sites showed a rate for you{l.own ? ', alongside your own site.' : <>, and <span className="grade--f">your own site wasn’t among them</span>.</>}
-        {missing.length > 0 ? <> No rate showed on <span className="grade--c">{missing.map((m) => m.name).join(', ')}</span>.</> : <> Every major one is there.</>}
+        {missing.length > 0 ? <> No rate showed on <span className="grade--c">{missing.map((m) => m.name).join(', ').replace(/, ([^,]+)$/, ' or $1')}</span>.</> : <> Every major one is there.</>}
       </p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
         <div>
@@ -905,7 +949,7 @@ function Ads({ a }: { a: Assessment }) {
       : v ? <span className="inline-flex items-center gap-2"><span className="inline-block w-2 h-2 rounded-full" style={{ background: 'var(--accent)' }} />seen</span>
         : <span className="text-ink-40">none found</span>;
   return (
-    <Section id="ads" title="Advertising we could see"
+    <Section fold id="ads" title="Advertising we could see"
       kicker="Observed, not graded. Public ad libraries show whether ads exist. They say nothing about budget, targeting or return, and a search that shows no ad doesn’t prove there isn’t one.">
       <table className="w-full border-collapse text-[13px]">
         <thead>
@@ -929,7 +973,7 @@ function Ads({ a }: { a: Assessment }) {
               : ads.you.detail.googleTotal ? <>No Google ad for your site has run in the last 45 days{ads.you.detail.googleLast ? `; the last one showed on ${day(ads.you.detail.googleLast)}` : ''}. </>
                 : 'Google’s library lists no ads for your website. '}
           {ads.you.detail.metaLive == null ? 'Meta’s library couldn’t be read.'
-            : ads.you.detail.metaLive > 0 ? <>{ads.you.detail.metaLive} Meta {ads.you.detail.metaLive === 1 ? 'ad is' : 'ads are'} live from “{ads.you.detail.metaPage}”{ads.you.detail.metaSince ? `, the oldest running since ${day(ads.you.detail.metaSince)}` : ''}.</>
+            : ads.you.detail.metaLive > 0 ? <>{ads.you.detail.metaLive} Meta {ads.you.detail.metaLive === 1 ? 'ad is' : 'ads are'} live from “{ads.you.detail.metaPage}”{ads.you.detail.metaSince ? `, ${ads.you.detail.metaLive === 1 ? 'running' : 'the oldest running'} since ${day(ads.you.detail.metaSince)}` : ''}.</>
               : <>No live Meta ad comes from a page with your name{ads.you.detail.metaOthers.length > 0 ? `, though live ads from ${ads.you.detail.metaOthers.join(', ')} use your name` : ''}.</>}
         </p>
       )}
@@ -954,7 +998,7 @@ function Ads({ a }: { a: Assessment }) {
 function AiSample({ a }: { a: Assessment }) {
   if (!a.ai.samples.length) return null;
   return (
-    <Section id="ai" title="AI assistants: what we asked"
+    <Section fold id="ai" title="AI assistants: what we asked"
       kicker="A sample, not a ranking. It counts for one point of the grade.">
       {a.ai.queries.map((q) => (
         <div key={q} className="mb-4">
@@ -1050,7 +1094,7 @@ const verdict = (score: number | null) => (score == null ? 'Not seen' : score >=
 /** Under half of a part was read. A score from the little we saw would mislead ("100" from one check in six), so none is shown. */
 const unread = (f: FunctionResult) => !f.brandRun && f.score != null && f.coverage < 0.5;
 const partScore = (f: FunctionResult) => (unread(f) ? null : f.score);
-const partWord = (f: FunctionResult) => (f.brandRun ? 'Run by your brand' : unread(f) ? 'Mostly unread' : verdict(f.score));
+const partWord = (f: FunctionResult) => (f.brandRun ? 'Run by your brand' : f.word ? f.word : unread(f) ? 'Mostly unread' : verdict(f.score));
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 
 /** One part of the grade: its aim, its score, every check, then its charts. */
@@ -1058,6 +1102,11 @@ function Part({ f, n, children }: { f: FunctionResult; n: number; children?: Rea
   const rows = f.checks.filter((c) => !c.notBuilt);
   const later = f.checks.filter((c) => c.notBuilt);
   const work = rows.filter(toWork).length;
+  // What needs work is on the page. The rest waits behind one line, unless there is nothing good to report.
+  const good = rows.filter((c) => c.status === 'pass').length;
+  const rest = good && !f.brandRun ? rows.filter((c) => !toWork(c)) : [];
+  const shown = rows.filter((c) => !rest.includes(c));
+  const blind = rest.filter((c) => c.status === 'unknown').length;
   return (
     <section id={`fn-${f.key}`} className="scroll-mt-20">
       <div className="flex items-end justify-between gap-4 px-1 mb-3">
@@ -1073,7 +1122,13 @@ function Part({ f, n, children }: { f: FunctionResult; n: number; children?: Rea
       <div className="panel overflow-hidden">
         <div className="px-5 sm:px-8 py-5">
           {f.covers && <p className="text-ink-60 text-[13.5px] mb-2 max-w-[72ch]">{f.covers}</p>}
-          <ul className="list-none m-0 p-0 divide-y divide-[var(--edge)]">{rows.map((c) => <CheckRow key={c.id} c={c} part={f.key} />)}</ul>
+          {shown.length > 0 && <ul className="list-none m-0 p-0 divide-y divide-[var(--edge)]">{shown.map((c) => <CheckRow key={c.id} c={c} part={f.key} />)}</ul>}
+          {rest.length > 0 && (
+            <details className={shown.length ? 'border-t border-edge pt-3' : 'pt-1'}>
+              <summary className="disclose">See {good} good {good === 1 ? 'check' : 'checks'}{blind > 0 && ` and ${blind} we couldn’t see`}</summary>
+              <ul className="list-none m-0 p-0 mt-1 divide-y divide-[var(--edge)]">{rest.map((c) => <CheckRow key={c.id} c={c} part={f.key} />)}</ul>
+            </details>
+          )}
           {later.length > 0 && (
             <details className="border-t border-edge pt-3">
               <summary className="disclose">Not assessed yet: {later.length} {later.length === 1 ? 'thing' : 'things'}</summary>
@@ -1224,17 +1279,22 @@ function GradeLine({ a, changeHref, onRecheck }: { a: Assessment; changeHref: st
 }
 
 /** The 30-second version: which hotel, the grade, where it stands, and what to do first. */
-function Top({ a, audit, changeHref, onRecheck, notes }: { a: Assessment; audit: Audit; changeHref: string; onRecheck?: () => void; notes: boolean }) {
+function Top({ a, audit, photo, changeHref, onRecheck, notes }: { a: Assessment; audit: Audit; photo: string; changeHref: string; onRecheck?: () => void; notes: boolean }) {
   const { flag, softBrand, flags, place, website } = a.identity;
   const { counts, summary } = a;
   const first = summary.findings;
   return (
     <section className="panel px-5 sm:px-8 py-7">
       <p className="print-only meta mb-3">Report card from hotelgrader.com</p>
-      <h1 className="headline text-[27px] sm:text-[34px]">{audit.hotelName}</h1>
-      <p className="text-ink-60 text-[14px] mt-2">
-        {place}{softBrand && <> <span className="tag">{softBrand.name}, {softBrand.parent}</span></>}{website && <> · {website}</>}{changeHref && <span className="no-print"> · <a className="link" href={changeHref}>not this hotel?</a></span>}
-      </p>
+      <div className="flex items-start justify-between gap-4 sm:gap-8">
+        <div className="min-w-0">
+          <h1 tabIndex={-1} className="headline text-[27px] sm:text-[34px] !outline-none">{audit.hotelName}</h1>
+          <p className="text-ink-60 text-[14px] mt-2">
+            {place}{softBrand && <> <span className="tag">{softBrand.name}, {softBrand.parent}</span></>}{website && <> · {website}</>}{changeHref && <span className="no-print"> · <a className="link" href={changeHref}>not this hotel?</a></span>}
+          </p>
+        </div>
+        {photo && <img src={photo} alt={`${audit.hotelName}, from its Google listing`} width={168} height={112} referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.hidden = true; }} className="no-print shrink-0 w-[92px] h-[72px] sm:w-[168px] sm:h-[112px] object-cover rounded-[var(--radius-ctl)] bg-edge" />}
+      </div>
       {flags.length > 0 && (
         <div className="mt-4 border border-dashed border-edge-strong rounded px-4 py-3 max-w-[78ch]">
           <p className="text-[13.5px] font-medium">Check this first: we may have matched the wrong record</p>
@@ -1253,7 +1313,7 @@ function Top({ a, audit, changeHref, onRecheck, notes }: { a: Assessment; audit:
       )}
 
       <div className="mt-6 pt-5 border-t border-edge">
-        <h2 className="label label--ink">{first.length ? `${things(first.length)} to do first` : 'Nothing we could see needs urgent attention.'}</h2>
+        <h2 className="label label--ink">{first.length ? `${things(first.length)} to do first` : counts.needWork ? 'Nothing big enough to put first' : 'Nothing we could see needs work'}</h2>
         {first.length > 0 && (
           <ol className="list-none m-0 p-0 mt-3 space-y-3.5">
             {first.map((f, i) => (
@@ -1261,7 +1321,7 @@ function Top({ a, audit, changeHref, onRecheck, notes }: { a: Assessment; audit:
                 <span className="num text-ink-40 text-[15px]" aria-hidden="true">{i + 1}</span>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><a href={`#fix-${f.id}`} className="text-ink hover:text-accent font-semibold text-[16px] leading-snug">{f.title}</a><Owner id={f.ownerKey} /></div>
-                  <p className="text-ink-60 text-[14px] mt-0.5">Next: {f.next}</p>
+                  <p className="text-ink-60 text-[14px] mt-0.5">{f.saw}</p>
                 </div>
               </li>
             ))}
@@ -1269,9 +1329,9 @@ function Top({ a, audit, changeHref, onRecheck, notes }: { a: Assessment; audit:
         )}
         <div className="flex flex-wrap gap-2.5 mt-6 no-print">
           {notes && <a href="#notes" className="btn btn--primary">Send these to the right people</a>}
-          <a href="#checks" className="btn">See all {counts.checks} checks</a>
+          <a href="#checks" className="btn">See every check</a>
         </div>
-        <p className="meta mt-4">Online presence only, from a public scan. {counts.needWork} of {counts.observed} checks need work.</p>
+        <p className="meta mt-4">Online presence only, from a public scan. We could see {counts.observed} of {counts.checks} checks, and {counts.needWork === 0 ? 'none of those needs work' : `${counts.needWork} of those ${counts.needWork === 1 ? 'needs' : 'need'} work`}.</p>
       </div>
     </section>
   );
@@ -1297,6 +1357,7 @@ function ForView({ a, audit, owner, kit }: { a: Assessment; audit: Audit; owner:
   const items = kit?.items
     ? kit.items.map((x, i) => ({ ...x, title: kit.covers[i] }))
     : a.priorities.filter((p) => p.ownerKey === owner).map((p) => ({ id: p.id, title: p.title, sure: p.confidence === 'Confirmed', saw: p.evidence, done: p.outcome }));
+  const unread = a.functions.flatMap((f) => f.checks).filter((c) => c.owner === owner && c.status === 'unknown' && !c.notBuilt).length;
   const full = new URL(window.location.href);
   full.searchParams.delete('for');
   full.hash = '';
@@ -1309,7 +1370,9 @@ function ForView({ a, audit, owner, kit }: { a: Assessment; audit: Audit; owner:
           <p className="text-[15px] mt-4 max-w-[66ch]">
             {items.length
               ? <>Someone working on this hotel shared this list with you. It’s what a public scan of the hotel’s online presence found for {THEM[owner]}{day(a.scannedAt) && `, read ${day(a.scannedAt)}`}.{kit?.items && ' “We” and “our” below mean the hotel.'}</>
-              : <>There’s nothing left on this list. The last scan{day(a.scannedAt) && `, on ${day(a.scannedAt)},`} didn’t find anything for {THEM[owner]}.</>}
+              : unread > 0
+                ? <>Nothing on this list right now, but it may not be finished. The last scan{day(a.scannedAt) && `, on ${day(a.scannedAt)},`} couldn’t read {unread === 1 ? 'one' : unread} of the things we check for {THEM[owner]}.</>
+                : <>There’s nothing left on this list. The last scan{day(a.scannedAt) && `, on ${day(a.scannedAt)},`} found nothing that needs a note to {THEM[owner]}.</>}
           </p>
         </section>
         {([['Confirmed', true], ['Please check', false]] as const).map(([title, sure]) => {
@@ -1375,6 +1438,7 @@ export default function Report({ audit, crawl = null, live = null, market, chang
   }, [a, audit, crawl, live, reportUrl]);
   const hotel = useMemo(() => ({ hotel: audit.hotelName, city: audit.city, state: audit.state, version: a.version }), [audit, a]);
   usePrintOpen();
+  useUnfold();
 
   if (forOwner) return <Hotel.Provider value={hotel}><ForView a={a} audit={audit} owner={forOwner} kit={kits.find((k) => k.id === forOwner)} /></Hotel.Provider>;
 
@@ -1403,7 +1467,7 @@ export default function Report({ audit, crawl = null, live = null, market, chang
 
         <div className="min-w-0 space-y-6">
           {/* 1. The 30-second version */}
-          <Top a={a} audit={audit} changeHref={changeHref} onRecheck={onRecheck} notes={kits.length > 0} />
+          <Top a={a} audit={audit} photo={facePhoto(live)} changeHref={changeHref} onRecheck={onRecheck} notes={kits.length > 0} />
 
           {/* 2. Every recommendation */}
           {(a.priorities.length > 0 || a.strengths.length > 0) && (
@@ -1412,7 +1476,7 @@ export default function Report({ audit, crawl = null, live = null, market, chang
                 {a.priorities.length > 0 && (
                   <>
                     <h2 className="label label--ink">What to do, and who does it</h2>
-                    <p className="text-ink-60 text-[13.5px] mt-1 mb-6">In order of how much of the grade each one moves.</p>
+                    <p className="text-ink-60 text-[13.5px] mt-1 mb-6">In order of how many points of the grade each one could move.</p>
                     <ol className="list-none m-0 p-0 divide-y divide-[var(--edge)]">
                       {a.priorities.map((p, i) => <PriorityCard key={p.id} p={p} n={i + 1} kit={kits.find((k) => k.id === p.ownerKey)} />)}
                     </ol>
@@ -1439,7 +1503,7 @@ export default function Report({ audit, crawl = null, live = null, market, chang
           <div id="checks" className="px-1 pt-6 scroll-mt-14">
             <h2 className="headline text-[26px] sm:text-[32px] leading-tight">{counts.observed} things checked, {counts.needWork} need work</h2>
             <p className="text-ink-60 text-[13.5px] mt-3 max-w-[72ch]">
-              The eleven parts are in order of weight in the grade.{hidden > 0 && ` A further ${hidden} ${hidden === 1 ? 'thing' : 'things'} couldn’t be seen from outside. Those are marked with a question mark and left out of the grade.`}
+              The eleven parts are in order of weight in the grade.{hidden > 0 && (hidden === 1 ? ' One more thing couldn’t be seen from outside. It’s marked with a question mark and left out of the grade.' : ` ${hidden} more things couldn’t be seen from outside. They’re marked with a question mark and left out of the grade.`)}
               <span className="no-print"> Open a check for why it matters, who fixes it, or to tell us it’s wrong.</span>
             </p>
             {flag && counts.brandRun > 0 && <p className="text-[13.5px] mt-2">{counts.brandRun} checks are run by {flag.parent} and aren’t graded.</p>}

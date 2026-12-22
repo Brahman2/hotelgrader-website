@@ -26,5 +26,4 @@ export default async (req, context) => {
 
 export const config = {
   path: '/api/themes',
-  rateLimit: { windowLimit: 6, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

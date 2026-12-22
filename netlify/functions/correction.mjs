@@ -8,6 +8,7 @@
 
 import { clean, escapeHtml, json, sendMail } from '../lib/verify.mjs';
 import { readFeedback, saveFeedback } from '../lib/feedback.mjs';
+import { allow, callerOf } from '../lib/limits.mjs';
 import { flush, later } from '../lib/meter.mjs';
 
 const SAYS = { wrong: 'This is wrong', intentional: 'This is on purpose', fixed: 'This is fixed now' };
@@ -38,6 +39,9 @@ export default async (req, context) => {
   const { entry, error } = readFeedback(body);
   if (error) return json(400, { error });
 
+  const within = (await allow('correction-from', callerOf(req, context), [{ max: 6, minutes: 5 }, { max: 40 }])) && (await allow('correction', 'site', [{ max: 300 }]));
+  if (!within) return json(429, { error: 'That’s a lot at once. Try again in a few minutes.' });
+
   const from = [clean(body.name).slice(0, 60), clean(body.email).slice(0, 200)].filter(Boolean).join(' / ');
   const [kept, sent] = await Promise.all([
     saveFeedback(entry).catch(() => false),
@@ -49,5 +53,4 @@ export default async (req, context) => {
 
 export const config = {
   path: '/api/correction',
-  rateLimit: { windowLimit: 5, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

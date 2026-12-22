@@ -35,7 +35,7 @@ export const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /** Send one email through Resend. Returns true when Resend accepted it. */
-export async function sendMail({ to, subject, text, html, headers }) {
+export async function sendMail({ to, subject, text, html, headers, once = '' }) {
   // Off the live site (deploy previews, branch deploys) mail goes only to the team's own addresses,
   // so testing can never email a real hotel or contact.
   if (!isProduction()) {
@@ -45,7 +45,7 @@ export async function sendMail({ to, subject, text, html, headers }) {
   }
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json', ...(once ? { 'Idempotency-Key': once } : {}) },
     body: JSON.stringify({
       from: process.env.MAIL_FROM || 'hotelgrader <verify@hotelgrader.com>',
       to: [to],

@@ -41,7 +41,8 @@ test('a partial grade says so in the subject, the preview line, the email and th
   const m = report(turnedAway());
   assert.match(m.subject, /\(\d+\/100, partial\) on hotelgrader$/);
   assert.match(m.html, /\(partial grade\)/);
-  assert.match(m.html, /execution grade, partial/);
+  assert.match(m.html, />partial grade<\/span>/);
+  assert.match(m.text, /Partial grade: [A-F][+-]?, \d+ out of 100/);
   for (const s of [m.html, m.text]) {
     assert.match(s, /Partial grade\./);
     assert.match(s, /your website didn(’|&rsquo;|&#8217;|&#39;|')t answer our scanner, or turned it away/);
@@ -101,4 +102,18 @@ test('the monthly email goes only to people who ticked the box themselves', () =
   assert.equal(eligible(earlier), true);
   assert.equal(eligibilityReason(earlier), 'opted in by default (US)');
   assert.equal(eligible({ ...earlier, country: 'GB' }), false);
+});
+
+test('the email’s rate chart always shows the hotel’s own rate, even when it is the dearest', () => {
+  const r = full();
+  const night = r.live.prices.nights[0];
+  const others = ['Booking.com', 'Expedia.com', 'Priceline', 'Vio.com', 'Super.com', 'Agoda', 'Wego.com', 'Trip.com'].map((source, i) => ({ source, rate: 700 + i }));
+  night.rates = [{ source: r.base.hotelName, rate: 900, official: true }, ...others];
+  const s = summarize(r.base, r.crawl, r.live);
+  assert.equal(s.prices.rows.length, 6);
+  assert.equal(s.prices.rows.filter((x) => x.mine).length, 1);
+  assert.equal(s.prices.max, 900);
+  assert.match(report(r).html, /8 of 8 sites showed a lower rate than your own/);
+  night.rates[0].rate = 650;
+  assert.match(report(r).html, /No other site showed a lower rate than your own/);
 });

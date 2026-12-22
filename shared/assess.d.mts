@@ -53,6 +53,8 @@ export interface FunctionResult extends FunctionDef {
   score: number | null;
   /** True when the whole part is run by the hotel's brand and sits out of the grade. */
   brandRun?: boolean;
+  /** What to call a part that has no score but isn't blank, such as "Not named in one answer". */
+  word?: string;
 }
 
 export interface Priority {
@@ -83,7 +85,7 @@ export interface Priority {
 export interface Rate { rate: number; source: string; mine?: boolean; official?: boolean; freeCancel?: boolean | null; rooms?: { name: string; rate: number }[] }
 /** One OTA on one night against your own site. status: in parity, under (the OTA is cheaper), over, or null when not compared. */
 export interface ParityRow { channel: string; listed: boolean; status: 'in' | 'ota-cheaper' | 'direct-cheaper' | 'not-comparable' | 'ota-unavailable' | 'direct-unavailable'; why?: 'tax' | 'room' | 'member'; taxBasis?: 'before-tax' | 'shown'; rate?: number; direct?: number; diff?: number; room?: string; basis?: 'room' | 'lowest'; per?: 'night' | 'stay'; nights?: number; night?: string | null }
-export interface ParityView { channels: string[]; tolerance: number; compared: number; broken: number; directCheaper?: number; notComparable?: number; roomMatched: boolean; nights: { night: string | null; kind: string; nights?: number; per?: 'night' | 'stay'; direct: number | null; channels: ParityRow[] }[] }
+export interface ParityView { channels: string[]; tolerance: number; compared: number; broken: number; directCheaper?: number; notComparable?: number; roomMatched: boolean; nights: { night: string | null; kind: string; nights?: number; per?: 'night' | 'stay'; direct: number | null; beforeTax?: number | null; channels: ParityRow[] }[] }
 export interface Leak { source: string; rate: number; direct: number; diff: number; night: string | null }
 export interface NightPrices { night: string | null; kind: string; nights?: number; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number }
 
@@ -110,13 +112,13 @@ export interface Assessment {
   gaps: { key: string; name: string; weight: number; why: string }[];
   confidence: { level: 'High' | 'Medium' | 'Low'; why: string };
   /** The 30-second version: up to three things to do, and one line on where the hotel stands ('' if there is no comp set). */
-  summary: { findings: { id: string; title: string; next: string; ownerKey: OwnerKey }[]; position: string };
+  summary: { findings: { id: string; title: string; next: string; saw: string; ownerKey: OwnerKey }[]; position: string };
   /** Each stay we priced: whether the hotel's own rate showed, and how many other sites were selling it. */
   availability: { night: string | null; nights: number; kind: string; own: boolean; sellers: number; state: 'listed' | 'own-missing' | 'no-rates' }[];
   functions: FunctionResult[];
   priorities: Priority[];
   strengths: { label: string; observed: string; fn: string; value: number }[];
-  identity: { name: string; flag: { parent: string; site: string } | null; softBrand: { name: string; parent: string } | null; place: string; website: string; mapsUrl: string; bookingEngine: string; hotelClass: string; classSource: 'google' | 'model'; flags: string[] };
+  identity: { name: string; flag: { parent: string; site: string } | null; softBrand: { name: string; parent: string } | null; place: string; website: string; mapsUrl: string; bookingEngine: string; hotelClass: string; classSource: 'google' | 'model'; flags: string[]; elsewhere: string };
   choice: {
     scenario: string;
     rows: { name: string; you: boolean; rating: number | null; reviews: number | null; rate: number | null; rateNote: string; why?: string }[];
@@ -182,7 +184,7 @@ export interface Assessment {
   /** Accessibility issues a scan can detect, and what the site says about accessible rooms. Shown, not scored. Not a legal review. */
   access: {
     lab: { score: number; ran: number; failedCount: number; when: string; failed: { id: string; what: string; elements: number | null }[] } | null;
-    page: { link: string; linkText: string; pageRead: boolean; readFrom: string; named: string[]; missing: string[]; widget: string; when: string } | null;
+    page: { unsure: boolean; link: string; linkText: string; pageRead: boolean; readFrom: string; named: string[]; missing: string[]; widget: string; when: string } | null;
   } | null;
   /** Our own page speed run. Timings are milliseconds. Null when it hasn't run. */
   speed: {
@@ -193,7 +195,7 @@ export interface Assessment {
     screenshot: string;
   } | null;
   /** The photo read: what each photo shows and any problem. Null until the read is in. */
-  media: { when: string; photos: { n: number; src: 'listing' | 'site'; url: string; w: number | null; subject: string; issues: string[]; note: string }[]; missing: string[]; flawed: number; read: number; positioning: { suits: string; reasons: string[]; clarity: 'clear' | 'vague' | 'missing' } | null } | null;
+  media: { when: string; photos: { n: number; src: 'listing' | 'site'; url: string; w: number | null; subject: string; issues: string[]; note: string }[]; missing: string[]; missingText: string; flawed: number; read: number; judged: number; positioning: { suits: string; reasons: string[]; clarity: 'clear' | 'vague' | 'missing' } | null } | null;
   prices: { night: string | null; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number; rows: Rate[]; ours: boolean; nights: NightPrices[]; rooms: { name: string; rate: number }[]; parity: ParityView; leakage: Leak[] } | null;
   headline: string;
   ai: { samples: { surface: string; query: string; mentioned: boolean | null; valid: boolean; when?: string; why: string; named: string[]; sources: string[] }[]; queries: string[] };
@@ -201,6 +203,10 @@ export interface Assessment {
 }
 
 export function assess(audit: unknown, crawl?: unknown, live?: unknown): Assessment;
+/** The hotel's own rate among one night's: the one Google marks official, or one sold under the hotel's own name. */
+export function ownRate<R extends { source: string; official?: boolean }>(rates: R[], names?: (string | null | undefined)[]): R | null;
+/** How many booking sites a list of rates comes from. Leave the hotel's own rate out of the list. */
+export function siteCount(rates: { source: string }[]): number;
 export function websiteOf(audit: unknown): string;
 export interface CompSet {
   basis: string; ours: true; tier_label: string; rating_rank: number; review_rank: number | null; price_rank: number | null; total_in_set: number;

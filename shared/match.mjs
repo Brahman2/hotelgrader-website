@@ -1,6 +1,6 @@
-// Two questions the report asks before it says something about a hotel: "is this the same phone number?" and "does this
-// text name the hotel?" Both have a careful answer and a wrong one, so the rules live here once, for the report and the
-// notes alike. Runs in the browser, on the server and in the tests.
+// Questions the report asks before it says something about a hotel: "is this the same phone number?", "does this text
+// name the hotel?" and "does this link lead to its site?" Each has a careful answer and a wrong one, so the rules live
+// here once, for the report and the notes alike. Runs in the browser, on the server and in the tests.
 
 /** A phone number's digits, without leading zeros. */
 export const digits = (p) => String(p ?? '').replace(/\D/g, '').replace(/^0+/, '');
@@ -10,6 +10,40 @@ export const digits = (p) => String(p ?? '').replace(/\D/g, '').replace(/^0+/, '
  * and go between Google and a tap-to-call link, so eight digits in a row in common are enough.
  */
 export const sameNumber = (p, q) => { const [a, b] = [digits(p), digits(q)]; return a.includes(b.slice(-8)) || b.includes(a.slice(-8)); };
+
+/** The site a web address belongs to, without its subdomain: "book.marlow.co.uk" and "marlow.co.uk" are one site. */
+export function siteOf(u) {
+  const host = String(u ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^[^/@]*@/, '').split(/[/?#:]/)[0].replace(/^www\./, '');
+  const p = host.split('.');
+  return p.length <= 2 ? host : p.slice(/^(co|com|org|net|gov|ac)$/.test(p[p.length - 2]) ? -3 : -2).join('.');
+}
+
+// Services that turn a profile's one link into a page of links. The hotel's own site may be on it, but we don't open it.
+const LINK_PAGES = new Set(['linktr.ee', 'linkin.bio', 'lnk.bio', 'beacons.ai', 'beacons.page', 'campsite.bio', 'campsite.to', 'bio.site', 'bio.link', 'later.com', 'flow.page', 'taplink.cc', 'msha.ke', 'milkshake.app', 'hoo.be', 'solo.to', 'tap.bio', 'allmylinks.com', 'linkpop.com', 'instabio.cc', 'koji.to', 'sprout.link', 'shor.by', 'direct.me', 'snipfeed.co', 'stan.store', 'carrd.co', 'bit.ly', 'fb.me', 'instagram.com', 'facebook.com']);
+
+// Addresses some hotels give Google in place of a website: a social page, or their page on a booking or review site.
+const ELSEWHERE = new Set(['facebook.com', 'fb.com', 'fb.me', 'instagram.com', 'twitter.com', 'x.com', 'tiktok.com', 'youtube.com', 'linkedin.com', 'wa.me', 'whatsapp.com', 'booking.com', 'expedia.com', 'hotels.com', 'agoda.com', 'priceline.com', 'trip.com', 'airbnb.com', 'vrbo.com', 'hostelworld.com', 'tripadvisor.com', 'yelp.com', 'google.com', 'goo.gl']);
+/** A web address, if it can be the hotel's own site. '' for a page on someone else's: a social network, a booking site, a page of links. */
+export function ownSite(url) {
+  const at = siteOf(url);
+  if (/^(https?:\/\/)?sites\.google\.com\//i.test(String(url ?? '').trim())) return String(url).trim();
+  return !at.includes('.') || ELSEWHERE.has(at) || LINK_PAGES.has(at) ? '' : String(url).trim();
+}
+
+/**
+ * Whether a profile's links lead to the hotel's own site: true, false, or null when they go to a page we didn't open.
+ * `sites` is its address, or several when one forwards to another.
+ */
+export function leadsHome(links, sites) {
+  const mine = [].concat(sites ?? []).map(siteOf).filter((x) => x.includes('.'));
+  const to = (links ?? []).map(siteOf).filter((x) => x.includes('.'));
+  if (!mine.length) return null;
+  if (to.some((x) => mine.includes(x))) return true;
+  return to.some((x) => LINK_PAGES.has(x)) ? null : false;
+}
+
+/** What a page's own structured data calls it, for printing: "Organization and WebSite". Local business first, two at most. */
+export const markupTypes = (web) => [...new Set((web?.schema?.types ?? []).filter((t) => /^[A-Z][A-Za-z]{2,29}$/.test(t)))].sort((p, q) => (q === 'LocalBusiness') - (p === 'LocalBusiness')).slice(0, 2);
 
 const plain = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const words = (s) => plain(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
@@ -49,8 +83,37 @@ export function namedIn(text, name, place = '') {
   const short = words([...forms].reverse().find((f) => own(words(f)).length) ?? name).filter((w, i) => i || w !== 'the');
   const mine = own(short);
   if (mine.length === 1 ? capitals(mine[0]).length > 0 : mine.length > 1 && mine.every((w) => said.includes(w))) return null;
+  // A hotel named for its town, under another word for hotel: "The Quillhaven Hotel" for the Quillhaven Motel. Likely, not surely.
+  const plainName = short.filter((w) => !FILLER.has(w) && !LODGING.has(w)).join('\\s+');
+  if (!mine.length && plainName && new RegExp(`\\bthe\\s+${plainName}\\b|\\b${plainName}\\s+(hotel|inn|motel|lodge|resort|suites|house)\\b`, 'i').test(raw)) return null;
   // "Crane Hotel" for the Crane Hotel Golf Resort: likely this one, but not surely.
   const pair = short.slice(0, 2);
   if (own(pair).length === 1 && pair.some((w) => /^(hotel|resort)s?$/.test(w) || LODGING.has(w)) && inARow(said, pair)) return null;
   return false;
+}
+
+/**
+ * Whether a page's or profile's title is this very hotel's: the name it opens with, not one it mentions further on.
+ * A brand's own page carries the name of every hotel under it, so for a flagged hotel the town has to be there too.
+ */
+export function namesHotel(title, { hotel, city = '', state = '', flagged = false }) {
+  const whole = String(title ?? '');
+  const who = whole.split(/\s*\(@|\s+on Instagram\b|\s+[•·|–—-]\s+|:\s/)[0];
+  if (namedIn(who, hotel, `${city ?? ''} ${state ?? ''}`) !== true) return false;
+  return !flagged || (words(city).length > 0 && inARow(words(whole), words(city)));
+}
+
+const NOT_A_PROFILE = /^(p|reel|reels|explore|stories|tv|about|accounts|pages|people|groups|events|watch|login|share|sharer|sharer\.php|photo|photo\.php|photos|story\.php|permalink\.php|profile\.php|hashtag|help|policies|privacy|public|marketplace|gaming|media|directory)$/i;
+/**
+ * The hotel's profile on a social network, from a search for the hotel's name: { handle, title, link }, or null.
+ * A neighbour or the brand can rank for the same search, so the title has to name this hotel.
+ */
+export function profileIn(results, network, about) {
+  for (const r of results ?? []) {
+    if (siteOf(r.domain) !== network || !namesHotel(r.title, about)) continue;
+    const path = String(r.link ?? '').match(/^https?:\/\/[^/]+\/(?:p\/(?=[^/]*[a-z][^/]*-\d{6,}))?([A-Za-z0-9._-]+)\/?(?:[?#]|$)/)?.[1] ?? '';
+    const handle = (network === 'instagram.com' ? String(r.title ?? '').match(/\(@([A-Za-z0-9._]+)\)/)?.[1] : '') || (NOT_A_PROFILE.test(path) ? '' : path);
+    if (handle) return { handle, title: String(r.title ?? ''), link: String(r.link ?? '') };
+  }
+  return null;
 }

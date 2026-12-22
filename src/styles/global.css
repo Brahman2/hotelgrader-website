@@ -20,8 +20,8 @@
   --paper-deep: #ECECF0;
   --field: #FDFDFE;
   --ink: #14151A;
-  --ink-60: rgba(20, 21, 26, 0.66);
-  --ink-40: rgba(20, 21, 26, 0.45);
+  --ink-60: rgba(20, 21, 26, 0.70);
+  --ink-40: rgba(20, 21, 26, 0.60); /* 4.5 to 1 on the page and on panels */
   --accent: #5B5BD6;
   --accent-soft: rgba(91, 91, 214, 0.10);
   --edge: rgba(20, 21, 26, 0.09);
@@ -56,8 +56,8 @@ html[data-theme='dark'] {
   --paper-deep: #121514;
   --field: #121514;
   --ink: #E6EAE7;
-  --ink-60: rgba(230, 234, 231, 0.64);
-  --ink-40: rgba(230, 234, 231, 0.42);
+  --ink-60: rgba(230, 234, 231, 0.70);
+  --ink-40: rgba(230, 234, 231, 0.53);
   --accent: #6EF3A5;
   --accent-soft: rgba(110, 243, 165, 0.10);
   --edge: #222725;

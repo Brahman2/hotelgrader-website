@@ -77,14 +77,18 @@ export async function sendReport(user: User, t: { hotel: string; city: string; s
 /** True when the page was opened from a genuine emailed report link. */
 export async function checkLink(t: { hotel: string; city: string; state: string }, k: string): Promise<boolean> {
   if (import.meta.env.DEV) return false;
+  // The page holds the gate back while this runs, so it can't be left waiting.
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 8000);
   try {
     const res = await fetch('/api/check-link', {
+      signal: stop.signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...t, k }),
     });
     return res.ok && (await res.json()).ok === true;
-  } catch { return false; }
+  } catch { return false; } finally { clearTimeout(timer); }
 }
 
 /** The signed link that opens this hotel's report for anyone, or '' if it can't be made. */

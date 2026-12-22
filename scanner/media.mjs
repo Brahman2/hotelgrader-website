@@ -13,6 +13,8 @@
 //     path (/2019/05/). A site migration can reset those, so it is a floor.
 //   - A site that draws its gallery with script shows fewer photos than it has.
 
+import { openPublic } from './net.mjs';
+
 const BYTES = 65_536; // enough for any image header we read
 const PROBES = 6;
 
@@ -81,7 +83,7 @@ const photoKey = (u) => {
     const name = path.split('/').pop();
     // Image servers put the size in the folder, so the same file turns up at several addresses. A distinctive name is
     // enough to know the photo; "1.jpg" or "hero.jpg" isn't, so those keep their whole address.
-    const distinct = name.length >= 9 && !/^(image|photo|img|hero|slide|slider|banner|gallery|header|background|bg)?[-_ ]?\d{0,4}$/.test(name);
+    const distinct = name.length >= 9 && !/^(image(-asset)?|photo|picture|img|hero(-image)?|slide(-image)?|slider|banner(-image)?|gallery(-image)?|header(-image)?|background(-image)?|featured-image|main-image|bg|unnamed|untitled(-design)?|fullsizerender|screen-?shot|download|original|default)?[-_ (]{0,2}\d{0,4}\)?$/.test(name);
     return (distinct ? name : `${x.hostname.replace(/^www\./, '')}${path}`) + (rest ? `?${rest}` : '');
   } catch { return u; }
 };
@@ -177,7 +179,7 @@ export function imageSize(buf) {
 /** Read the start of one image: its pixel size and the server's date for it. */
 async function probe(url, ua, timeout) {
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': ua, Range: `bytes=0-${BYTES - 1}`, Accept: 'image/avif,image/webp,image/*,*/*;q=0.8' }, signal: AbortSignal.timeout(timeout), redirect: 'follow' });
+    const res = await openPublic(url, { headers: { 'User-Agent': ua, Range: `bytes=0-${BYTES - 1}`, Accept: 'image/avif,image/webp,image/*,*/*;q=0.8' }, signal: AbortSignal.timeout(timeout) });
     if (!res.ok && res.status !== 206) return { url, ok: false, status: res.status };
     // Some servers ignore Range and send the whole file: stop reading once we have enough.
     const reader = res.body?.getReader();
@@ -237,12 +239,15 @@ export async function readMedia({ home, homeHtml, base, gallery = null, galleryU
   // Video and virtual tours anywhere on the pages we read.
   const html = `${homeHtml}\n${galleryHtml}`;
   // Frames in the page, and frames a script holds and writes in later: some builders keep the main video there.
-  const written = [...html.replace(/\\([/"'])/g, '$1').matchAll(/<iframe\b[^>]*?\ssrc=["']([^"']+)/gi)].map((m) => m[1]);
+  const written = [...html.replace(/\\([/"'])/g, '$1').matchAll(/<iframe\b[^>]{0,2000}?\ssrc=["']([^"']+)/gi)].map((m) => m[1]);
   const frames = [...new Set([...[home, gallery].filter(Boolean).flatMap((r) => r.querySelectorAll('iframe[src], iframe[data-src]').map((f) => f.getAttribute('src') || f.getAttribute('data-src') || '')), ...written])];
   const videoTags = [home, gallery].filter(Boolean).reduce((n, r) => n + r.querySelectorAll('video').length, 0);
-  const embeds = frames.filter((u) => VIDEO_HOST.test(u));
-  const mp4 = new Set(html.replace(/\\\//g, '/').match(/[^"'\s()<>=,]+\.(mp4|webm|m3u8|mov)\b/gi) ?? []).size;
-  const ogVideo = /<meta[^>]+property=["']og:video/i.test(html);
+  // A film the page links to, or a player its own code sets up by id, is a video too.
+  const linked = [home, gallery].filter(Boolean).flatMap((r) => r.querySelectorAll('a[href]').map((a) => a.getAttribute('href') || ''));
+  const scripted = [...html.matchAll(/\bvideoId["']?\s*[:=]\s*["']([\w-]{6,})/g)].map((m) => `https://www.youtube.com/embed/${m[1]}`);
+  const embeds = [...frames, ...linked, ...scripted].filter((u) => VIDEO_HOST.test(u));
+  const mp4 = new Set(html.replace(/\\\//g, '/').match(/(?<![^"'\s()<>=,])[^"'\s()<>=,]+\.(mp4|webm|m3u8|mov)\b/gi) ?? []).size;
+  const ogVideo = /<meta[^>]{1,500}property=["']og:video/i.test(html);
 
   // A photo's format: what the server actually sent when we read it, else its address.
   const sentType = new Map(sized.map((p) => [p.url, p.type]));

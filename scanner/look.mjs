@@ -8,19 +8,20 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod/v4';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { sizedPhoto } from '../shared/photos.mjs';
 
 export const hasLookKey = () => !!process.env.ANTHROPIC_API_KEY;
 const MODEL = process.env.LOOK_MODEL || 'claude-sonnet-5-5';
 const MAX_BYTES = 4_500_000; // the API takes up to 5 MB an image, before base64
 
-export const SUBJECTS = ['guest room', 'bathroom', 'view', 'exterior', 'pool', 'lobby', 'dining', 'spa or fitness', 'beach or setting', 'event space', 'amenity', 'neighborhood', 'other'];
-export const ISSUES = ['blurry', 'too dark', 'washed out', 'cluttered', 'dated decor', 'tilted', 'awkward crop', 'people block the view', 'heavy filter', 'watermark or text', 'not this hotel'];
+export const SUBJECTS = ['guest room', 'bathroom', 'view', 'exterior', 'pool', 'lobby', 'dining', 'spa or fitness', 'beach or setting', 'event space', 'amenity', 'food or drink', 'people', 'history', 'neighborhood', 'graphic', 'other'];
+export const ISSUES = ['blurry', 'too dark', 'washed out', 'cluttered', 'tilted', 'watermark or text'];
 
 const Photo = z.object({
   n: z.number().int().describe('The photo number as given.'),
   subject: z.enum(SUBJECTS).describe('What the photo mainly shows.'),
-  issues: z.array(z.enum(ISSUES)).describe('Quality problems a hotel photographer would fix. Empty when the photo is good. Only clear problems, not taste.'),
-  note: z.string().describe('Eight words at most: what it shows, or the main problem.'),
+  issues: z.array(z.enum(ISSUES)).describe('Technical faults that anyone would see at a glance. Empty for most photos.'),
+  note: z.string().describe('Eight words at most: what it shows, in neutral words. No judgement of style, people or the building.'),
 });
 const Look = z.object({
   photos: z.array(Photo),
@@ -35,9 +36,10 @@ const SYSTEM = `You review a hotel's photos and home page for its marketing team
 
 Photos:
 - Say what each photo mainly shows, using the subjects given.
-- List a quality problem only when it is clear at a glance: a guest would notice it, or a professional would reshoot for it. Don't mark taste or style choices.
-- "dated decor" means the room or furniture looks worn or decades old in the photo, not that the style is traditional.
-- "not this hotel" is for stock images, maps, logos, graphics, or photos that clearly aren't of a hotel. Scenery, the neighborhood and local experiences are fair for a hotel to show: mark them "neighborhood" or "beach or setting", not "not this hotel".
+- "people" is a photo about the people in it: a portrait of the owners or staff, a model, a couple, a wedding party. "history" is an old or archival photo, or one of the building before it was restored. "food or drink" is a close-up of a dish or a glass; "dining" is the restaurant, bar or breakfast space. "graphic" is a logo, map, drawing, icon or a picture made mostly of text.
+- The hotel's owner will read what you list, beside the photo, and most of these photos were taken by a professional. List a fault only when the owner would look at the photo and agree at once. When you hesitate, leave it out. Most photos have none.
+- "blurry" means out of focus or visibly pixelated, not soft light or a shallow focus. "too dark" means you can't make out the room, not moody light, evening light, a dark color scheme or a bright window behind. "tilted" means walls and floors clearly lean by mistake, not an angle or an upright phone-shaped photo. "cluttered" means things left lying about, such as cleaning gear, cables or an unmade bed, not many furnishings or a busy style.
+- Never judge decor, age, taste, cropping, who is in the photo, or whether the photo is of this hotel. Give no faults to photos of people, history, food, the neighborhood or graphics.
 
 Home page:
 - Judge only from the text given. Don't use anything you know about the hotel.
@@ -96,7 +98,8 @@ export async function fetchImage(url) {
 export async function lookAt({ hotel, listing = [], site = [], page = null }, { timeout = 90000 } = {}) {
   const fetchedAt = new Date().toISOString();
   if (!hasLookKey()) return { ok: false, error: 'no-key', fetchedAt };
-  const want = [...listing.slice(0, 12).map((url) => ({ url, src: 'listing' })), ...site.slice(0, 8).map((url) => ({ url, src: 'site' }))];
+  // Google keeps the original upload, often 5 to 30 MB. A smaller copy is plenty, and it can always be read.
+  const want = [...listing.slice(0, 12).map((url) => ({ url: sizedPhoto(url, 1200), src: 'listing' })), ...site.slice(0, 8).map((url) => ({ url, src: 'site' }))];
   const got = await Promise.all(want.map((x) => fetchImage(x.url).then((r) => (r ? { ...r, src: x.src } : null))));
   // Site images under 500px wide are thumbnails or tiles; they are counted for the site check but not graded.
   for (const g of got) if (g?.ok && g.src === 'site' && g.w && g.w < 500) { g.ok = false; g.reason = 'thumbnail'; }

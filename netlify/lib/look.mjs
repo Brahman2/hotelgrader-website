@@ -8,7 +8,7 @@ import { countRead } from './meter.mjs';
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
 async function store() {
-  try { return blobStore({ name: 'site-looks-v3', consistency: 'strong' }); } catch { return null; }
+  try { return blobStore({ name: 'site-looks-v4', consistency: 'strong' }); } catch { return null; }
 }
 const freshHit = (hit) => (hit?.ok && hit.fetchedAt && Date.now() - Date.parse(hit.fetchedAt) < WEEK ? hit : null);
 

@@ -34,7 +34,13 @@ export default function Scanner({ center, blips, scanning, hotel, approximate }:
     }).addTo(m);
     pins.current = L.layerGroup().addTo(m);
     map.current = m;
-    return () => { m.remove(); map.current = null; pins.current = null; };
+    return () => {
+      // Leaflet ends a zoom on a timer. Tell it the zoom is over, or that timer reaches for a map that is gone.
+      (m as unknown as { _animatingZoom: boolean })._animatingZoom = false;
+      m.remove();
+      map.current = null;
+      pins.current = null;
+    };
   }, [center?.lat, center?.lon, approximate]);
 
   // Pins: the hotel in the middle, competitors around it. The view widens to

@@ -10,7 +10,7 @@
 // When a limit leaves us without a hotel's prices, `limited` says which one.
 
 import { nightQuote, scanPrices, townRanking, sampleNights } from '../../scanner/prices.mjs';
-import { brandSearch } from '../../scanner/search.mjs';
+import { alsoMine, brandSearch } from '../../scanner/search.mjs';
 import { aiAnswer } from '../../scanner/ai.mjs';
 import { marketQueries, marketSearch } from '../../scanner/market.mjs';
 import { recentReviews } from '../../scanner/reviews.mjs';
@@ -27,28 +27,14 @@ import { themesFor } from './themes.mjs';
 import { lookFor } from './look.mjs';
 
 import { brandOf } from '../../shared/brands.mjs';
+import { ownSite, profileIn } from '../../shared/match.mjs';
 import { matchIdentity, stripPlace } from '../../scanner/identity.mjs';
 import { blobStore, isProduction } from './blobs.mjs';
 import { scanKey, slug } from './keys.mjs';
+import { takeSlot } from './limits.mjs';
 import { countOnce } from './meter.mjs';
 
 export { scanKey };
-
-/** A Facebook page among the results of a search for the hotel's name: its handle, or ''. */
-function fbFromSearch(search, target) {
-  const words = (x) => String(x ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w.length > 2);
-  const name = words(target.hotel);
-  for (const r of search?.results ?? []) {
-    if (!r.domain?.endsWith('facebook.com')) continue;
-    const handle = String(r.link ?? '').match(/facebook\.com\/(?:p\/)?([A-Za-z0-9.\-_]+)\/?(?:[?#]|$)/)?.[1] ?? '';
-    if (!handle || /^(pages|people|groups|events|watch|login|sharer)$/i.test(handle)) continue;
-    // The page has to be this hotel's, not the brand's: its title shares the town or most of the hotel's name.
-    const title = words(r.title);
-    const shared = name.filter((w) => title.includes(w)).length;
-    if (title.includes(String(target.city ?? '').toLowerCase()) || shared >= Math.min(3, name.length)) return handle;
-  }
-  return '';
-}
 
 const DAY = 24 * 60 * 60 * 1000;
 // Searches kept back each month so a busy day can't empty the plan.
@@ -74,29 +60,25 @@ async function store(name) {
 const stampOf = (x) => x?.fetchedAt ?? x?.checkedAt;
 const freshEnough = (x, ttl = DAY) => !!stampOf(x) && Date.now() - Date.parse(stampOf(x)) < ttl;
 
-/** One cached reading. `read` runs only when the cache is stale and spending is allowed; `allowed` is handed the part already read, if any. */
-async function cached(storeName, key, { fresh, allowed, complete = () => true, ttl = DAY }, read) {
+/**
+ * One cached reading. `read` runs only when the cache is stale and spending is allowed; `allowed` is handed the part
+ * already read, if any. `keep` picks out a reading that failed for good, so it isn't paid for again all day.
+ */
+async function cached(storeName, key, { fresh, allowed, complete = () => true, keep = () => false, ttl = DAY }, read) {
   const s = await store(storeName);
   let hit = null;
   try { hit = s ? await s.get(key, { type: 'json' }) : null; } catch { /* cache miss */ }
   const usable = freshEnough(hit, ttl) && hit.ok ? hit : null;
   if (usable && complete(usable)) return usable;
+  if (freshEnough(hit, DAY) && keep(hit)) return hit;
   if (!fresh || !(await allowed(usable))) return usable;
   const got = await read();
-  try { if (s && got?.ok) await s.setJSON(key, got); } catch { /* cache write failed: the reading still stands */ }
+  try { if (s && (got?.ok || keep(got))) await s.setJSON(key, got); } catch { /* cache write failed: the reading still stands */ }
   return got?.ok ? got : usable ?? got;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
-
-/** How many new hotels have been scanned today, and a way to count one more. */
-async function dailyCount() {
-  const s = await store('scan-budget');
-  const key = `day-${today()}`;
-  let n = 0;
-  try { n = Number((await s?.get(key, { type: 'json' }))?.n ?? 0); } catch { /* treat as zero */ }
-  return { n, bump: async () => { try { await s?.setJSON(key, { n: n + 1 }); } catch { /* best effort */ } } };
-}
+/** Google showed no such hotel, or a different one. That answer holds for the day; a timeout doesn't. */
+const settledMiss = (p) => p?.ok === false && p.done === true && !!p.errors?.length && p.errors.every((e) => /^name-mismatch$|returned any results/i.test(e));
 
 const within = (p, ms) => Promise.race([p.catch(() => null), new Promise((r) => setTimeout(() => r(null), ms))]);
 
@@ -170,19 +152,17 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     if (partial) return true;
     // The monthly re-scan has its own dollar cap (see netlify/lib/monthly.mjs), so the daily new-hotel cap doesn't apply.
     if (!monthly) {
-      const day = await dailyCount();
-      if (day.n >= dailyCap()) { await refuse('daily'); return false; }
-      await day.bump();
+      if (!(await takeSlot(key, dailyCap()))) { await refuse('daily'); return false; }
     }
     countOnce('started', key);
     return true;
   };
 
   // Round one: find the hotel and read its prices.
-  const prices = await cached('price-scans-v16', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false }, () => scanPrices({ ...target, token })).catch(() => null);
+  const prices = await cached('price-scans-v16', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false, keep: settledMiss }, () => scanPrices({ ...target, token })).catch(() => null);
   // The plan can run dry between checking what's left and asking: SerpApi says so in its answer.
   if (!prices?.ok && (prices?.errors ?? []).some((e) => /run out of searches/i.test(e))) await refuse('monthly', 0);
-  const site = websiteOf(old ?? {}) || prices?.hotel?.link || '';
+  const listed = ownSite(websiteOf(old ?? {})) || ownSite(prices?.hotel?.link);
 
   // Round two needs the website and star class from round one. If round one just spent real time,
   // return now and let the page's next call do it, so no single call runs long.
@@ -193,29 +173,39 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const town = [slug(target.city), slug(target.state)].join('_');
   const asks = known && target.city ? marketQueries({ city: target.city, hotelClass: prices.hotel?.hotelClass ?? null }) : [];
   const listing = prices?.hotel?.token || token;
+  // Read even when Google's hotel search can't find the hotel: a missing profile is the finding then.
+  const profile = hasKey() ? cached('gbp-reads-v2', pid ? `${key}_${pid}` : key, { fresh: go, allowed: haveBudget, ttl: WEEK, keep: settledMiss }, () => googleProfile({ ...target, pid })).catch(() => null) : null;
+  // Some hotels give their website on Maps and not on the hotel listing. Then everything about the site waits for Maps.
+  const onMaps = listed ? null : await profile;
+  const site = listed || (onMaps?.ok && onMaps.found ? ownSite(onMaps.website) : '');
   const flagged = !!brandOf(site);
-  const [rivals, crawl, search, ai, reviews, ads, gbp, ...market] = await Promise.all([
+  const [rivals, crawl, search0, ai, reviews, ads, gbp, ...market] = await Promise.all([
     known && prices.area ? cached('rival-rates-v2', key, { fresh: go, allowed: haveBudget }, () => rivalRates(prices, target)).catch(() => null) : null,
     // A flagged hotel's page is on its brand's website, which blocks readers like ours and which the hotel doesn't run: skip it.
     site && !flagged ? crawlFor(site, { fresh: go }).catch(() => null) : null,
     known ? cached('brand-searches-v2', key, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
     known ? cached('ai-answers-v3', key, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
     known && listing ? cached('review-reads-v3', key, { fresh: go, allowed: haveBudget }, () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY ? 2 : 1 })).catch(() => null) : null,
-    known && ADS_ON ? cached('ad-reads-v1', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site })).catch(() => null) : null,
-    // Read even when Google's hotel search can't find the hotel: a missing profile is the finding then.
-    hasKey() ? cached('gbp-reads-v2', pid ? `${key}_${pid}` : key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => googleProfile({ ...target, pid })).catch(() => null) : null,
+    known && ADS_ON ? cached('ad-reads-v2', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
+    profile,
     ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => townRanking(target, sampleNights()[0])).catch(() => null)] : []),
     ...asks.map((query) => cached('market-searches-v2', `${town}_${slug(query)}`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => marketSearch({ ...target, query })).catch(() => null)),
   ]);
+  // The email, the monthly baseline and the admin ask without the picked place. Leave them the reading the page used,
+  // or they'd grade the same hotel on less.
+  if (fresh && pid && gbp?.ok) await (await store('gbp-reads-v2'))?.setJSON(key, gbp).catch(() => null);
   const read = market.filter((m) => m?.ok);
-  // Instagram and Facebook, once we know the hotel's own handles: linked from its site, or in a search for its name.
+  // An address that forwards to another domain: results and ads there are the hotel's own too.
+  const search = flagged ? search0 : alsoMine(search0, crawl?.finalUrl ?? '');
+  // Instagram and Facebook, once we know the hotel's own handles: linked from its site, or in a search for its name
+  // under this hotel's own name.
+  const about = { ...target, flagged };
   const handles = {
-    instagram: crawl?.social?.instagram?.handle || (search?.results ?? []).map((r) => (r.domain?.endsWith('instagram.com') ? r.title?.match(/\(@([A-Za-z0-9._]+)\)/)?.[1] : '')).find(Boolean) || '',
-    // With no site to read (a flagged hotel), a Facebook page that ranks for the hotel's name and carries its town counts.
-    facebook: crawl?.social?.facebook?.handle || fbFromSearch(search, target) || '',
+    instagram: crawl?.social?.instagram?.handle || profileIn(search?.results, 'instagram.com', about)?.handle || '',
+    facebook: crawl?.social?.facebook?.handle || profileIn(search?.results, 'facebook.com', about)?.handle || '',
   };
   const social = handles.instagram || handles.facebook
-    ? await cached('social-reads-v2', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null)
+    ? await cached('social-reads-v3', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null)
     : null;
   const missing = (site && !flagged && !crawl) || (hasKey() && !gbp) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
   // Asking again can't help once we've stopped spending.
@@ -237,7 +227,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
       gbp?.ok && gbp.found ? { name: gbp.name, lat: gbp.lat, lng: gbp.lng, website: gbp.website, phone: gbp.phone } : null),
     name: lh?.name ?? gbp?.name ?? target.hotel, address: lh?.address || gbp?.address || '',
     lat: lh?.lat ?? gbp?.lat ?? null, lng: lh?.lng ?? gbp?.lng ?? null,
-    token: lh?.token ?? '', placeId: gbp?.placeId ?? (pid || null), website: site || gbp?.website || '',
+    token: lh?.token ?? '', placeId: gbp?.placeId ?? (pid || null), website: site || ownSite(gbp?.website),
     asked: target.hotel,
   };
   const conflict = identity.status === 'conflict';

@@ -1,4 +1,4 @@
-// POST /api/scan  { hotel, city, state }
+// POST /api/scan  { hotel, city, state, pid? }
 // Our own scan of one hotel: prices on two nights, the hotels around it, its
 // website and booking path, the brand search and one AI question. The page
 // calls this while the slower grading API is still working, and again until

@@ -56,7 +56,7 @@ export const CHECKS = {
   'discovery.meta-desc': c('A search description', 5, 'web', 'direct', 'It is the text under your link in search results.'),
   'discovery.og': c('Link previews for sharing', 5, 'web', 'direct', 'It decides what shows when someone sends your link to a friend.'),
   'discovery.crawlable': c('Search engines are allowed in and given a map', 10, 'web', 'direct', 'A blocked page can’t show up in search at all.'),
-  'discovery.non-brand': c('Found in searches that don’t include your name', 25, 'marketing', 'sampled', 'This is where guests who haven’t picked a hotel yet start.'),
+  'discovery.non-brand': c('Found when guests search for a hotel in your town', 25, 'marketing', 'sampled', 'This is where guests who haven’t picked a hotel yet start.'),
 
   // Profiles and listings
   'profiles.gbp-exists': c('Has a Google Business Profile', 15, 'marketing', 'direct', 'Without one, the hotel is close to invisible on Google Maps.'),
@@ -70,9 +70,9 @@ export const CHECKS = {
 
   // Photos and media
   'media.gbp-photos': c('Photos on your Google profile', 15, 'marketing', 'direct', 'It is where most guests see the hotel for the first time.'),
-  'media.coverage': c('Your first photos show the room, bathroom, view, outside and shared spaces', 30, 'marketing', 'ai', 'A room or bathroom a guest can’t see is a question they take to another hotel.'),
-  'media.quality': c('Photos are sharp, well lit and current', 25, 'marketing', 'ai', 'Guests compare your photos side by side with other hotels.'),
-  'media.site-images': c('Your website’s photos are large enough and light enough', 10, 'web', 'direct', 'Small photos look soft and heavy ones slow the page.'),
+  'media.coverage': c('Your first photos show a room, a bathroom, the outside and the shared spaces', 30, 'marketing', 'ai', 'A room or bathroom a guest can’t see is a question they take to another hotel.'),
+  'media.quality': c('Photos of the hotel are sharp and well lit', 25, 'marketing', 'ai', 'Guests compare your photos side by side with other hotels.'),
+  'media.site-images': c('Your website’s photos are large enough and light enough', 10, 'web', 'direct', 'A wide photo stays sharp on a large screen, and a heavy one slows the page.'),
   'media.site-count': c('Enough photos on your own site', 5, 'marketing', 'direct', 'Guests expect to see more on your site than on an OTA.'),
   'media.file-age': c('Photo files on your site are recent', 5, 'marketing', 'direct', 'Old photos show rooms as they used to be.'),
   'media.video': c('Video of the hotel', 10, 'marketing', 'direct', 'Video shows the size of a room and how spaces connect, which photos can’t.'),
@@ -90,7 +90,7 @@ export const CHECKS = {
   // Social presence
   'social.facebook': c('A Facebook page for this hotel', 25, 'marketing', 'direct', 'Guests check it to see that the hotel is real and open.'),
   'social.instagram': c('An Instagram account for this hotel', 25, 'marketing', 'direct', 'Many leisure guests look for recent photos there.'),
-  'social.current': c('Instagram is posted to regularly', 30, 'marketing', 'direct', 'A feed that has gone quiet can look like a hotel that has closed.'),
+  'social.current': c('Instagram is posted to regularly', 30, 'marketing', 'direct', 'Guests check it for recent photos, and an old last post tells them little about the hotel today.'),
   'social.links-home': c('Your profiles send guests to your own site', 20, 'marketing', 'direct', 'The bio link is the one place a follower can start a direct booking.'),
 
   // Guest communication

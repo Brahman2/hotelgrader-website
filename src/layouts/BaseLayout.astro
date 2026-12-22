@@ -67,7 +67,8 @@ const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
           // A shared report link carries a key (?k=) that opens the report. Keep it out of analytics.
           var url = new URL(location.href);
           url.searchParams.delete('k');
-          gtag('config', GA_ID, { page_location: url.toString() });
+          // The page after it would name that link as the one before, key and all.
+          gtag('config', GA_ID, { page_location: url.toString(), page_referrer: document.referrer.replace(/([?&])k=[^&#]*/, '$1') });
         })();
       </script>
     )}

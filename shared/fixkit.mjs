@@ -14,7 +14,8 @@
 //
 // Runs in the browser and in the tests. Types are in fixkit.d.mts.
 import { FIXES, OWNERS } from './checks.mjs';
-import { digits, sameNumber } from './match.mjs';
+import { digits, leadsHome, markupTypes, sameNumber } from './match.mjs';
+import { readPhotos, siteImages } from './photos.mjs';
 
 const MAX_ITEMS = 4;
 const MAX_BODY = 1600; // characters
@@ -165,20 +166,22 @@ function websiteFindings({ audit, web, live, flag, failed, has, hotel, checks })
       small: flag ? { ask: `can the brand help ${page} come first for our own name on Google?` } : { act: `find out why our site ${s.brandRank ? `is number ${Number(s.brandRank)}` : 'doesn’t show'} on Google for our own name` },
     });
   }
-  if (has('mobile-speed') || failed('speed.mobile', 0.7)) {
+  // When Chrome's record of real visitors says the page is fast for them, a slow lab test isn't a job.
+  const field = live?.speed?.ok ? live.speed.field : null;
+  if ((has('mobile-speed') || failed('speed.mobile', 0.7)) && !(field?.overall === 'FAST' && !field.origin)) {
     const sp = live?.speed?.ok ? live.speed : null;
     const secs = sp?.mobile?.lcp > 2500 ? (sp.mobile.lcp / 1000).toFixed(1) : '';
     out.push({
       fix: 'mobile-speed', sure: false,
-      saw: `${secs ? `Our home page took ${secs} seconds to show its main content in a phone test on PageSpeed Insights` : `${sp ? 'PageSpeed Insights' : 'A Lighthouse test'} rated our home page ${Math.round((checks.get('speed.mobile')?.earned ?? 0) * 100)} on a phone`}${on(sp?.fetchedAt)}.${sp?.field?.overall === 'FAST' ? ' Chrome’s own data rates real visits as fast, so please check whether guests notice.' : ''}`,
-      more: sp?.mobile?.bytes > 3e6 ? `The page weighs ${(sp.mobile.bytes / 1e6).toFixed(1)} MB.` : '',
+      saw: `${secs ? `Our home page took ${secs} seconds to show its main content in a phone test on PageSpeed Insights` : `${sp ? 'PageSpeed Insights' : 'A Lighthouse test'} rated our home page ${Math.round((checks.get('speed.mobile')?.earned ?? 0) * 100)} on a phone`}${on(sp?.fetchedAt)}.${field?.overall === 'FAST' ? ' Chrome rates real visits to the site as a whole as fast, so please check whether guests notice.' : ''}`,
+      more: sp?.mobile?.bytes > 3e6 ? `The page weighs ${(sp.mobile.bytes / 1048576).toFixed(1)} MB.` : '',
       done: secs ? 'the same test shows it in under 2.5 seconds.' : 'the same test rates it 80 or more.',
       small: { act: `speed up the home page on phones${secs ? ` (${secs} seconds to show its main content)` : ''}` },
     });
   }
   if (has('schema') || failed('discovery.schema-hotel')) {
     const broken = !!web?.schema?.broken; // the block is there, so this is a repair
-    const types = uniq((web?.schema?.types ?? []).filter((t) => /^[A-Z][A-Za-z]{2,29}$/.test(t))).sort((p, q) => (q === 'LocalBusiness') - (p === 'LocalBusiness')).slice(0, 2);
+    const types = markupTypes(web);
     out.push({
       fix: 'schema', sure: broken || solid,
       saw: broken ? 'The home page has a block of hotel structured data, but its code has a mistake in it and doesn’t parse.'
@@ -196,19 +199,15 @@ function websiteFindings({ audit, web, live, flag, failed, has, hotel, checks })
       small: { act: `put our name in the page title (it reads ${quote(title, 40)})` },
     });
   }
-  const look = live?.look?.ok ? live.look : null;
-  const narrow = (look?.photos ?? []).filter((p) => p.src === 'site' && p.w && p.w < 1000);
-  const heavy = (look?.skipped ?? []).filter((p) => p.src === 'site' && p.reason === 'too-heavy');
-  if (failed('media.site-images', 0.85) && narrow.length + heavy.length) {
-    const these = (xs, are, tell) => xs.length > 0 && `${num(xs.length)} ${plural(xs.length, 'photo is', 'photos are')} ${are}: ${list(xs.slice(0, 3).map((p) => `${fileName(p.url) || (p.n ? `website photo ${p.n} in the report` : 'unnamed')}${tell(p)}`))}${xs.length > 3 ? `, plus ${num(xs.length - 3)} more` : ''}.`;
-    const one = narrow.length + heavy.length === 1;
-    const said = [these(narrow, 'under 1,000 pixels wide', (p) => ` (${Number(p.w)})`), these(heavy, 'over 4.5 MB', (p) => (p.bytes ? ` (${(p.bytes / 1048576).toFixed(1)} MB)` : ''))].filter(Boolean);
+  const pics = siteImages(live?.look, web?.media);
+  if (failed('media.site-images', 0.85) && pics.heavy.length) {
+    const weigh = (p) => `${fileName(p.url) || 'one with no file name'}${p.bytes ? ` (${(p.bytes / 1048576).toFixed(1)} MB)` : ''}`;
+    const n = pics.heavy.length;
     out.push({
       check: 'media.site-images', sure: true,
-      saw: `On our site, ${said.map((x, i) => (i ? cap(x) : x)).join(' ')}`,
-      more: one ? 'Tell me if you need the original.' : 'Tell me which originals you need from us.',
-      done: `${one ? 'it' : 'each one'} is ${[narrow.length && 'at least 1,000 pixels wide', heavy.length && 'under 4.5 MB'].filter(Boolean).join(' and ')}.`,
-      small: { act: [narrow.length && `replace ${num(narrow.length)} ${plural(narrow.length, 'photo')} under 1,000 pixels wide`, heavy.length && `shrink ${num(heavy.length)} over 4.5 MB`].filter(Boolean).join(' and ') },
+      saw: `On our site, ${num(n)} ${plural(n, 'photo is', 'photos are')} over 4.5 MB: ${list(pics.heavy.slice(0, 3).map(weigh))}${n > 3 ? `, plus ${num(n - 3)} more` : ''}.`,
+      done: `${n === 1 ? 'it is' : 'each one is'} under 4.5 MB.`,
+      small: { act: `shrink ${num(n)} ${plural(n, 'photo')} over 4.5 MB` },
     });
   }
   // The scan passes a number written as plain text. For the website provider it is still a job.
@@ -271,7 +270,7 @@ function rateFindings({ a, flag, has, checks }) {
   }
   const missing = (a.prices?.nights ?? []).filter((n) => !n.direct);
   const stays = list(missing.map((n) => `${stay(n)} (${n.others} ${plural(n.others, 'site')})`));
-  if (missing.length && (has('no-direct') || checks.get('rates.direct-listed')?.earned === 0)) {
+  if (missing.length && (has('no-direct') || (checks.get('rates.direct-listed')?.earned ?? 1) < 0.5)) {
     out.push({
       fix: 'no-direct', to: flag ? 'brand' : 'engine', sure: false,
       saw: `Google’s hotel search showed rates for us from other booking sites, but not from ${own}, for ${stays}. ${flag
@@ -299,9 +298,9 @@ function rateFindings({ a, flag, has, checks }) {
   return out;
 }
 
-const SHOWS = { 'guest room': 'a guest room', bathroom: 'a bathroom', 'view or setting': 'the view', 'outside of the hotel': 'the outside of the hotel', 'shared spaces': 'the shared spaces' };
+const SHOWS = { 'guest room': 'a guest room', bathroom: 'a bathroom', 'outside of the hotel': 'the outside of the hotel', 'shared spaces': 'the shared spaces' };
 const SHOTS = {
-  'guest room': 'a guest room in daylight with the bed made', bathroom: 'a bathroom from the doorway with the lights on', 'view or setting': 'what a guest sees from a room or the grounds',
+  'guest room': 'a guest room in daylight with the bed made', bathroom: 'a bathroom from the doorway with the lights on',
   'outside of the hotel': 'the front of the hotel by day', 'shared spaces': 'a space guests share, such as the lobby',
 };
 
@@ -337,12 +336,13 @@ function marketingFindings({ a, web, live, flag, failed, has, host, checks }) {
   const noPhone = failed('profiles.gbp-phone');
   const noSite = failed('booking.site-linked');
   if (noPhone || noSite) {
+    const elsewhere = noSite && !noPhone ? clean(a.identity?.elsewhere, 60) : '';
     const lacks = [noPhone && 'phone number', noSite && 'website link'].filter(Boolean);
     out.push({
       fix: 'gbp-basics', check: noPhone ? 'profiles.gbp-phone' : 'booking.site-linked', sure: true,
-      saw: `Our Google profile shows no ${list(lacks, 'or')}.`,
-      done: `${lacks.length > 1 ? 'both show' : 'it shows'} when you search for us on Google.`,
-      small: { add: `our ${list(lacks)} to our Google profile` },
+      saw: elsewhere ? `Our Google profile links to ${elsewhere}, not to a website of our own.` : `Our Google profile shows no ${list(lacks, 'or')}.`,
+      done: elsewhere ? 'the website button on our Google profile opens our own site.' : `${lacks.length > 1 ? 'both show' : 'it shows'} when you search for us on Google.`,
+      small: elsewhere ? { act: 'point our Google profile at our own website' } : { add: `our ${list(lacks)} to our Google profile` },
     });
   }
   // The number on Google against the tap-to-call ones on the hotel's own home page. A toll-free or tracking line is a
@@ -369,19 +369,19 @@ function marketingFindings({ a, web, live, flag, failed, has, host, checks }) {
   }
   // The photo read is software's opinion. It is named as that, and each photo is listed so a person can overrule it.
   const m = a.media;
-  const photos = (m?.photos ?? []).filter((p) => !(p.issues ?? []).includes('not this hotel'));
+  const photos = m?.photos ?? [];
   const from = (src) => photos.some((p) => p.src === src);
   const where = from('site') && from('listing') ? 'our Google listing and website' : from('site') ? 'our website' : 'our Google listing';
   if (m?.read >= 5 && m.missing?.length) {
     out.push({
       fix: 'photo-gaps', sure: false,
-      saw: `Software that looked at the first ${m.read} photos on ${where} found none showing ${list(m.missing.map((x) => SHOWS[x] ?? clean(x, 30)), 'or')}. ${plural(m.missing.length, 'Shot', 'Shots')} to get: ${m.missing.map((x) => SHOTS[x] ?? clean(x, 30)).join('; ')}.`,
+      saw: `Software that looked at ${m.read} photos on ${where} found none showing ${list(m.missing.map((x) => SHOWS[x] ?? clean(x, 30)), 'or')}. ${plural(m.missing.length, 'Shot', 'Shots')} to get: ${m.missing.map((x) => SHOTS[x] ?? clean(x, 30)).join('; ')}.`,
       done: `the first ten photos on Google include ${m.missing.length === 1 ? 'it' : 'each of them'}.`,
       small: { add: `${m.missing.length === 1 ? 'a photo' : 'photos'} of ${list(m.missing.map((x) => SHOWS[x] ?? clean(x, 30)))} to our Google listing` },
     });
   }
   const weak = photos.filter((p) => p.issues?.length);
-  if (m?.read >= 5 && weak.length) {
+  if (m?.judged >= 5 && weak.length) {
     out.push({
       fix: 'photo-quality', sure: false, minor: weak.length < 2,
       saw: `Photos that look weak to software, numbered as in the report: ${list(weak.slice(0, 4).map((p) => `${p.src === 'site' ? [`website photo ${p.n}`, fileName(p.url)].filter(Boolean).join(', ') : `listing photo ${p.n}`} (${p.issues.map((i) => clean(i, 24)).join(', ')})`))}${weak.length > 4 ? `, plus ${num(weak.length - 4)} more` : ''}.`,
@@ -402,7 +402,7 @@ function marketingFindings({ a, web, live, flag, failed, has, host, checks }) {
     out.push({
       fix: 'video', sure: false,
       saw: `The check found no video on our home page${web?.media?.galleryRead ? ' or gallery' : ''}.`,
-      done: 'a short walk-through of a room, the view and the shared spaces is on the home page.',
+      done: 'a short walk-through of a room, the outside and the shared spaces is on the home page.',
       small: { act: 'film a one-minute walk-through for the home page' },
     });
   }
@@ -421,10 +421,9 @@ function marketingFindings({ a, web, live, flag, failed, has, host, checks }) {
     });
   }
   if (host && live?.social?.ok && failed('social.links-home', 0.85)) {
-    const root = (h) => h.split('.').slice(-2).join('.');
-    const goesHome = (u) => !!hostOf(u) && root(hostOf(u)) === root(host);
     const fb = live.social.facebook;
-    const off = [ig && !goesHome(ig.link) && 'Instagram', fb && !(fb.links ?? []).some(goesHome) && 'Facebook'].filter(Boolean);
+    // Only a profile that surely doesn't: one that leads to a page of links isn't on the list.
+    const off = [ig && leadsHome(ig.links?.length ? ig.links : [ig.link].filter(Boolean), host) === false && 'Instagram', fb && leadsHome(fb.links, host) === false && 'Facebook'].filter(Boolean);
     const home = flag ? `our page on ${flag.site}` : host;
     if (off.length) {
       out.push({

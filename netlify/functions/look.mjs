@@ -4,8 +4,10 @@
 
 import { clean, json } from '../lib/verify.mjs';
 import { scanFor } from '../lib/scan.mjs';
+import { allow } from '../lib/limits.mjs';
 import { lookState, markLook } from '../lib/look.mjs';
 import { hasLookKey } from '../../scanner/look.mjs';
+import { internalToken } from '../lib/monthly.mjs';
 
 export default async (req) => {
   if (req.method !== 'POST') return json(405, { error: 'Use POST.' });
@@ -22,18 +24,21 @@ export default async (req) => {
   if (hit) return json(200, { look: hit, why: '', pending: false });
   if (failed) return json(200, { look: null, why: 'failed', pending: false });
   if (running) return json(200, { look: null, why: '', pending: true });
+  // The dearest reading we buy. One start per hotel however many ask at once, and so many a day for the whole site.
+  if (!(await allow('look', key, [{ max: 1, minutes: 5 }], { ifDown: false }))) return json(200, { look: null, why: '', pending: true });
+  if (!(await allow('look', 'site', [{ max: Number(process.env.LOOK_DAILY_CAP || 60) }], { ifDown: false }))) return json(200, { look: null, why: 'daily', pending: false });
   let started = false;
+  await markLook(key); // before the start, so asks that come meanwhile wait for this one
   try {
     const res = await fetch(new URL('/.netlify/functions/look-run-background', req.url), {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(target), signal: AbortSignal.timeout(5000),
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-hg-internal': internalToken(process.env.VERIFY_SECRET) }, body: JSON.stringify(target), signal: AbortSignal.timeout(5000),
     });
     started = res.status === 202;
   } catch { started = false; }
-  if (started) await markLook(key);
+  if (!started) await markLook(key, { failed: true, why: 'not-started' });
   return json(200, { look: null, why: started ? '' : 'not-started', pending: started });
 };
 
 export const config = {
   path: '/api/look',
-  rateLimit: { windowLimit: 30, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

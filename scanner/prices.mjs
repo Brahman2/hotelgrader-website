@@ -194,7 +194,7 @@ export async function townRanking({ city, state }, night) {
   const r = await search({ ...common, check_in_date: night.checkIn, check_out_date: night.checkOut, q: query });
   if (!r.ok) return { ok: false, error: r.error, query, searches: 0 };
   const list = (r.data.properties ?? []).filter((p) => !p.sponsored).map(listRow).filter((h) => h.name && h.type !== 'vacation rental')
-    .map((h, i) => ({ position: i + 1, name: h.name, rating: h.rating, reviews: h.reviews, hotelClass: h.hotelClass }));
+    .map((h, i) => ({ position: i + 1, name: h.name, token: h.token || '', rating: h.rating, reviews: h.reviews, hotelClass: h.hotelClass }));
   return { ok: list.length >= 5, error: list.length >= 5 ? '' : 'thin', searches: 1, kind: 'hotels', query, checkedAt: new Date().toISOString(), night: night.checkIn, list };
 }
 

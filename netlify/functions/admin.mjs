@@ -16,6 +16,7 @@ import {
 } from '../lib/monthly.mjs';
 import { batchCsv, createBatch, getBatch, listBatches, requeue, summaryOf } from '../lib/outreach.mjs';
 import { blobStore } from '../lib/blobs.mjs';
+import { allow } from '../lib/limits.mjs';
 import { flush, later, usage } from '../lib/meter.mjs';
 import { listFeedback } from '../lib/feedback.mjs';
 import { ELSEWHERE, eraseContact } from '../lib/erase.mjs';
@@ -63,6 +64,7 @@ const handle = async (req) => {
     const exp = Date.now() + CODE_TTL_MS;
     // Same shape of answer either way, so the page doesn't reveal who is an admin.
     if (!EMAIL_RE.test(email) || !admins().includes(email)) return json(200, { token: `${exp}.${randomBytes(32).toString('hex')}` });
+    if (!(await allow('admin-code', email, [{ max: 5, minutes: 10 }, { max: 30 }]))) return json(429, { error: 'That’s a lot of codes in a short time. Wait ten minutes, then try again.' });
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     await sendMail({ to: email, ...codeEmail({ theme: 'light', name: 'admin', code, hotel: '' }) }).catch(() => false);
     return json(200, { token: `${exp}.${sign(secret, 'admin-code', email, code, exp)}` });
@@ -74,13 +76,11 @@ const handle = async (req) => {
     if (!admins().includes(email) || !exp || !sig || Date.now() > Number(exp)) return json(401, { error: 'That code isn’t right, or it expired.' });
     const s = await attempts();
     const key = sig.slice(0, 40);
-    const used = (await s.get(key, { type: 'json' })) ?? { tries: 0, done: false };
-    if (used.done || used.tries >= MAX_TRIES) return json(401, { error: 'That code can’t be used again. Request a new one.' });
-    if (!matches(sig, sign(secret, 'admin-code', email, code, Number(exp)))) {
-      await s.setJSON(key, { ...used, tries: used.tries + 1 });
-      return json(401, { error: `That code isn’t right. ${MAX_TRIES - used.tries - 1} tries left.` });
-    }
-    await s.setJSON(key, { ...used, done: true });
+    await s.set(`${key}/${randomBytes(8).toString('hex')}`, '1'); // written down before it is judged
+    const tries = (await s.list({ prefix: `${key}/` })).blobs.length;
+    if (tries > MAX_TRIES || (await s.get(`${key}-done`))) return json(401, { error: 'That code can’t be used again. Request a new one.' });
+    if (!matches(sig, sign(secret, 'admin-code', email, code, Number(exp)))) return json(401, { error: `That code isn’t right. ${MAX_TRIES - tries} tries left.` });
+    await s.set(`${key}-done`, '1');
     return json(200, { session: sessionFor(secret, email, Date.now() + SESSION_MS) });
   }
 
@@ -135,7 +135,7 @@ const handle = async (req) => {
   }
 
   if (action === 'approve-template') {
-    return json(200, { settings: await saveSettings({ templateApprovedVersion: TEMPLATE_VERSION, templateApprovedAt: new Date().toISOString(), templateApprovedBy: who }) });
+    return json(200, { settings: await saveSettings({ templateApprovedVersion: TEMPLATE_VERSION, templateApprovedAt: new Date().toISOString(), templateApprovedBy: who, sampleApprovedAt: null, mode: 'test' }) });
   }
   if (action === 'approve-sample') {
     if (settings.templateApprovedVersion !== TEMPLATE_VERSION) return json(409, { error: 'Approve the template first.' });
@@ -155,11 +155,11 @@ const handle = async (req) => {
     return json(200, { settings: await saveSettings({ mode: 'test' }) });
   }
   if (action === 'rescan-now') {
-    await trigger('monthly-rescan-background');
+    await trigger('monthly-rescan-background', {}, new URL(req.url).origin);
     return json(202, { ok: true });
   }
   if (action === 'send-test-now') {
-    await trigger('monthly-send-background', { forceTest: true });
+    await trigger('monthly-send-background', { forceTest: true }, new URL(req.url).origin);
     return json(202, { ok: true });
   }
 
@@ -194,7 +194,7 @@ const handle = async (req) => {
     if (!Number.isFinite(capUsd) || capUsd <= 0 || capUsd > 500) return json(400, { error: 'Set a spend cap between $1 and $500.' });
     const got = await createBatch({ name: clean(body.name).slice(0, 60), csv, capUsd, costPerSearch: settings.costPerSearch, who });
     if (got.error) return json(400, { error: got.error });
-    await trigger('outreach-batch-background', { id: got.batch.id });
+    await trigger('outreach-batch-background', { id: got.batch.id }, new URL(req.url).origin);
     return json(202, got);
   }
   if (action === 'outreach-status') {
@@ -212,7 +212,7 @@ const handle = async (req) => {
     const all = body.all === true;
     const got = await requeue(clean(body.id), all ? ['ready', 'no-safe-fix', 'not-graded', 'partial-grade', 'not-found', 'skipped-cap', 'skipped-budget'] : ['skipped-cap', 'skipped-budget']);
     if (!got) return json(404, { error: 'No such batch.' });
-    await trigger('outreach-batch-background', { id: got.id });
+    await trigger('outreach-batch-background', { id: got.id }, new URL(req.url).origin);
     return json(202, { batch: got });
   }
   return json(400, { error: 'Unknown action.' });
@@ -226,5 +226,4 @@ export default async (req, context) => {
 
 export const config = {
   path: '/api/admin',
-  rateLimit: { windowLimit: 30, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

@@ -11,6 +11,7 @@ None of this reaches a grade. Scoring reads only what was observed about the hot
 | `assessments-v1` | `<hotel>/<YYYY-MM-DD>_<method version>` | One finished scan: identity, score, letter, coverage, every check, comp set, parity rows, priorities, and the readings behind them | 24 months |
 | `feedback-v1` | `<YYYY-MM-DD>/<HHMMSSmmm>-<random>` | One correction: hotel, finding, verdict, note, time, method version. The visitor's email only if they typed it on that form | 24 months |
 | `meter-v1` | `<YYYY-MM-DD>/<random>.<counter>-<n>` or `<YYYY-MM-DD>/<hotel>.<step>-1` | Counts of scans, searches, model reads and emails. The counts are in the key. No personal data | 13 months |
+| `limits-v1` | `<YYYY-MM-DD>/<limit>/<hash>/<ms>-<random>`, and `<YYYY-MM-DD>/new-hotels/<ms>-<random>_<scan key>` | One key for each use of something we limit: codes and tries, report emails, corrections, hotel lookups, new hotels. Who it was is a keyed hash, never the address or the email | Two to three days |
 | `contacts` | A hash of the email address | Name, email, country, up to 5 hotels, consent, unsubscribed | Until deleted |
 | `monthly` | `settings`, `rescan-<YYYY-MM>`, `send-<YYYY-MM>` | The monthly program's settings, each re-scan's cost, and who each issue went to | Until deleted |
 | `monthly-snapshots` | `<scan key>/<YYYY-MM>` or `<scan key>/unlock-<YYYY-MM-DD>` | A hotel's grade, its fixes and a few figures, for "what's changed" in the monthly email | Until deleted |
@@ -23,7 +24,7 @@ Caches hold the latest reading of each hotel, town or search, and the next readi
 - Used for a day: `price-scans`, `rival-rates`, `brand-searches`, `ai-answers`, `review-reads`, `site-scans`, `speed-scans`.
 - Used for a week: `ad-reads`, `gbp-reads`, `market-searches`, `social-reads`, `review-themes`, `site-looks`, `suggest`.
 
-Three small working stores: `scan-budget` (new hotels started each day), `alerts` (which budget emails went out) and `admin-attempts` (tries on each sign-in code).
+Two small working stores: `alerts` (which budget emails went out) and `admin-attempts` (tries on each sign-in code).
 
 ## The assessment history
 
@@ -48,7 +49,7 @@ Blobs can't add to a number, so each function call writes one small key with wha
 
 ## Retention
 
-A daily cron (`search-budget-cron.mjs`, `netlify/lib/retention.mjs`) deletes what is past the 24 and 13 month limits above, by the date in the key, oldest first and at most 500 keys a store each run. Nothing newer is touched, and a key with no readable date is left alone.
+A daily cron (`search-budget-cron.mjs`, `netlify/lib/retention.mjs`) deletes what is past the limits above, by the date in the key, oldest first and at most 500 keys a store each run (3,000 for `limits-v1`). Nothing newer is touched, and a key with no readable date is left alone.
 
 ## Deleting a person
 

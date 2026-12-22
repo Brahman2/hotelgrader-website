@@ -78,6 +78,8 @@ function bar(t, score, letter) {
 
 const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const num = (n) => (n == null ? '-' : Number(n).toLocaleString('en-US'));
+/** Names for a sentence that says none of them: “Agoda, Expedia or Trip.com”. */
+const either = (xs) => xs.map((x) => x.name).join(', ').replace(/, ([^,]+)$/, ' or $1');
 
 const listed = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
@@ -106,7 +108,7 @@ export function reportEmail({ theme, name: fullName, summary: s, link }) {
 
   const sections = s.sections.map((x) => `<tr>
 <td style="padding:6px 10px 6px 0;font-size:13.5px;color:${t.ink};">${e(x.name)} <span style="color:${t.faint};font-size:12px;">${x.weight} pts, ${x.seen}% seen</span></td>
-${x.score == null ? `<td colspan="2" align="right" style="padding:6px 0;font-size:12.5px;color:${t.muted};">mostly unread</td></tr>` : `<td width="42%" style="padding:6px 0;">${bar(t, x.score, x.letter)}</td>
+${x.score == null ? `<td colspan="2" align="right" style="padding:6px 0;font-size:12.5px;color:${t.muted};">${e(x.word)}</td></tr>` : `<td width="42%" style="padding:6px 0;">${bar(t, x.score, x.letter)}</td>
 <td align="right" style="padding:6px 0 6px 12px;font-family:${t.num};font-size:13.5px;font-weight:600;color:${tone(t, x.letter)};white-space:nowrap;">${x.score}</td></tr>`}`).join('');
 
   const fixes = s.fixes.map((f, i) => `<tr>
@@ -119,7 +121,7 @@ ${x.score == null ? `<td colspan="2" align="right" style="padding:6px 0;font-siz
     const line = p.direct == null ? ''
       : p.cheaper > 0
         ? `<p style="margin:0 0 12px;"><span style="font-weight:600;">${p.cheaper} of ${p.total} sites showed a lower rate than your own.</span> <span style="color:${t.muted};">Your site lists the night at ${usd(p.direct)}. The lowest other rate is ${usd(p.lowest.rate)} on ${e(p.lowest.source)}. Rooms and fees aren't matched, so treat this as something to check.</span></p>`
-        : `<p style="margin:0 0 12px;"><span style="font-weight:600;">Your own rate was the lowest shown,</span> <span style="color:${t.muted};">at ${usd(p.direct)}.</span></p>`;
+        : `<p style="margin:0 0 12px;"><span style="font-weight:600;">No other site showed a lower rate than your own.</span> <span style="color:${t.muted};">Your site lists the night at ${usd(p.direct)}.</span></p>`;
     const rows = p.rows.map((r) => `<tr>
 <td style="padding:4px 10px 4px 0;font-size:13px;white-space:nowrap;${r.mine ? 'font-weight:600;' : `color:${t.muted};`}">${r.mine ? 'Your site' : e(r.source)}</td>
 <td width="48%" style="padding:4px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td width="${Math.max(4, Math.round((r.rate / p.max) * 100))}%" style="background:${r.mine ? t.accent : t.faint};height:9px;font-size:0;line-height:0;">&nbsp;</td><td style="font-size:0;line-height:0;">&nbsp;</td></tr></table></td>
@@ -213,7 +215,7 @@ ${tile('Page weight', v.bytes ? `${(v.bytes / 1048576).toFixed(1)}MB` : '-', t.i
     const rows = [];
     for (let i = 0; i < l.majors.length; i += 2) rows.push(`<tr>${cell(l.majors[i])}${l.majors[i + 1] ? cell(l.majors[i + 1]) : '<td width="50%"></td>'}</tr>`);
     listings = label('Where guests can find and book you')
-      + `<p style="margin:0 0 12px;"><span style="font-weight:600;">${l.total} booking sites showed a rate for you${l.own ? ', alongside your own site.' : `, and <span style="color:${t.grade.F};">your own site wasn't among them</span>.`}</span> <span style="color:${t.muted};">${missing.length ? `No rate showed on ${e(missing.map((x) => x.name).join(', '))}.` : 'Every major one is there.'}${l.resellers ? ` ${l.resellers === 1 ? '1 of them is a smaller reseller' : `${l.resellers} of them are smaller resellers`}.` : ''}</span></p>`
+      + `<p style="margin:0 0 12px;"><span style="font-weight:600;">${l.total} booking sites showed a rate for you${l.own ? ', alongside your own site.' : `, and <span style="color:${t.grade.F};">your own site wasn't among them</span>.`}</span> <span style="color:${t.muted};">${missing.length ? `No rate showed on ${e(either(missing))}.` : 'Every major one is there.'}${l.resellers ? ` ${l.resellers === 1 ? '1 of them is a smaller reseller' : `${l.resellers} of them are smaller resellers`}.` : ''}</span></p>`
       + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows.join('')}</table>`
       + (l.ratings.length ? `<p style="margin:8px 0 0;font-size:13px;color:${t.muted};">Ratings on your Google listing: ${l.ratings.map((x) => `${e(x.source)} <span style="font-family:${t.num};color:${t.ink};">${Number(x.rating).toFixed(1)}</span>/${x.max}${x.reviews != null ? ` (${num(x.reviews)})` : ''}`).join(' · ')}</p>` : '')
       + `<p style="margin:8px 0 0;font-size:12px;color:${t.faint};">Sites that showed a rate on Google's hotel search across the ${l.nights === 1 ? 'night' : `${l.nights} nights`} we sampled. A site with no rate shown may list you and be sold out or closed for those dates.</p>`;
@@ -225,7 +227,7 @@ ${tile('Page weight', v.bytes ? `${(v.bytes / 1048576).toFixed(1)}MB` : '-', t.i
 ${s.place ? `<p style="margin:2px 0 0;color:${t.muted};">${e(s.place)}</p>` : ''}
 ${s.graded ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0 6px;"><tr>
 <td valign="bottom" style="font-family:${t.font};font-size:96px;line-height:0.9;font-weight:700;letter-spacing:-4px;color:${lead};">${e(s.letter.charAt(0))}<span style="font-size:52px;vertical-align:36px;letter-spacing:0;">${e(s.letter.slice(1))}</span></td>
-<td valign="bottom" style="padding:0 0 10px 18px;font-family:${t.num};font-size:18px;color:${t.muted};">${s.score} / 100<br><span style="font-family:${t.font};font-size:12px;">execution grade${partial ? ', partial' : ''}</span></td></tr></table>` : `<p style="margin:18px 0 0;font-weight:600;">Not enough evidence for a grade yet.</p>`}
+<td valign="bottom" style="padding:0 0 10px 18px;font-family:${t.num};font-size:18px;color:${t.muted};">${s.score}<br><span style="font-family:${t.font};font-size:12px;">${partial ? 'partial grade' : 'out of 100'}</span></td></tr></table>` : `<p style="margin:18px 0 0;font-weight:600;">Not enough evidence for a grade yet.</p>`}
 ${cover}
 ${partial ? `<p style="margin:12px 0 0;font-size:13.5px;"><span style="font-weight:600;">Partial grade.</span> <span style="color:${t.muted};">${e(partial)}</span></p>` : ''}
 ${s.flag ? `<p style="margin:12px 0 0;font-size:13px;color:${t.muted};"><span style="color:${t.ink};font-weight:600;">Graded as a ${e(s.flag.parent)} hotel.</span> Your website, booking engine and page speed are run by ${e(s.flag.parent)} on ${e(s.flag.site)}, so they're left out of the grade. What's graded is what the property controls.</p>` : ''}
@@ -248,7 +250,7 @@ ${market}
 
   const text = [
     `${s.hotel}${s.place ? ` (${s.place})` : ''}`,
-    s.graded ? `Execution grade: ${s.letter}, ${s.score} out of 100, based on ${s.coverage}% of the assessment` : 'Not enough evidence for a grade yet.',
+    s.graded ? `${partial ? 'Partial grade' : 'Grade'}: ${s.letter}, ${s.score} out of 100, based on ${s.coverage}% of the assessment` : 'Not enough evidence for a grade yet.',
     partial ? `Partial grade. ${partial}` : '',
     s.keyFinding || '',
     s.rank ? `#${s.rank.place} of ${s.rank.total} on Google rating in your comp set.` : '',
@@ -257,13 +259,13 @@ ${market}
     ...s.fixes.map((f, i) => `  ${i + 1}. [${f.kind}] ${f.name}. ${f.step}`),
     '',
     'What the grade is made of:',
-    ...s.sections.map((x) => `  ${x.name} (${x.weight} pts): ${x.score ?? 'mostly unread'}`),
+    ...s.sections.map((x) => `  ${x.name} (${x.weight} pts): ${x.score ?? x.word}`),
     '',
-    ...(s.prices && s.prices.direct != null ? [`One night on your site: ${usd(s.prices.direct)}. ${s.prices.cheaper} of ${s.prices.total} other sites showed a lower rate${s.prices.cheaper && s.prices.lowest ? `, from ${usd(s.prices.lowest.rate)} on ${s.prices.lowest.source}` : ''}. Rooms and fees aren't matched.`, ''] : []),
+    ...(s.prices && s.prices.direct != null ? [`${s.prices.checkIn ? `For the night of ${s.prices.checkIn}` : 'On the sampled night'}, your site showed ${usd(s.prices.direct)} and ${s.prices.cheaper ? `${s.prices.cheaper} of ${s.prices.total} other sites showed less${s.prices.lowest ? `, from ${usd(s.prices.lowest.rate)} on ${s.prices.lowest.source}` : ''}` : 'no other site showed less'}. Rooms and fees aren't matched.`, ''] : []),
     ...(s.reviews ? [`Your newest Google reviews: ${s.reviews.replied} of ${s.reviews.total} have a reply.${s.reviews.low ? ` ${s.reviews.lowUnanswered} of the ${s.reviews.low} at three stars or below ${s.reviews.lowUnanswered === 1 ? 'is' : 'are'} unanswered.` : ''}`, ''] : []),
     ...(s.themes ? ['What guests keep saying:', ...(s.themes.positive.length ? [`  They value: ${s.themes.positive.map((x) => `${x.theme} (${x.mentions})`).join(', ')}`] : []), ...(s.themes.negative.length ? [`  They complain about: ${s.themes.negative.map((x) => `${x.theme} (${x.mentions})`).join(', ')}`] : []), ''] : []),
     ...(s.speed ? [`Page speed: ${s.speed.mobile ?? '-'} out of 100 on a phone, ${s.speed.desktop ?? '-'} on a desktop.${s.speed.field ? ` Real visitors: rated ${{ FAST: 'fast', AVERAGE: 'middling', SLOW: 'slow' }[s.speed.field.overall] ?? 'unknown'}.` : ''}`, ''] : []),
-    ...(s.listings ? [`Where you're listed: ${s.listings.total} booking sites showed a rate${s.listings.majors.some((x) => !x.listed) ? `. No rate showed on ${s.listings.majors.filter((x) => !x.listed).map((x) => x.name).join(', ')}` : ', every major one among them'}.`, ''] : []),
+    ...(s.listings ? [`Where you're listed: ${s.listings.total} booking sites showed a rate${s.listings.majors.some((x) => !x.listed) ? `. No rate showed on ${either(s.listings.majors.filter((x) => !x.listed))}` : ', every major one among them'}.`, ''] : []),
     ...(s.ads ? ['Advertising we could see (not graded):', ...s.ads.map((r) => `  ${r.name}: Google ${r.google == null ? "couldn't tell" : r.google ? 'seen' : 'none found'}, Meta ${r.meta == null ? "couldn't tell" : r.meta ? 'seen' : 'none found'}`), ''] : []),
     ...(s.searches ? ['Where you appear when travellers search (not graded):', ...s.searches.map((r) => `  ${r.query}: Google hotel search ${r.hotel}, regular results ${r.web}`), ''] : []),
     `Open the full report: ${link}`,

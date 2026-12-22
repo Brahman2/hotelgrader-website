@@ -106,7 +106,9 @@ test('own rate missing on every priced night is an investigation, not a verdict'
     assert.doesNotMatch(p.title, /get .*listed/i);
   }
   const chk = a.functions.find((f) => f.key === 'rates').checks.find((c) => c.id === 'direct-listed');
-  assert.equal(chk.earned, 0);
+  // Two dates are a small sample and the cause can't be seen from outside, so it costs less than half the check.
+  assert.equal(chk.earned, 0.4);
+  assert.match(chk.observed, /We can’t tell which from outside/);
 });
 
 // Expedia's member price sits 10% below its public rate. Seen at The Jefferson and Hotel ZaZa in the

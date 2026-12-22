@@ -17,3 +17,8 @@
   for = "/sample/*"
   [headers.values]
     Content-Security-Policy = "connect-src https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; form-action 'none'"
+
+[[headers]]
+  for = "/sample"
+  [headers.values]
+    Content-Security-Policy = "connect-src https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; form-action 'none'"

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { HG_API, fetchLook, fetchScan, fetchSpeed, findHotels, fetchThemes, gradeUrl, parsePlace, runAudit, stopAfter, type Audit, type HotelSuggestion, type OwnScan } from '../lib/hg';
-import { assess, compSet, type OwnerKey } from '../../shared/assess.mjs';
+import { assess, compSet, ownRate, siteCount, type OwnerKey } from '../../shared/assess.mjs';
 import { OWNERS } from '../../shared/checks.mjs';
 import { checkLink, leaveEmail, loadUser, saveUser, sendReport, shareLink, type User } from '../lib/verify';
 import { hotelParams, track } from '../lib/track';
@@ -40,13 +40,17 @@ function writeStore(key: string, value: string) {
  * as static HTML in grade.astro). Sent once per hotel per browser. A failed
  * send never blocks the visitor.
  */
+const leadId = (t: Target) => [t.hotel, t.city, t.state].join('|').toLowerCase();
+const leadsSent = () => readStore(LEADS_KEY).split('\n').filter(Boolean);
+/** The server records the hotel itself when it confirms a code, so the page doesn't send it a second time. */
+function leadRecorded(t: Target) {
+  if (!leadsSent().includes(leadId(t))) writeStore(LEADS_KEY, [...leadsSent(), leadId(t)].slice(-50).join('\n'));
+}
 function recordLead(user: User, t: Target) {
-  const id = [t.hotel, t.city, t.state].join('|').toLowerCase();
-  const sent = readStore(LEADS_KEY).split('\n').filter(Boolean);
-  if (sent.includes(id)) return;
+  if (leadsSent().includes(leadId(t))) return;
   const body = new URLSearchParams({ 'form-name': 'report-card', name: user.name, email: user.email, hotel: t.hotel, city: t.city, state: t.state });
   fetch('/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
-    .then((r) => { if (r.ok) writeStore(LEADS_KEY, [...sent, id].slice(-50).join('\n')); })
+    .then((r) => { if (r.ok) leadRecorded(t); })
     .catch(() => { /* offline or not on Netlify */ });
   // Adds this hotel to the visitor's contact record for the monthly report card (verified visitors only).
   if (user.proof && !['tester', 'unverified', 'dev'].includes(user.proof)) {
@@ -80,6 +84,19 @@ function useMarket(target: Target | null | undefined, audit: Audit | null, live:
       });
     return () => ctrl.abort();
   }, [target]);
+
+  // Google's own listing says where the hotel is. That beats a street-map search on its name, which can miss it or find another.
+  const at = (live as { prices?: { hotel?: { lat?: number; lng?: number } } } | null)?.prices?.hotel;
+  const atLat = typeof at?.lat === 'number' ? at.lat : null;
+  const atLng = typeof at?.lng === 'number' ? at.lng : null;
+  useEffect(() => {
+    if (!located || atLat == null || atLng == null) return;
+    const listed = { lat: atLat, lon: atLng };
+    const near = center && !approximate ? offset(center, listed) : null;
+    if (near && Math.hypot(near.x, near.y) < 150) return;
+    setCenter(listed);
+    setApproximate(false);
+  }, [located, atLat, atLng, center, approximate]);
 
   // Our own comparison set when we have one (it carries coordinates); otherwise the grading API's.
   const ours = audit ? compSet(audit, live) : null;
@@ -163,6 +180,9 @@ function Findings({ peek, market, target, ready, shot }: { peek: OwnScan | null;
   const h = own ?? (places ? { name: places.name, address: places.address, rating: places.rating, reviews: places.reviews_count, images: places.images, link: places.website } : null);
   const lost = !h && places === null && !!peek && !peek.pending;
   const night = live.prices?.ok ? (live.prices.nights ?? []).find((n: any) => n.ok && n.rates?.length) : null;
+  // Counted the way the report counts them, so the two never disagree.
+  const mine = night ? ownRate<any>(night.rates, [h?.name, target.hotel]) : null;
+  const sellers = night ? siteCount(night.rates.filter((r: any) => r !== mine)) : 0;
   const site = (peek?.crawl as any)?.ok ? (peek!.crawl as any) : null;
   const topics: any[] = (own?.topics ?? []).filter((t: any) => t.mentions >= 10);
   const share = (t: any) => t.positive / Math.max(1, t.positive + t.negative);
@@ -273,8 +293,8 @@ function Findings({ peek, market, target, ready, shot }: { peek: OwnScan | null;
       {night && (
         <div className={card}>
           <div className="meta mb-2">rates shown on Google</div>
-          <div className="num text-[30px] leading-none">{night.rates.length}</div>
-          <p className="text-ink-60 text-[13.5px] mt-1.5">sites show a rate for {new Date(`${night.checkIn}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })} on Google. Your own website {night.rates.some((r: any) => r.official) ? 'is one of them' : 'is not one of them'}.</p>
+          <div className="num text-[30px] leading-none">{sellers}</div>
+          <p className="text-ink-60 text-[13.5px] mt-1.5">booking {sellers === 1 ? 'site shows' : 'sites show'} a rate for {new Date(`${night.checkIn}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })} on Google. Your own website {mine ? 'shows one too' : 'doesn’t'}.</p>
         </div>
       )}
 
@@ -289,8 +309,10 @@ function Findings({ peek, market, target, ready, shot }: { peek: OwnScan | null;
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 /** Shown while the scan runs, and after it if the email isn't verified yet. */
-function ScanScreen({ target, elapsed, ready, graded, settled, slow, locked, market, peek, shot, onUnlock }: {
+function ScanScreen({ target, elapsed, ready, gradeReady, graded, settled, slow, locked, market, peek, shot, onUnlock }: {
   shot?: string;
+  /** True once the report would open: the gate says the grade is ready only then. */
+  gradeReady: boolean;
   /** False once the reading is in and there's no letter to show. */
   graded: boolean;
   /** True when the older, slower grading API is carrying this scan. */
@@ -317,7 +339,7 @@ function ScanScreen({ target, elapsed, ready, graded, settled, slow, locked, mar
           ))}
         </ol>
         {locked
-          ? <Gate target={target} ready={ready} graded={graded} onUnlock={onUnlock} />
+          ? <Gate target={target} ready={gradeReady} graded={graded} onUnlock={onUnlock} />
           : <p className="meta mt-6">{slow ? 'This one is taking longer than usual. We stop after a minute. Keep this tab open.' : 'The first reading takes about fifteen seconds. Keep this tab open.'}</p>}
       </div>
       <Findings peek={peek} market={market} target={target} ready={ready} shot={shot} />
@@ -431,6 +453,9 @@ export default function ReportCard() {
   const [target, setTarget] = useState<Target | null | undefined>(undefined);
   const [user, setUser] = useState<User | null>(null);
   const [viaLink, setViaLink] = useState(false); // opened from an emailed report link
+  const [checking, setChecking] = useState(false); // while that link's key is being checked: no gate yet
+  const unlocked = useRef(false); // the gate was just passed, so the report opens at its top
+  const [joined, setJoined] = useState(false); // signed up for the monthly report card on this page
   // A report link opens someone's finished report. This visitor is reading it, not grading the hotel, so they aren't
   // logged as a lead, emailed a copy, or given this hotel in their monthly list. Asking for it on this page changes that.
   const [reading, setReading] = useState(false);
@@ -481,8 +506,11 @@ export default function ReportCard() {
     if (hotel && k) {
       const outreach = q.get('utm_source') === 'outreach';
       setReading(true);
+      setChecking(true);
       checkLink({ hotel, city: q.get('city') || '', state: q.get('state') || '' }, k).then((ok) => {
-        if (!ok) return setReading(false);
+        setChecking(false);
+        // A key that no longer works shows the gate. Whoever opened it still isn't grading this hotel until they ask to.
+        if (!ok) return;
         setViaLink(true);
         setFromOutreach(outreach);
         track(outreach ? 'outreach_report_view' : 'shared_report_view', { hotel, touch: q.get('utm_content') || '' });
@@ -508,7 +536,8 @@ export default function ReportCard() {
     fetchSpeed(target.hotel, target.city, target.state, ctrl.signal).then((sp) => {
       if (ctrl.signal.aborted) return;
       if (sp) setSpeed(sp);
-      setSpeedDone(true);
+      // An empty answer before the scan is in only means we asked too early. This asks again once it is.
+      if (sp || scanDone) setSpeedDone(true);
     });
     return () => ctrl.abort();
   }, [target, siteKnown, speedCached, scanDone]);
@@ -520,7 +549,7 @@ export default function ReportCard() {
     if (!reviewsRead) { if (scanDone) setThemesDone(true); return; }
     if (themesCached) { setThemes(themesCached); setThemesDone(true); return; }
     const ctrl = new AbortController();
-    fetchThemes(target.hotel, target.city, target.state, ctrl.signal).then((t) => { if (ctrl.signal.aborted) return; if (t) setThemes(t); setThemesDone(true); });
+    fetchThemes(target.hotel, target.city, target.state, ctrl.signal).then((t) => { if (ctrl.signal.aborted) return; if (t) setThemes(t); if (t || scanDone) setThemesDone(true); });
     return () => ctrl.abort();
   }, [target, reviewsRead, themesCached, scanDone]);
   // The photo and positioning read: asked for once the scan has the hotel's photos or its website.
@@ -603,7 +632,12 @@ export default function ReportCard() {
     }, target.pid || '').then(async (s) => {
       if (ctrl.signal.aborted || unsure(s)) return;
       // The listing was found, so the report is ours, with a letter or without one ("No grade yet").
-      if (found(s)) { finish(s!.base!, s, 'own'); return; }
+      if (found(s)) {
+        // However the scan ended, nothing more is coming, so what waits for its last stage can go ahead.
+        setPeek((p) => (p?.pending ? { ...p, pending: false } : p));
+        finish(s!.base!, s, 'own');
+        return;
+      }
       // The scan limit was reached before this hotel was read: say so now.
       if (s?.limited) {
         window.clearInterval(tick);
@@ -652,12 +686,21 @@ export default function ReportCard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revealed]);
 
-  // Log the lead for every hotel an unlocked visitor grades.
+  // Straight from the gate, start at the top of the report, and tell a screen reader it's there.
+  useEffect(() => {
+    if (!revealed || !unlocked.current) return;
+    unlocked.current = false;
+    window.scrollTo(0, 0);
+    document.querySelector<HTMLElement>('.report h1')?.focus({ preventScroll: true });
+  }, [revealed]);
+
+  // Log the lead for every hotel an unlocked visitor grades, once there is a reading of it.
+  const known = !!audit;
   useEffect(() => {
     // Testers (see the ?test=on switch in BaseLayout) don't count as leads, and neither does someone who
     // opened the list a note links to: they aren't grading this hotel.
-    if (target && user && !forOwner && !reading && user.proof !== 'tester') recordLead(user, target);
-  }, [target, user, forOwner, reading]);
+    if (known && target && user && !forOwner && !reading && user.proof !== 'tester') recordLead(user, target);
+  }, [known, target, user, forOwner, reading]);
 
   // Email the report card once per hotel to visitors who verified their address.
   useEffect(() => {
@@ -679,7 +722,7 @@ export default function ReportCard() {
 
   if (target === undefined) return <div className="min-h-[420px]" />;
   if (choose) return <Chooser name={choose} reason="change" />;
-  if (target && !target.city && !target.pid && !viaLink) return <Chooser name={target.hotel} reason="need-location" />;
+  if (target && !target.city && !target.pid) return <Chooser name={target.hotel} reason="need-location" />;
   if (target && identityIssue) return <Chooser name={target.hotel} reason={identityIssue.status === 'conflict' ? 'conflict' : 'need-location'} detail={identityIssue.detail} />;
 
   if (target === null) {
@@ -721,14 +764,17 @@ export default function ReportCard() {
         target={target}
         elapsed={elapsed}
         ready={!!audit}
+        gradeReady={!!audit && !holding}
         graded={!audit || assess(audit, crawl ?? null, live).graded}
         settled={!!audit && !settling}
         slow={fallback}
-        locked={!user && !viaLink}
+        locked={!user && !viaLink && !checking}
         market={market}
         peek={peek}
         onUnlock={(u) => {
           saveUser(u);
+          if (u.proof !== 'unverified') leadRecorded(target);
+          unlocked.current = true;
           setUser(u);
           setForOwner(undefined); // a note's link that no longer opens by itself: the gate offered the whole report
           setReading(false);
@@ -776,14 +822,22 @@ export default function ReportCard() {
               <Gate target={target} ready wantsMonthly
                 title="Get this report every month"
                 blurb={`Free. On the 1st we re-grade ${target.hotel} and send what changed, where you moved against the hotels around you, and one fix. We’ll email a 6-digit code to confirm it’s you.`}
-                onUnlock={(u) => {
+                action="sign me up"
+                onUnlock={(u, monthly) => {
                 saveUser(u);
+                if (u.proof !== 'unverified') leadRecorded(target);
+                setJoined(monthly);
                 setUser(u);
                 setReading(false);
                 track('generate_lead', { ...hotelParams(target), method: u.proof === 'unverified' ? 'unverified' : 'email_code', source: 'outreach' });
               }} />
             </div>
           )}
+        </div>
+      )}
+      {joined && (
+        <div className="panel px-5 sm:px-8 py-5 mb-6 no-print" role="status">
+          <p><span className="font-semibold">You’re signed up for the monthly report card on {target.hotel}.</span>{' '}<span className="text-ink-60">Every one has an unsubscribe link.</span></p>
         </div>
       )}
       {viaLink && !user && !fromOutreach && (

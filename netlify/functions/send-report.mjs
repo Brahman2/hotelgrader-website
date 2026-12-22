@@ -9,6 +9,7 @@ import { reportEmail } from '../lib/email.mjs';
 import { fetchAudit, reportLink, summarize } from '../lib/report.mjs';
 import { logToSheet } from '../lib/sheet.mjs';
 import { scanFor } from '../lib/scan.mjs';
+import { allow } from '../lib/limits.mjs';
 import { flush, later } from '../lib/meter.mjs';
 
 export default async (req, context) => {
@@ -25,6 +26,8 @@ export default async (req, context) => {
   const state = clean(body.state).slice(0, 80);
   if (!EMAIL_RE.test(email) || !hotel) return json(400, { error: 'Bad request.' });
   if (!matches(clean(body.proof), sign(secret, 'verified', email))) return json(401, { error: 'Verify your email first.' });
+
+  if (!(await allow('send-report-to', email, [{ max: 5, minutes: 10 }, { max: 25 }]))) return json(429, { error: 'That’s a lot of reports in a short time. Try again later.' });
 
   // Cached readings only: the email never spends a search of its own. It scores the same evidence the page did.
   const scan = await scanFor({ hotel, city, state }, { fresh: false }).catch(() => null);
@@ -50,5 +53,4 @@ export default async (req, context) => {
 
 export const config = {
   path: '/api/send-report',
-  rateLimit: { windowLimit: 6, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

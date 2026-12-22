@@ -5,6 +5,7 @@
 
 import { json } from '../lib/verify.mjs';
 import { blobStore } from '../lib/blobs.mjs';
+import { allow, callerOf } from '../lib/limits.mjs';
 import { flush, later } from '../lib/meter.mjs';
 import { search, hasKey, searchesLeft } from '../../scanner/serpapi.mjs';
 
@@ -25,6 +26,10 @@ export default async (req, context) => {
   if (!hasKey()) return json(200, { predictions: [] });
   const left = await searchesLeft();
   if (left != null && left < RESERVE) return json(200, { predictions: [], limited: true });
+  // Each new name costs a search: so many a minute from one network, and so many a day for the whole site.
+  const within = (await allow('suggest-from', callerOf(req, context), [{ max: 10, minutes: 1 }, { max: 60 }], { ifDown: false }))
+    && (await allow('suggest', 'site', [{ max: Number(process.env.SUGGEST_DAILY_CAP || 150) }], { ifDown: false }));
+  if (!within) return json(200, { predictions: [], limited: true });
   // A bare name has no town, so the map is set to the whole US (zoom 4) for Maps to search in.
   const r = await search({ engine: 'google_maps', type: 'search', q, ll: '@39.5,-98.35,4z', hl: 'en', gl: 'us' });
   later(context, flush); // count the search
@@ -49,5 +54,4 @@ export default async (req, context) => {
 
 export const config = {
   path: '/api/suggest',
-  rateLimit: { windowLimit: 10, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

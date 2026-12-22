@@ -18,5 +18,4 @@ export default async (req) => {
 
 export const config = {
   path: '/api/check-link',
-  rateLimit: { windowLimit: 20, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

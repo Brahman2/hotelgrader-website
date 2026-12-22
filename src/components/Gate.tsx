@@ -8,15 +8,18 @@ import { track } from '../lib/track';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function Gate({ target, ready, graded = true, onUnlock, title, blurb, wantsMonthly = false }: {
+export default function Gate({ target, ready, graded = true, onUnlock, title, blurb, action, wantsMonthly = false }: {
   target: { hotel: string; city: string; state: string };
   ready: boolean;
   /** False when the scan is in but saw too little for a letter: the gate then promises the report, not a grade. */
   graded?: boolean;
-  onUnlock: (user: User) => void;
+  /** `monthly`: whether they left the monthly box ticked. */
+  onUnlock: (user: User, monthly: boolean) => void;
   /** Heading and line under it, in place of the gate's own (the outreach "get this every month" box). */
   title?: string;
   blurb?: string;
+  /** What the last button does, when that isn't showing the grade. */
+  action?: string;
   /** The visitor already asked for the monthly email (a button they pressed), so the box starts ticked as their own choice. */
   wantsMonthly?: boolean;
 }) {
@@ -38,22 +41,25 @@ export default function Gate({ target, ready, graded = true, onUnlock, title, bl
   // Put the cursor in the code box as soon as it appears.
   useEffect(() => { if (token) codeRef.current?.focus(); }, [token]);
 
-  const request = async () => {
+  /** Ask for a code. True once one is on its way. */
+  const request = async (): Promise<boolean> => {
     const n = name.trim();
     const e = email.trim().toLowerCase();
-    if (!n) return setError('Enter your name.');
-    if (!EMAIL_RE.test(e)) return setError('That doesn’t look like an email address.');
+    if (!n) { setError('Enter your name.'); return false; }
+    if (!EMAIL_RE.test(e)) { setError('That doesn’t look like an email address.'); return false; }
     setBusy(true); setError('');
     try {
       const t = await sendCode({ name: n, email: e, hotel: target.hotel });
       // Until the email keys are set in Netlify, don't strand the visitor:
       // take the name and email as given and show the grade.
-      if (t === UNCONFIGURED) return onUnlock({ name: n, email: e, proof: 'unverified' });
+      if (t === UNCONFIGURED) { onUnlock({ name: n, email: e, proof: 'unverified' }, monthly); return true; }
       setToken(t);
       setCode('');
       track('code_requested', { hotel: target.hotel });
+      return true;
     } catch (err) {
       setError((err as Error).message);
+      return false;
     } finally { setBusy(false); }
   };
 
@@ -67,7 +73,7 @@ export default function Gate({ target, ready, graded = true, onUnlock, title, bl
     setBusy(true); setError('');
     try {
       const proof = await checkCode({ name: n, email: e, code, token, monthly, monthlyTouched: touched, ...target });
-      onUnlock({ name: n, email: e, proof });
+      onUnlock({ name: n, email: e, proof }, monthly);
     } catch (err) {
       setError((err as Error).message);
       codeRef.current?.select(); // so retyping replaces the wrong code
@@ -110,12 +116,12 @@ export default function Gate({ target, ready, graded = true, onUnlock, title, bl
               className="input w-full num text-[20px] tracking-[0.3em]" />
             {error && <p className="text-attention text-[13px]" role="alert">{error}</p>}
             <button type="submit" disabled={busy} className="btn btn--primary justify-center mt-2">
-              {busy ? 'checking' : ready ? `show my ${prize}` : 'confirm'}
+              {busy ? 'checking' : action ?? (ready ? `show my ${prize}` : 'confirm')}
             </button>
           </div>
           <p className="meta mt-3">
             <button type="button" className="link" disabled={busy}
-              onClick={async () => { await request(); setResent(true); }}>
+              onClick={async () => { setResent(false); setResent(await request()); }}>
               {resent ? 'Sent again' : 'Send a new code'}
             </button>
             {' or '}

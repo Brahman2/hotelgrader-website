@@ -115,13 +115,11 @@ const jaccard = (a, b) => {
   return both / (x.size + y.size - both);
 };
 
-/** Why this hotel is in the set, in a few words a GM can check. */
-export function whyPicked(own, h, ownRate) {
+/** Why this hotel is in the set, in a few words a GM can check. The report adds the rate gap from the rates it shows. */
+export function whyPicked(own, h) {
   const parts = [];
   if (h.hotelClass != null) parts.push(`${h.hotelClass}-star`);
   if (h.km != null) parts.push(h.km < 1 ? `${h.km.toFixed(1)} km` : `${Math.round(h.km)} km`);
-  const r = ratio(h, ownRate);
-  if (r != null) parts.push(Math.abs(r - 1) <= 0.15 ? 'similar rate' : `rate ${Math.round(Math.abs(r - 1) * 100)}% ${r > 1 ? 'higher' : 'lower'}`);
   const so = signals(own), sh = signals(h);
   const also = Object.keys(SIGNAL_LABELS).filter((k) => so[k] && sh[k]).map((k) => SIGNAL_LABELS[k]);
   if (also.length) parts.push(`also ${also.join(', ')}`);
@@ -169,7 +167,7 @@ export function pickSet(own, ownRate, listed) {
   const ranked = got.map((h) => ({ ...h, score: score(h) }))
     .sort((a, b) => b.score - a.score || (a.km ?? 1e9) - (b.km ?? 1e9) || a.i - b.i)
     .slice(0, SET_MAX)
-    .map((h) => ({ ...h, why: whyPicked(own, h, ownRate) }));
+    .map((h) => ({ ...h, why: whyPicked(own, h) }));
 
   // Fewer than five, or no class to check against, is a thinner set than the rung alone says.
   const LEVELS = ['High', 'Medium', 'Low'];

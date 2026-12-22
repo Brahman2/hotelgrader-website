@@ -10,7 +10,11 @@ export async function googleProfile({ hotel, city, state, pid = '' }) {
   const q = [hotel, city, state].filter(Boolean).join(', ');
   // With the place the visitor picked from the search box, read that exact place: no guessing by name.
   const r = await search(pid ? { engine: 'google_maps', place_id: pid, hl: 'en', gl: 'us' } : { engine: 'google_maps', type: 'search', q, hl: 'en', gl: 'us' });
-  if (!r.ok) return { ok: false, error: r.error, searches: 0 };
+  if (!r.ok) {
+    // "No results" is an answer, and one we paid for. It isn't proof there is no profile, so nothing is scored from it.
+    const settled = /returned any results/i.test(r.error);
+    return { ok: false, error: r.error, errors: [r.error], done: settled, checkedAt: new Date().toISOString(), searches: settled ? 1 : 0 };
+  }
   const d = r.data;
   // One clear match comes back as the place itself; otherwise as a list to pick from.
   const candidates = [d.place_results, ...(Array.isArray(d.local_results) ? d.local_results : [])].filter(Boolean);

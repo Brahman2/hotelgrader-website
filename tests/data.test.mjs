@@ -148,7 +148,7 @@ test('a monthly snapshot holds none of the guests’ own words either, and is ot
   assert.match(a.priorities.find((p) => p.id === 'theme').evidence, /the pool was lovely/); // the page quotes a guest
   const snap = snapshotOf({ hotel: 'Example House', city: 'Honolulu', state: 'HI' }, scan);
   assert.doesNotMatch(JSON.stringify(snap), /the pool was lovely/);
-  assert.equal(snap.fixes.find((f) => f.id === 'theme').evidence, 'It came up 5 times in 10 recent reviews.');
+  assert.equal(snap.fixes.find((f) => f.id === 'theme').evidence, 'It came up 5 times in 12 recent reviews.');
   assert.deepEqual([snap.score, snap.letter, snap.fixes.map((f) => f.id)], [a.score, a.letter, a.priorities.map((p) => p.id)]);
 });
 
@@ -502,7 +502,7 @@ test('the limit is counted in calendar months, and a short month ends early', ()
   assert.equal(keptFrom(13, new Date('2026-12-21T16:00:00Z')), '2025-11-21');
   assert.equal(keptFrom(13, new Date('2026-03-31T16:00:00Z')), '2025-02-28');
   assert.equal(keptFrom(24, new Date('2028-02-29T16:00:00Z')), '2026-02-28');
-  assert.deepEqual(RULES.map((r) => [r.store, r.months]), [['assessments-v1', 24], ['feedback-v1', 24], ['meter-v1', 13]]);
+  assert.deepEqual(RULES.map((r) => [r.store, r.months ?? `${r.days} day`]), [['assessments-v1', 24], ['feedback-v1', 24], ['meter-v1', 13], ['limits-v1', '1 day']]);
 });
 
 test('what is a day past its limit goes, and nothing newer or unreadable does', async () => {
@@ -511,12 +511,12 @@ test('what is a day past its limit goes, and nothing newer or unreadable does', 
     'feedback-v1': memory({ '2024-12-20/235959999-a': {}, '2024-12-21/000000000-b': {}, '2026-12-21/1-c': {}, 'odd/key': {}, index: {} }),
     'meter-v1': memory({ '2025-11-20/a.searches-1': {}, '2025-11-21/b.searches-1': {}, '2026-12-21/c.searches-1': {} }),
   };
-  const open = async ({ name }) => stores[name];
-  assert.deepEqual(await pruneAll({ open, now: NOW }), { 'assessments-v1': 2, 'feedback-v1': 1, 'meter-v1': 1 });
+  const open = async ({ name }) => stores[name] ?? memory({});
+  assert.deepEqual(await pruneAll({ open, now: NOW }), { 'assessments-v1': 2, 'feedback-v1': 1, 'meter-v1': 1, 'limits-v1': 0 });
   assert.deepEqual(stores['assessments-v1'].keys(), ['h1/2024-02-31_2.7', 'h1/2024-12-21_2.7', 'h1/2026-12-21_2.8', 'h1/2099-01-01_2.8', 'h1/notes']);
   assert.deepEqual(stores['feedback-v1'].keys(), ['2024-12-21/000000000-b', '2026-12-21/1-c', 'index', 'odd/key']);
   assert.deepEqual(stores['meter-v1'].keys(), ['2025-11-21/b.searches-1', '2026-12-21/c.searches-1']);
-  assert.deepEqual(await pruneAll({ open, now: NOW }), { 'assessments-v1': 0, 'feedback-v1': 0, 'meter-v1': 0 });
+  assert.deepEqual(await pruneAll({ open, now: NOW }), { 'assessments-v1': 0, 'feedback-v1': 0, 'meter-v1': 0, 'limits-v1': 0 });
 });
 
 test('one run deletes only so many, the oldest first, and one store failing doesn’t stop the rest', async () => {
@@ -529,7 +529,7 @@ test('one run deletes only so many, the oldest first, and one store failing does
   assert.equal(await prune(RULES[0], { store: byHotel, now: NOW, max: 2 }), 2);
   assert.deepEqual(byHotel.keys(), ['a/2021-05-01_2.1']);
   const open = async ({ name }) => (name === 'assessments-v1' ? broken : memory(name === 'meter-v1' ? { '2020-01-01/k': {} } : {}));
-  assert.deepEqual(await pruneAll({ open, now: NOW }), { 'assessments-v1': null, 'feedback-v1': 0, 'meter-v1': 1 });
+  assert.deepEqual(await pruneAll({ open, now: NOW }), { 'assessments-v1': null, 'feedback-v1': 0, 'meter-v1': 1, 'limits-v1': 0 });
 });
 
 // ---------- nothing about people reaches a grade ----------

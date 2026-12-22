@@ -6,8 +6,10 @@ import { scanFor } from '../lib/scan.mjs';
 import { lookFor, markLook } from '../lib/look.mjs';
 import { addReading } from '../lib/assessments.mjs';
 import { flush } from '../lib/meter.mjs';
+import { validInternal } from '../lib/monthly.mjs';
 
 export default async (req) => {
+  if (!validInternal(process.env.VERIFY_SECRET, req.headers.get('x-hg-internal'))) return;
   let body;
   try { body = await req.json(); } catch { return; }
   const target = { hotel: clean(body.hotel).slice(0, 120), city: clean(body.city).slice(0, 80), state: clean(body.state).slice(0, 80) };

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assess } from '../shared/assess.mjs';
-import { namedIn, sameNumber } from '../shared/match.mjs';
+import { leadsHome, namedIn, namesHotel, ownSite, profileIn, sameNumber } from '../shared/match.mjs';
 
 const AT = 'Anytown ME';
 const says = (text, name, place = AT) => namedIn(text, name, place);
@@ -43,6 +43,7 @@ test('the same words, not clearly as the hotel’s name: couldn’t tell', () =>
     ['Ocean View Inn', 'Ask for a room with an ocean view.'],
     ['Crane Hotel Golf Resort & Spa', 'The Crane Hotel has 36 holes.'],
     ['ホテル', 'The best hotels are Cordwainer House and Hotel Quince.'],
+    ['The Anytown Motel', 'Themed rooms in Maine | The Anytown Hotel'],
     ['The Marlow Hotel', ''],
   ]) assert.equal(says(text, name), null, `${name} in “${text}”`);
 });
@@ -69,9 +70,12 @@ test('the report says an assistant didn’t name the hotel only when it didn’t
   const yes = ask('The Marlow Hotel', 'The Marlow is the pick for a quiet stay.');
   assert.equal(yes.sample.mentioned, true);
   assert.equal(yes.check.earned, 1);
+  assert.match(yes.check.observed, /^Named in the one answer we could read, to “.+[^.]”\. Another answer might not name you\.$/);
   const no = ask('The Marlow Hotel', 'Cordwainer House is the pick for a quiet stay.');
   assert.equal(no.sample.mentioned, false);
-  assert.equal(no.check.earned, 0);
+  // Left out of one answer is never held against a hotel: the same question can name it an hour later.
+  assert.equal(no.check.earned, null);
+  assert.match(no.check.observed, /^Not named in the one answer .+ this isn’t held against you\.$/);
   const unsure = ask('The Plaza Hotel', 'Cordwainer House is two blocks from the Plaza.');
   assert.equal(unsure.sample.valid, false);
   assert.match(unsure.sample.why, /couldn’t tell/);
@@ -93,4 +97,37 @@ test('a phone number is called different only when it is', () => {
   assert.deepEqual(flags('(505) 555-0142', ['5055550143', '5055550144', '5055550145', '5055550146']), [], 'the crawl keeps four, so one may be missing');
   assert.match(flags('(505) 555-0142', ['5055550143'])[0], /The tap-to-call number on your home page is different/);
   assert.match(flags('(505) 555-0142', ['5055550143', '5055550144'])[0], /tap-to-call numbers on your home page are different/);
+});
+
+test('a page on someone else’s site is not the hotel’s website', () => {
+  for (const url of ['https://www.facebook.com/themarlow', 'http://instagram.com/themarlow', 'https://www.booking.com/hotel/us/marlow.html', 'https://linktr.ee/marlow', 'https://www.tripadvisor.com/Hotel_Review-1', '', null, 'marlow']) assert.equal(ownSite(url), '', String(url));
+  for (const url of ['https://www.themarlow.com/', 'http://marlow.co.uk/rooms', 'themarlow.com', 'https://sites.google.com/view/marlow']) assert.equal(ownSite(url), url);
+});
+
+test('a profile is the hotel’s when its title opens with the hotel’s name', () => {
+  const marlow = { hotel: 'The Marlow Hotel', city: 'Anytown', state: 'ME' };
+  for (const t of ['The Marlow Hotel (@themarlow) • Instagram photos and videos', 'The Marlow Hotel | Anytown ME', 'The Marlow Hotel - Home']) assert.equal(namesHotel(t, marlow), true, t);
+  for (const t of ['Cordwainer House | near The Marlow Hotel', 'Anytown Weddings: at The Marlow Hotel', 'Marlow Bank', '']) assert.equal(namesHotel(t, marlow), false, t);
+  // A brand's page names every hotel it has, so the town has to be there.
+  const flagged = { hotel: 'Bigbrand Anytown', city: 'Anytown', state: 'ME', flagged: true };
+  assert.equal(namesHotel('Bigbrand Hotels & Resorts', flagged), false);
+  assert.equal(namesHotel('Bigbrand Anytown | Anytown ME', flagged), true);
+});
+
+test('a search for the hotel gives its own profile, and not a neighbour’s, a post or a listing page', () => {
+  const marlow = { hotel: 'The Marlow Hotel', city: 'Anytown', state: 'ME' };
+  const r = (domain, title, link) => ({ domain, title, link });
+  assert.deepEqual(profileIn([r('instagram.com', 'The Marlow Hotel (@themarlow) • Instagram photos and videos', 'https://www.instagram.com/themarlow/')], 'instagram.com', marlow)?.handle, 'themarlow');
+  assert.equal(profileIn([r('facebook.com', 'The Marlow Hotel', 'https://www.facebook.com/marlowanytown/')], 'facebook.com', marlow)?.handle, 'marlowanytown');
+  assert.equal(profileIn([r('facebook.com', 'Cordwainer House', 'https://www.facebook.com/cordwainer/'), r('facebook.com', 'The Marlow Hotel', 'https://www.facebook.com/groups/12/')], 'facebook.com', marlow), null);
+  assert.equal(profileIn([r('facebook.com', 'The Marlow Hotel', 'https://www.facebook.com/marlowanytown/')], 'instagram.com', marlow), null);
+  assert.equal(profileIn(null, 'facebook.com', marlow), null);
+});
+
+test('a profile’s link counts when it leads to either address of a site that forwards', () => {
+  assert.equal(leadsHome(['https://marlowhotel.com/offers'], ['themarlow.com', 'marlowhotel.com']), true);
+  assert.equal(leadsHome(['https://book.themarlow.com'], 'themarlow.com'), true);
+  assert.equal(leadsHome(['https://linktr.ee/marlow'], ['themarlow.com', '']), null, 'a page of links we didn’t open');
+  assert.equal(leadsHome(['https://www.booking.com/hotel/us/marlow.html'], ['themarlow.com']), false);
+  assert.equal(leadsHome(['https://themarlow.com'], []), null, 'no site to compare with');
 });

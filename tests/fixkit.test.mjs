@@ -95,7 +95,7 @@ function busyDesk() {
   r.live.look.photos.forEach((p, i) => { p.subject = i % 2 ? 'exterior' : 'lobby'; if ([1, 4, 8].includes(p.n)) p.issues = ['dark']; });
   r.live.look.positioning = { clarity: 'vague', suits: '', reasons: [] };
   r.live.gbp.unclaimed = true;
-  Object.assign(r.live.social.instagram, { lastPost: daysAgo(200), posts90: 0, link: 'https://linktr.ee/exampleharbor' });
+  Object.assign(r.live.social.instagram, { lastPost: daysAgo(200), posts90: 0, link: 'https://www.booking.com/hotel/us/example-harbor.html' });
   r.crawl.media.video = { tags: 0, embeds: 0, files: 0, og: false, hosts: [] };
   return r;
 }
@@ -172,14 +172,11 @@ const sample = () => {
   return { base: audit, crawl, live };
 };
 
-test('the public sample’s notes are fit to show, and a photo with no file name goes by its number', () => {
+test('the public sample’s notes are fit to show', () => {
   const r = sample();
   const kits = kitsFor(r);
   sound(kits, read(r));
   for (const k of kits) assert.doesNotMatch(says(k), /svg|xmlns|data:|unnamed/i, k.id);
-  const { saw, done } = to(kits, 'web').items.find((i) => i.id === 'media.site-images');
-  assert.match(saw, /^On our site, one photo is under 1,000 pixels wide: website photo \d+ in the report \(\d+\)\. Tell me if you need the original\.$/);
-  assert.equal(done, 'It is at least 1,000 pixels wide.');
 });
 
 test('every note is short, plain, addressed to one person and holds only what we saw', () => {
@@ -212,7 +209,8 @@ test('website provider: four items at most, the most important first, and the re
   // The scan reads the date in a link, not what the engine does with it.
   assert.match(web.body, /On our home page, six of the nine booking links carry a check-in date that has already passed, such as “Book now” \(Jan 4, 2025\) and “Winter offer” \(Jan 4, 2025\)\. Please tap one first and see what comes up\.\nDone when: no booking link has a fixed date in it\./);
   assert.match(web.body, /The main booking link \(hotels\.cloudbeds\.com\/reservation\/abc123\) returned a 503 error/);
-  assert.ok(web.items.some((i) => /p7\.jpg \(640\), p8\.jpg \(700\) and p9\.jpg \(760\)/.test(i.saw) && /lobby wide\.jpg \(6\.2 MB\)/.test(i.saw)));
+  assert.ok(web.items.some((i) => /over 4\.5 MB: lobby wide\.jpg \(6\.2 MB\)\./.test(i.saw)));
+  assert.ok(!web.items.some((i) => /p7\.jpg/.test(i.saw)), 'a narrow file may be shown small on purpose, so it is never listed as too small');
   assert.ok(web.items.some((i) => /7\.8 seconds to show its main content/.test(i.saw) && i.done === 'The same test shows it in under 2.5 seconds.'));
 });
 
@@ -292,7 +290,7 @@ test('a site shut to search engines comes first', () => {
   assert.match(to(kitsFor(r), 'web').body, /Confirmed\n1\. exampleharbor\.example\/robots\.txt tells every search engine to stay out/);
 });
 
-test('small things alone still make a note, and a tag missing from a scripted page is not called confirmed', () => {
+test('small things alone still make a note, and a tag we couldn’t see on a scripted page makes none', () => {
   const r = wellKept();
   r.crawl.description = '';
   let web = to(kitsFor(r), 'web');
@@ -300,7 +298,7 @@ test('small things alone still make a note, and a tag missing from a scripted pa
   assert.deepEqual(web.code.map((c) => c.title), ['Meta description']);
   r.crawl.rendered = 'script';
   web = to(kitsFor(r), 'web');
-  assert.match(web.body, /Please check\n1\. The home page has no meta description\./);
+  assert.doesNotMatch(web?.body ?? '', /meta description/);
 });
 
 // ---------- rates ----------
@@ -381,7 +379,7 @@ test('prices read from a listing under another name say so in the note', () => {
 test('marketing: photos and wording are software’s opinion, reviews are counted and nobody is named', () => {
   const { body, items } = to(kitsFor(busyDesk()), 'marketing');
   const by = (id) => items.find((i) => i.id === id);
-  assert.match(by('photo-gaps').saw, /Software that looked at the first 10 photos on our Google listing and website found none showing a guest room, a bathroom or the view\. Shots to get: a guest room in daylight/);
+  assert.match(by('photo-gaps').saw, /Software that looked at 10 photos on our Google listing and website found none showing a guest room or a bathroom\. Shots to get: a guest room in daylight/);
   for (const i of items.filter((x) => /software/i.test(x.saw))) assert.equal(i.sure, false, i.saw);
   assert.match(by('reputation.responses').saw, /Our 20 newest Google reviews include five with three stars or fewer, and three of them have no reply\. .+Only say what’s true\./);
   assert.match(by('profiles.gbp-claimed').saw, /Own this business\?/);

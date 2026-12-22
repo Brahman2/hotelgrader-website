@@ -36,17 +36,17 @@ const rules = [
   { head: 'Only what was observed', body: 'A check with no evidence this time is left out. It earns nothing and costs nothing. It lowers how much of the assessment the grade rests on, and the report shows that share next to the grade.' },
   { head: 'One owner per issue', body: 'A problem is scored once, in the part it belongs to. A missing page title counts under brand, not again under search.' },
   { head: 'Hotel rules apply', body: 'Advice that doesn’t apply to hotels is never given. Google doesn’t let hotels edit opening hours, so we don’t check them.' },
-  { head: 'Samples are called samples', body: 'One night of prices and one question to an AI assistant are observations. They carry little or no weight and are labelled as what they are.' },
+  { head: 'Samples are called samples', body: 'Rates come from two sampled dates, and AI visibility from one question. The report says so beside each. An AI answer that leaves you out isn’t held against you, because the next one might name you.' },
   { head: 'Never built, never counted', body: 'Some things we don’t check yet, such as the steps inside your booking engine. They are listed as not assessed yet. They carry no points, so they can’t raise or lower a grade.' },
 ];
 
 const sources = [
   { name: 'Google', items: 'Business Profile · hotel price listings · search results for your name' },
   { name: 'Reviews', items: 'Google · Tripadvisor · the most recent reviews on each' },
-  { name: 'Your website', items: 'Our own crawl of the home page, robots.txt and sitemap · the first page of your booking engine · Lighthouse lab speed test' },
+  { name: 'Your website', items: 'Our own crawl of the home page, photo gallery, accessibility page, robots.txt and sitemap · the first page of your booking engine · Lighthouse lab speed test' },
   { name: 'Social', items: 'Facebook · Instagram' },
   { name: 'Advertising, not graded', items: 'Google Ads Transparency Center · Meta Ad Library' },
-  { name: 'AI assistants', items: 'Google’s AI Mode, a question or two at present' },
+  { name: 'AI assistants', items: 'Google’s AI Mode, one question at present' },
 ];
 ---
 
@@ -225,8 +225,10 @@ const sources = [
             <p><span class="text-ink">What carries points.</span> Things we have never checked, such as the steps inside a booking engine, no longer do. They used to count as unseen, so even a complete reading looked half finished. Their points are now shared among the checks we do run, in close to the same proportions. Every check is listed on this page with its share and who can fix it.</p>
             <p><span class="text-ink">When there is a letter.</span> We now need {floor}% of the assessment, up from 35%, and a grade is marked partial when a part worth ten points or more went mostly unread. In practice a hotel whose website or rates we couldn’t read used to get a plain letter and no longer does.</p>
             <p><span class="text-ink">How we read a website.</span> We read 72 hotel websites, checked the faults we would have reported against the pages themselves, and fixed the misreadings we found. Booking buttons, phone numbers and photos that a page draws by script are no longer called missing. Old dates in a few booking links cost less than an old date on every one. The check for FAQ markup is gone, because Google shows those results only for government and health sites.</p>
-            <p><span class="text-ink">Rates and listings.</span> A hotel with no rates on either sampled date keeps the rest of its Google listing in the assessment. Whether the listing is live is read again, from Google showing rates for it. Real-visitor speed is left out when Google has too few visits to report.</p>
-            <p>On the one saved hotel we have re-scored so far, the score moved up by three points.</p>
+            <p><span class="text-ink">Rates and listings.</span> When your own rate is missing on every date we sampled, that check now loses just over half its points instead of all of them, because we can’t see from outside whether your rooms were sold out. A hotel with no rates on either date keeps the rest of its Google listing in the assessment. Whether the listing is live is read again, from Google showing rates for it.</p>
+            <p><span class="text-ink">Photos.</span> Only photos of the hotel’s own spaces are judged, and only for blur, bad light, clutter, tilt and watermarks. Portraits, food, history and the neighborhood aren’t. Moody lighting on your own site is a choice, not a fault. A photo of the view is no longer expected, and a small photo file is no longer a fault, because sites show many photos small on purpose.</p>
+            <p><span class="text-ink">Speed, search and AI.</span> When Chrome rates real visits to your page as fast, a slow lab test no longer puts speed on your list. Real-visitor speed is left out when Google has too few visits to report. Your own site in the regular results for a hotel search in your town now earns credit, next to your place in Google’s hotel list. One AI answer that leaves you out is shown and not scored.</p>
+            <p>On the two saved readings we have re-scored so far, the score rose by 5 and 11 points, mostly because faults we couldn’t support no longer count.</p>
           </div>
         </div>
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
@@ -242,7 +244,7 @@ const sources = [
           <p class="text-ink-60 leading-relaxed">December 2026. Rate parity now has separate outcomes: in parity (within 1% or $2), an OTA cheaper than your own site, your own site cheaper, not comparable, and no rate shown on either side. Only an OTA undercutting your own site counts against you. Your own site being cheaper is reported as favourable but is no longer called parity. A missing rate is never treated as a match, and a gap we can’t trust (taxes shown on one side only, or a gap too wide to be the same room) is shown but not scored. Prices are compared before taxes and fees when both sites give that figure. Your own rate missing from Google on one sampled date is treated as availability on that date, not as a missing connection; it counts against you only when it is missing on every date we checked, and the report then asks you to check rather than concluding. The grade is no longer shown while the scan is still running, so it doesn’t change in front of you. Hotel identity: the hotel you pick from the search box is read as that exact Google place, and its Google hotel listing (where prices, the comparison hotels and reviews come from) is checked against it by name and location before anything is graded. A hotel name with no town asks which hotel you mean instead of guessing, the hotels around you are found from the hotel’s street address rather than its name, and a town typed into the hotel’s name is ignored when judging search results. If the listing and the place don’t agree, no grade is shown until you pick the hotel.</p>
         </div>
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
-          <span class="meta tabular pt-0.5">flagged</span>
+          <span class="meta tabular pt-0.5">2.4</span>
           <p class="text-ink-60 leading-relaxed">December 2026. Hotels under a brand, such as a Hampton Inn or a Courtyard, have their page on the brand’s own website. The property can’t change that site, so its website, booking engine, page speed and email signup are shown as run by the brand and left out of the grade. Coverage is measured against the parts that remain. A flagged hotel is graded on what it controls: rates and parity, reviews and replies, its Google listing and photos, local search and social. Nothing changes for independent hotels.</p>
         </div>
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
