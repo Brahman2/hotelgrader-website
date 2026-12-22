@@ -10,3 +10,10 @@
 # Redirects live in public/_redirects (app-only paths -> app.hotelgrader.com).
 # PUBLIC_HG_API and PUBLIC_HG_APP are set in the Netlify UI, not here, so the
 # repo carries no environment-specific values.
+
+# The sample report shows a made-up hotel. Its forms are stopped in SampleReport.tsx, and this makes sure of it:
+# the page may connect to Google Analytics and nowhere else, so it can't reach our own /api endpoints.
+[[headers]]
+  for = "/sample/*"
+  [headers.values]
+    Content-Security-Policy = "connect-src https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; form-action 'none'"
