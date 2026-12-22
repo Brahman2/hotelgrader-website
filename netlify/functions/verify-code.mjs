@@ -8,6 +8,7 @@ import { reportLink } from '../lib/report.mjs';
 import { logToSheet } from '../lib/sheet.mjs';
 import { recordContact } from '../lib/contacts.mjs';
 import { baselineAtUnlock } from '../lib/monthly.mjs';
+import { flush, later } from '../lib/meter.mjs';
 
 async function recordLead(lead) {
   const link = lead.hotel && process.env.VERIFY_SECRET ? reportLink(process.env.VERIFY_SECRET, lead.hotel, lead.city, lead.state) : '';
@@ -69,6 +70,7 @@ export default async (req, context) => {
     // What they saw today, so next month's email can say what changed since. Cached readings only.
     lead.hotel ? baselineAtUnlock({ hotel: lead.hotel, city: lead.city, state: lead.state }) : null,
   ]);
+  later(context, flush); // count the email to the team
   return json(200, { ok: true, proof: sign(secret, 'verified', email) });
 };
 

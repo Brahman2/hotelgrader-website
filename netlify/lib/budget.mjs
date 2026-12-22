@@ -27,7 +27,7 @@ export async function budgetAlert(level, left) {
   const text = [
     out
       ? `A scan just hit the search limit. ${n} searches are left on the SerpAPI plan, which is below the reserve, so new hotel scans come back without prices, search results or reviews until the plan is upgraded or resets.`
-      : `${n} searches are left on the SerpAPI plan this month. A new hotel uses up to 16, so that's about ${left == null ? '?' : Math.floor(left / 16)} more scans.`,
+      : `${n} searches are left on the SerpAPI plan this month. A new hotel uses up to 24, so that's about ${left == null ? '?' : Math.floor(left / 24)} more scans.`,
     '',
     'Upgrade or check the reset date: https://serpapi.com/dashboard',
   ].join('\n');

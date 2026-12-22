@@ -4,6 +4,7 @@
 
 import { reviewThemes, hasThemesKey } from '../../scanner/themes.mjs';
 import { blobStore } from './blobs.mjs';
+import { countRead } from './meter.mjs';
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
@@ -26,6 +27,7 @@ export async function themesFor(key, reviews, { fresh = false, why = null } = {}
   } catch { /* cache miss */ }
   if (!fresh || !hasThemesKey()) { if (why) why.reason = fresh ? 'no-key' : 'not-cached'; return null; }
   const got = await reviewThemes(reviews);
+  countRead('themeReads', got);
   if (!got.ok) { if (why) why.reason = got.error || 'failed'; return null; }
   const reading = { ...got, mark: stamp };
   try { if (s) await s.setJSON(key, reading); } catch { /* the reading still stands */ }

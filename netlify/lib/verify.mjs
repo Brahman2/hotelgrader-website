@@ -7,6 +7,7 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { isProduction } from './blobs.mjs';
+import { count } from './meter.mjs';
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const CODE_TTL_MS = 10 * 60 * 1000;
@@ -56,5 +57,6 @@ export async function sendMail({ to, subject, text, html, headers }) {
       ...(headers ? { headers } : {}),
     }),
   });
+  if (res.ok) count('emails');
   return res.ok;
 }
