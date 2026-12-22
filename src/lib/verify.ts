@@ -100,16 +100,40 @@ export async function shareLink(user: User, t: { hotel: string; city: string; st
   } catch { return ''; }
 }
 
-/** Send a factual correction about a report to the team. False when it couldn't be sent. */
-export async function sendCorrection(t: { hotel: string; city: string; state: string }, message: string): Promise<boolean> {
+type Hotel = { hotel: string; city: string; state: string };
+
+/** Posts to /api/correction with the visitor's name and email when we have them. False when it couldn't be sent. */
+async function correct(t: Hotel, body: Record<string, string>): Promise<boolean> {
   if (import.meta.env.DEV) return true;
   try {
     const user = loadUser();
     const res = await fetch('/api/correction', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...t, message, name: user?.name ?? '', email: user?.email ?? '' }),
+      body: JSON.stringify({ hotel: t.hotel, city: t.city, state: t.state, name: user?.name ?? '', email: user?.email ?? '', ...body }),
     });
+    return res.ok;
+  } catch { return false; }
+}
+
+/** Send a factual correction about a report to the team. False when it couldn't be sent. */
+export const sendCorrection = (t: Hotel, message: string): Promise<boolean> => correct(t, { message });
+
+/** What a reader can say about one finding: we got it wrong, they mean it to be that way, or it's done. */
+export type Verdict = 'wrong' | 'intentional' | 'fixed';
+
+/** Feedback on one finding: a check ("rates.parity") or a recommendation ("stale-buttons"). The note is optional. */
+export const sendFeedback = (t: Hotel, finding: string, verdict: Verdict, message = ''): Promise<boolean> => correct(t, { finding, verdict, message });
+
+/**
+ * Leave an email when we can't scan the hotel right now. It goes to the same Netlify form as every other lead
+ * ("report-card", declared in grade.astro), and a person reads it. Nothing is sent to the visitor by this.
+ */
+export async function leaveEmail(t: Hotel, name: string, email: string): Promise<boolean> {
+  if (import.meta.env.DEV) return true;
+  try {
+    const body = new URLSearchParams({ 'form-name': 'report-card', name, email, hotel: t.hotel, city: t.city, state: t.state });
+    const res = await fetch('/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
     return res.ok;
   } catch { return false; }
 }

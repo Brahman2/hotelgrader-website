@@ -276,39 +276,48 @@ export async function fetchThemes(hotel: string, city: string, state: string, si
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Run a scan and resolve with the finished audit. Rejects on API errors or
- * after ~4 minutes.
+ * Ask the older grading API and resolve with the finished audit. It's only used when our own scan found no
+ * listing at all, so it gets a minute, not the four it used to have: a visitor who waited for our scan and
+ * got nothing shouldn't be kept waiting twice. Rejects on API errors, or once `maxWait` is up.
  */
 export async function runAudit(
   hotel: string,
   city: string,
   state: string,
   signal?: AbortSignal,
+  maxWait = 60000,
 ): Promise<Audit> {
-  const start = await fetch(`${HG_API}/api/analyze-hotel-async`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ hotel_name: hotel, city, state, force_refresh: false, role: 'general_manager' }),
-    signal,
-  });
-  const started = await start.json().catch(() => ({}));
-  if (!start.ok || !started.success) {
-    throw new Error(started.message || started.error || 'The scan could not start.');
-  }
-  if (started.status === 'completed' && started.data) return started.data as Audit;
-  if (!started.job_id) throw new Error('The scan could not start.');
-
-  const deadline = Date.now() + 4 * 60 * 1000;
-  while (Date.now() < deadline) {
-    await sleep(2500);
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const res = await fetch(`${HG_API}/api/job-status/${started.job_id}`, { signal });
-    if (!res.ok) continue;
-    const job = await res.json();
-    if (job.status === 'completed' && job.result) return job.result as Audit;
-    if (job.status === 'failed' || job.error_message) {
-      throw new Error(job.error_message || 'The scan failed.');
+  const cap = AbortSignal.timeout(maxWait);
+  const stop = signal ? AbortSignal.any([signal, cap]) : cap;
+  try {
+    const start = await fetch(`${HG_API}/api/analyze-hotel-async`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hotel_name: hotel, city, state, force_refresh: false, role: 'general_manager' }),
+      signal: stop,
+    });
+    const started = await start.json().catch(() => ({}));
+    if (!start.ok || !started.success) {
+      throw new Error(started.message || started.error || 'The scan could not start.');
     }
+    if (started.status === 'completed' && started.data) return started.data as Audit;
+    if (!started.job_id) throw new Error('The scan could not start.');
+
+    while (!stop.aborted) {
+      await sleep(2500);
+      stop.throwIfAborted();
+      const res = await fetch(`${HG_API}/api/job-status/${started.job_id}`, { signal: stop });
+      if (!res.ok) continue;
+      const job = await res.json();
+      if (job.status === 'completed' && job.result) return job.result as Audit;
+      if (job.status === 'failed' || job.error_message) {
+        throw new Error(job.error_message || 'The scan failed.');
+      }
+    }
+    throw new Error('The scan timed out.');
+  } catch (e) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (cap.aborted) throw new Error('The scan timed out.');
+    throw e;
   }
-  throw new Error('The scan is taking longer than usual. Try again in a minute.');
 }
