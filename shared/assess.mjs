@@ -78,6 +78,9 @@ export const MIN_COVERAGE = 0.6;
 /** A part worth this many points or more that went mostly unread makes the grade a partial one. */
 export const BIG_PART = 10;
 
+/** For a check that looks for English words, on a page written in another language. */
+const OTHER_LANGUAGE = 'Your home page isn’t in English, and this check looks for English words, so we couldn’t tell. Not scored.';
+
 // ---------- helpers ----------
 
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -277,6 +280,8 @@ export function assess(audit, crawl = null, live = null) {
   const web = crawl && crawl.ok ? crawl : null;
   // A page built in the browser by script reads as nearly empty, so "not found" there means "couldn't read".
   const webSolid = !!web && web.rendered !== 'script';
+  // The same for a page in another language: the booking, contact and signup checks look for English words.
+  const webWords = webSolid && web.english !== false;
   const meta = audit._meta ?? {};
   const when = meta.generatedAt ?? null;
   // The Google profile as the grading API read it, or the basics from our own listing read when it didn't.
@@ -343,11 +348,11 @@ export function assess(audit, crawl = null, live = null) {
     const bk = web.booking;
     const twoEngines = bk.engines?.length > 1;
     check('booking', 'engine',
-      bk.main || bk.scripted || bk.engine ? 1 : webSolid ? 0 : null,
+      bk.main || bk.scripted || bk.engine ? 1 : webWords ? 0 : null,
       twoEngines ? `Booking links lead to ${bk.engines.length === 2 ? 'two' : bk.engines.length} booking engines: ${joinNames(bk.engines)}. That’s fine for a sister hotel. If one is left over from an earlier provider, take its links down.`
         : bk.main ? `Booking links lead to ${bk.engine || hostOf(bk.main)}.`
         : bk.scripted ? `There is a “${bk.scriptedText || 'Book'}” button on your home page. A script runs it, so we couldn’t read where it leads.`
-        : bk.engine ? `Your home page loads ${bk.engine}. A script does it, so we couldn’t read the link itself.` : webSolid ? 'No booking link was found in the home page.' : 'Your home page is built by script, so we couldn’t read its links.',
+        : bk.engine ? `Your home page loads ${bk.engine}. A script does it, so we couldn’t read the link itself.` : webWords ? 'No booking link was found in the home page.' : webSolid ? OTHER_LANGUAGE : 'Your home page is built by script, so we couldn’t read its links.',
       'Our crawl of your home page', { when: web.fetchedAt });
     check('booking', 'buttons',
       bk.buttons > 0 ? staleScore(bk.staleCount, bk.buttons) : null,
@@ -817,7 +822,8 @@ export function assess(audit, crawl = null, live = null) {
   const soc = live?.social?.ok ? live.social : null;
   const igp = soc?.instagram ?? null;
   const fbp = soc?.facebook ?? null;
-  const igDays = igp?.lastPost ? Math.floor((Date.now() - Date.parse(igp.lastPost)) / 864e5) : null;
+  // Counted from the day it was read, so a saved reading scores the same later.
+  const igDays = igp?.lastPost ? Math.floor(((Date.parse(igp.checkedAt ?? soc.checkedAt) || Date.now()) - Date.parse(igp.lastPost)) / 864e5) : null;
   check('social', 'current',
     igp && !igp.private ? (igDays == null ? 0 : scale(igDays, [[7, 1], [30, 0.75], [90, 0.35], [180, 0]]) * (igp.posts90 >= 6 ? 1 : igp.posts90 >= 3 ? 0.85 : 0.7)) : null,
     !igp ? 'Not observed. We couldn’t read your Instagram account this scan.'
@@ -848,12 +854,12 @@ export function assess(audit, crawl = null, live = null) {
       'Our crawl of your home page', { when: web.fetchedAt });
     const reach = c.emails.length > 0 || !!c.page || web.chat;
     check('contact', 'reach',
-      reach ? 1 : webSolid && !hid.reach ? 0 : null,
-      reach ? [c.page && 'A contact page is linked', c.emails.length && 'an email address is shown', web.chat && 'a chat tool is installed'].filter(Boolean).join(', ').replace(/^an /, 'An ').replace(/^a chat/, 'A chat') + '.' : webSolid && !hid.reach ? 'No contact page, email address or chat was found on the home page.' : DRAWN,
+      reach ? 1 : webWords && !hid.reach ? 0 : null,
+      reach ? [c.page && 'A contact page is linked', c.emails.length && 'an email address is shown', web.chat && 'a chat tool is installed'].filter(Boolean).join(', ').replace(/^an /, 'An ').replace(/^a chat/, 'A chat') + '.' : webWords && !hid.reach ? 'No contact page, email address or chat was found on the home page.' : webWords ? DRAWN : webSolid ? OTHER_LANGUAGE : DRAWN,
       'Our crawl of your home page', { when: web.fetchedAt });
     check('contact', 'signup',
-      web.signup.found ? 1 : webSolid && !hid.signup ? 0 : null,
-      web.signup.found ? `An email signup is on the home page${web.signup.provider ? `, run through ${web.signup.provider}` : ''}.` : webSolid && !hid.signup ? 'No email signup was found on the home page. That’s a choice, not a fault, if you don’t send email.' : DRAWN,
+      web.signup.found ? 1 : webWords && !hid.signup ? 0 : null,
+      web.signup.found ? `An email signup is on the home page${web.signup.provider ? `, run through ${web.signup.provider}` : ''}.` : webWords && !hid.signup ? 'No email signup was found on the home page. That’s a choice, not a fault, if you don’t send email.' : webWords ? DRAWN : webSolid ? OTHER_LANGUAGE : DRAWN,
       'Our crawl of your home page', { when: web.fetchedAt });
     check('contact', 'programme', null,
       'Private. It can’t be seen from outside, so it isn’t scored.', '');
@@ -911,7 +917,7 @@ export function assess(audit, crawl = null, live = null) {
 
   // How much to trust the letter. A big part that went mostly unread makes it partial, whatever the total says.
   const gapWhy = {
-    booking: !site && !web ? 'we found no website on the hotel’s Google listing.' : crawl && !crawl.ok ? 'your website didn’t answer our scanner, or turned it away.' : web && !webSolid ? 'your home page is built by script, so its links didn’t show to our scanner.' : 'your website wasn’t read this time.',
+    booking: !site && !web ? 'we found no website on the hotel’s Google listing.' : crawl && !crawl.ok ? 'your website didn’t answer our scanner, or turned it away.' : web && !webSolid ? 'your home page is built by script, so its links didn’t show to our scanner.' : web && !webWords ? 'your home page isn’t in English, and this part looks for English words.' : 'your website wasn’t read this time.',
     rates: 'no hotel rates came back for the dates we sampled, which can simply mean sold out.',
     reputation: 'Google’s reviews of the hotel didn’t load this time.',
     discovery: web ? 'the searches for your name and your town didn’t load this time.' : 'your website or the search for your town wasn’t read this time.',
@@ -1143,7 +1149,7 @@ export function assess(audit, crawl = null, live = null) {
       proof: 'Tap the main “book” button on a phone and reach a date picker.',
     });
   }
-  if (web ? (webSolid && !web.booking.main && !web.booking.scripted && !web.booking.engine) : (links && !links.main)) {
+  if (web ? (webWords && !web.booking.main && !web.booking.scripted && !web.booking.engine) : (links && !links.main)) {
     push({
       id: 'no-engine', type: 'investigate', fn: 'booking', points: stake('booking.engine') * 0.7,
       title: 'Check that your home page links to your booking engine',
@@ -1535,7 +1541,7 @@ export function assess(audit, crawl = null, live = null) {
     scannedAt: when,
     /** True when our own website collector's reading was used. */
     siteRead: !!web,
-    siteNote: flag ? '' : crawl && !crawl.ok ? `We couldn’t read your website ourselves this time (${crawl.error || 'no answer'}), so the website checks use the older reading.` : web && !webSolid ? 'Your home page is built in the browser by script, so some website checks couldn’t be read and were left out.' : '',
+    siteNote: flag ? '' : crawl && !crawl.ok ? `We couldn’t read your website ourselves this time (${crawl.error || 'no answer'}), so the website checks use the older reading.` : web && !webSolid ? 'Your home page is built in the browser by script, so some website checks couldn’t be read and were left out.' : web && !webWords ? 'Your home page isn’t in English. Checks that look for English words were left out where they found nothing.' : '',
     score: graded ? score : null,
     rawScore: score,
     letter: graded ? letterFor(score) : '-',

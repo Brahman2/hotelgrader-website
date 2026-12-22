@@ -15,7 +15,7 @@ import { speedFor } from './speed.mjs';
 import { themesFor } from './themes.mjs';
 import { trigger } from './monthly.mjs';
 import { blobStore } from './blobs.mjs';
-import { finishScan } from './assessments.mjs';
+import { finishScan, unquoted } from './assessments.mjs';
 import { flush } from './meter.mjs';
 
 const STORE = 'outreach';
@@ -164,7 +164,8 @@ export function withUtm(link, { campaign, touch = 't1' }) {
 export function outreachRow(p, scan, { secret, campaign }) {
   const audit = scan?.base && scan.live?.prices?.ok ? scan.base : null;
   if (!audit) return { status: 'not-found' };
-  const a = assess(audit, scan.crawl ?? null, scan.live ?? null);
+  // Without guests' own words: a row is kept, and its evidence goes into an email to someone who never asked for it.
+  const a = assess(audit, scan.crawl ?? null, scan.live ? { ...scan.live, themes: unquoted(scan.live.themes) } : null);
   if (!a.graded) return { status: 'not-graded', score: a.score ?? '', coverage: Math.round((a.coverage ?? 0) * 100) };
   if (a.gradeState === 'partial') return { status: 'partial-grade', grade: a.letter, score: a.score, coverage: Math.round(a.coverage * 100) };
   const c = compSet(audit, scan.live);

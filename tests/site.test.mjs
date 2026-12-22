@@ -2,7 +2,7 @@
 // Each test is a fault a report would have stated about a hotel that didn't have it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scanSite } from '../scanner/site.mjs';
+import { readsEnglish, scanSite, showsPhone } from '../scanner/site.mjs';
 import { isJunkImage, realImage } from '../scanner/media.mjs';
 
 const NOW = new Date('2026-12-22T06:00:00Z');
@@ -155,4 +155,21 @@ test('a video a script writes into the page is seen', async () => {
   const r = await crawl({ 'https://hotel.test.com/': html('<script>var banner = { video: `<iframe width="560" height="315" src="https://www.youtube-nocookie.com/embed/EPf0EqmW9u4?autoplay=1"></iframe>` };</script><link rel="manifest" href="/site.webmanifest">') });
   assert.equal(r.media.video.embeds, 1);
   assert.equal(r.media.video.files, 0);
+});
+
+test('phone numbers are recognised however they are written', () => {
+  for (const t of ['Call 505-555-0142', 'Call (505)555-0142', 'Call (505) 555-0142.', '505.555.0142', '505–555–0142', '+1 505 555 0142', '1-800-GO-HOTEL', '(888) 555-STAY', 'London +44 (0)20 7946 0000', '020 7946 0000', 'Tél. 01 99 00 12 34', '+33 1 99 00 12 34', '03-5550-1234', '+61 2 5550 1234']) assert.equal(showsPhone(t), true, t);
+  for (const t of ['Open 12/21/2026 to 01/02/2027', '01/02/2026', 'From $1,200.00 for 2 nights', '1240 rooms, 12 floors, 2026', 'Order 0012', '30327 Example Road', '800-COUNT sheets']) assert.equal(showsPhone(t), false, t);
+});
+
+test('on a page in another language, a missing English word proves nothing', async () => {
+  const es = '<p>' + 'Un hotel pequeño junto al río con doce habitaciones y un jardín. '.repeat(12) + '</p>';
+  const page = (lang) => `<!doctype html><html lang="${lang}"><head><title>Hotel Prueba</title></head><body><a href="#contact">Contacto</a>${es}</body></html>`;
+  assert.equal((await crawl({ 'https://hotel.test.com/': page('es') })).english, false);
+  // The words decide, not a tag the template left behind.
+  assert.equal((await crawl({ 'https://hotel.test.com/': page('en') })).english, false);
+  assert.equal((await crawl({ 'https://hotel.test.com/': html('') })).english, true);
+  assert.equal(readsEnglish('Welcome', 'en-GB'), true);
+  assert.equal(readsEnglish('Welcome', ''), true);
+  assert.equal(readsEnglish('Bienvenido', 'es'), false);
 });

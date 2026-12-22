@@ -19,7 +19,8 @@ export function daysAgo(text) {
 const row = (r) => {
   const best = Number(r.best_rating) || 5;
   const rating = typeof r.rating === 'number' ? r.rating : null;
-  const reply = r.response && (r.response.snippet || r.response.date) ? { when: String(r.response.date ?? ''), text: String(r.response.snippet ?? '').slice(0, 400) } : null;
+  // Only that there is a reply, and when. Its words aren't used, and replies often greet guests by name.
+  const reply = r.response && (r.response.snippet || r.response.date) ? { when: String(r.response.date ?? '') } : null;
   return {
     source: String(r.source ?? 'Google'),
     // Every site's score on a five-point scale, so they can be read together.

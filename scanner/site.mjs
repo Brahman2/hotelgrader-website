@@ -160,13 +160,39 @@ function inScripts(root) {
   const code = root.querySelectorAll('script').filter((s) => !s.getAttribute('src') && !/json/i.test(s.getAttribute('type') || '')).map((s) => s.rawText).join('\n')
     .replace(/\\u003c/gi, '<').replace(/\\u003e/gi, '>').replace(/\\(["'`/])/g, '$1');
   return {
-    phone: /["'(]tel:|\(?\b\d{3}\)?[ .-]{1,2}\d{3}[ .-]\d{4}\b/.test(code),
+    phone: /["'(]tel:|\(?\b\d{3}\)?[ .-]{1,2}\d{3}[ .-]\d{4}\b|["'>]\+\d[\d\s().-]{7,18}\d/.test(code),
     reach: /mailto:|["']\/[\w-]*contact[\w-]*\/?["']/i.test(code),
     signup: /newsletter[^]{0,400}?placeholder["'`\s:=]{1,6}[^"'`]{0,20}e-?mail/i.test(code),
     h1: /<h1[\s>]/i.test(code),
   };
 }
 const typesOf = (o) => [].concat(o['@type'] ?? []).map(String);
+
+const GAP = '[\\s.\\-\\u2010-\\u2015/]';
+// 505-555-0142, (505)555-0142, 505.555.0142
+const US_NUMBER = new RegExp(`(?:^|[^\\d])\\(?\\d{3}\\)?${GAP}{0,3}\\d{3}${GAP}{1,3}\\d{4}(?!\\d)`);
+// 800-GO-HOTEL, (888) 555-STAY
+const WORD_NUMBER = new RegExp(`\\b8(?:00|33|44|55|66|77|88)\\)?${GAP}{1,3}(?=[\\dA-Z-]*[A-Z]{3})[\\dA-Z][\\dA-Z-]{5,9}\\b`);
+
+/** Whether the page's words include a phone number: US and Canadian forms, or one that starts with + or 0, as most of the world writes them. */
+export function showsPhone(text) {
+  if (US_NUMBER.test(text) || WORD_NUMBER.test(text)) return true;
+  return [...text.matchAll(/(?:^|[^\d.,])((?:\+|\(?0)[\d\s().\-\u2010-\u2015/]{7,20}\d)(?!\d)/g)].some(([, m]) => {
+    const digits = m.replace(/\D/g, '').length;
+    return m[0] === '+' ? digits >= 8 && digits <= 15 : digits >= 9 && digits <= 12;
+  });
+}
+
+/**
+ * Whether the page reads as English. The booking, contact and signup checks look for English words, so on any other
+ * page a miss proves nothing. The words decide, because templates often leave the wrong `lang` behind: on 101 hotel
+ * home pages, English ones ran from 4.7% common words up and the rest stayed under 0.7%.
+ */
+export function readsEnglish(text, lang = '') {
+  const words = text.match(/\p{L}+/gu) ?? [];
+  if (words.length < 40) return !lang || /^en/i.test(lang);
+  return words.filter((w) => /^(the|and|of|with|your|our|for)$/i.test(w)).length / words.length >= 0.02;
+}
 const LODGING = /^(Hotel|LodgingBusiness|Resort|Motel|Hostel|BedAndBreakfast|VacationRental|Campground)$/;
 
 export async function scanSite(rawUrl, { now = new Date() } = {}) {
@@ -432,6 +458,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     title: tidy(root.querySelector('title')?.text), description: meta('meta[name="description"]'),
     h1: root.querySelectorAll('h1').map(saysText).filter(Boolean).slice(0, 5),
     lang: root.querySelector('html')?.getAttribute('lang') || '',
+    english: readsEnglish(bodyText, root.querySelector('html')?.getAttribute('lang') || ''),
     viewport: !!root.querySelector('meta[name="viewport"]'),
     canonical: root.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
     noindex: /noindex/i.test(meta('meta[name="robots"]')),
@@ -442,7 +469,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     excerpt: bodyText.slice(0, 2500),
     schema,
     booking: { links: bookLinks.slice(0, 25), buttons: bookLinks.filter((l) => !l.inside).length, scripted: scripted.length, scriptedText: scripted[0] ?? '', ownPage, engine, engines, main, stale: stale.slice(0, 10), staleCount: stale.length, firstStep },
-    contact: { phones: tel.slice(0, 4), emails: mail.slice(0, 4), page: pages.contact, phoneInText: /\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}/.test(bodyText) },
+    contact: { phones: tel.slice(0, 4), emails: mail.slice(0, 4), page: pages.contact, phoneInText: showsPhone(bodyText) },
     signup: { found: !!(signupForm || signupLink || provider), form: !!signupForm, link: signupLink?.href || '', provider },
     chat: /intercom|drift\.com|tawk\.to|livechat|zendesk|hubspot.*conversations|asksuite|quicktext|whistle|myma\.ai/i.test(htmlLower),
     pages, social, robots, sitemap, access, media, inScripts: inScripts(root),

@@ -269,3 +269,30 @@ test('a large photo count is given as "30 or more", a small one exactly', () => 
   assert.match(says(12), /^12 different photos/);
   assert.match(says(1), /^1 different photo found/);
 });
+
+test('on a page in another language, a word we didn’t find is not a fault', () => {
+  const bare = (english) => {
+    const r = full();
+    r.crawl = { ...copy(real.crawl), english, inScripts: {}, chat: false, signup: { found: false, form: false, link: '', provider: '' },
+      booking: { links: [], buttons: 0, scripted: 0, scriptedText: '', engine: '', engines: [], main: null, stale: [], staleCount: 0, firstStep: null },
+      contact: { phones: [], emails: [], page: '', phoneInText: true } };
+    return run(r);
+  };
+  const [en, es] = [bare(true), bare(false)];
+  for (const [part, id] of [['booking', 'engine'], ['contact', 'reach'], ['contact', 'signup']]) {
+    assert.equal(find(en, part, id).earned, 0, `${id} in English`);
+    assert.equal(find(es, part, id).earned, null, `${id} in Spanish`);
+    assert.match(find(es, part, id).observed, /isn’t in English/);
+  }
+  assert.ok(en.priorities.some((p) => p.id === 'no-engine'));
+  assert.ok(!es.priorities.some((p) => p.id === 'no-engine'));
+  assert.match(es.siteNote, /isn’t in English/);
+  // A crawl saved before this was read counts as English, as it did then.
+  assert.equal(find(bare(undefined), 'booking', 'engine').earned, 0);
+});
+
+test('how long ago Instagram posted is counted from the day it was read', () => {
+  const r = full();
+  r.live.social = { ok: true, checkedAt: '2026-12-16T00:00:00Z', instagram: { username: 'hoteltest', lastPost: '2026-12-13T00:00:00Z', posts90: 9, link: '', checkedAt: '2026-12-16T00:00:00Z' }, facebook: null };
+  assert.match(find(run(r), 'social', 'current').observed, /last posted 3 days ago/);
+});
