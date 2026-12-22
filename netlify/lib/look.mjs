@@ -3,6 +3,7 @@
 
 import { lookAt, hasLookKey } from '../../scanner/look.mjs';
 import { blobStore } from './blobs.mjs';
+import { countRead } from './meter.mjs';
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
@@ -42,6 +43,7 @@ export async function lookFor(key, scan, target, { fresh = false } = {}) {
     site: crawl?.photos ?? [],
     page: crawl ? { title: crawl.title, description: crawl.description, h1: crawl.h1, excerpt: crawl.excerpt } : null,
   });
+  countRead('photoReads', got);
   if (!got.ok) { await markLook(key, { failed: true, why: got.error }); return null; }
   const s = await store();
   try { if (s) await s.setJSON(key, got); } catch { /* the reading still stands */ }

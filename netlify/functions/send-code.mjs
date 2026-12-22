@@ -9,8 +9,9 @@
 import { randomInt } from 'node:crypto';
 import { CODE_TTL_MS, EMAIL_RE, clean, json, sendMail, sign } from '../lib/verify.mjs';
 import { codeEmail } from '../lib/email.mjs';
+import { flush, later } from '../lib/meter.mjs';
 
-export default async (req) => {
+export default async (req, context) => {
   if (req.method !== 'POST') return json(405, { error: 'Use POST.' });
   let body;
   try { body = await req.json(); } catch { return json(400, { error: 'Bad request.' }); }
@@ -30,6 +31,7 @@ export default async (req) => {
   // The email is styled to match the theme the visitor is looking at.
   const mail = codeEmail({ theme: clean(body.theme), name, code, hotel });
   const sent = await sendMail({ to: email, ...mail }).catch(() => false);
+  later(context, flush); // count the email
 
   if (!sent) return json(502, { error: 'We couldn’t send the code. Try again in a minute.' });
   return json(200, { token: `${exp}.${sign(process.env.VERIFY_SECRET, 'code', email, code, exp)}` });

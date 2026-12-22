@@ -9,8 +9,9 @@ import { reportEmail } from '../lib/email.mjs';
 import { fetchAudit, reportLink, summarize } from '../lib/report.mjs';
 import { logToSheet } from '../lib/sheet.mjs';
 import { scanFor } from '../lib/scan.mjs';
+import { flush, later } from '../lib/meter.mjs';
 
-export default async (req) => {
+export default async (req, context) => {
   if (req.method !== 'POST') return json(405, { error: 'Use POST.' });
   let body;
   try { body = await req.json(); } catch { return json(400, { error: 'Bad request.' }); }
@@ -44,6 +45,7 @@ export default async (req) => {
     // Puts the grade on this lead's row in the sheet.
     logToSheet({ event: 'report', name, email, hotel, city, state, grade: summary.letter, score: summary.score, link }),
   ]);
+  later(context, flush); // count the email
   return sent ? json(200, { ok: true }) : json(502, { error: 'We couldn’t send the report.' });
 };
 
