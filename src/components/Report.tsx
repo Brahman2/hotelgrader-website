@@ -182,14 +182,14 @@ function Wrong({ finding }: { finding: string }) {
 }
 
 /** One recommendation: who does it, what we saw, what done looks like. The reasoning is one tap away. */
-function PriorityCard({ p, n, kit, forOwner = false }: { p: Priority; n: number; kit?: Kit; forOwner?: boolean }) {
+function PriorityCard({ p, n, kit }: { p: Priority; n: number; kit?: Kit }) {
   const [copied, copy] = useCopy();
   return (
     <li id={`fix-${p.id}`} className="fix py-6 first:pt-0 grid grid-cols-[24px_1fr] sm:grid-cols-[34px_1fr] gap-x-2 sm:gap-x-3 scroll-mt-20">
       <span className="num text-[18px] sm:text-[22px] leading-none text-ink-40 pt-1">{n}</span>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2">
-          {!forOwner && <Owner id={p.ownerKey} />}
+          <Owner id={p.ownerKey} />
           {p.type === 'operations' && <span className="meta">About the stay itself</span>}
         </div>
         <h3 className="font-semibold text-[17px] leading-snug">{p.title}</h3>
@@ -197,8 +197,7 @@ function PriorityCard({ p, n, kit, forOwner = false }: { p: Priority; n: number;
           <Fact k="What we saw">{p.evidence}</Fact>
           <Fact k="Done when">{p.outcome}</Fact>
         </dl>
-        {/* Impact is how much of the grade it moves, so it stays out of the view that carries no grade. */}
-        <p className="meta mt-3">{!forOwner && `Impact: ${p.impact} · `}Effort: {EFFORT[p.effortSize]} · {SURE[p.confidence]}</p>
+        <p className="meta mt-3">Impact: {p.impact} · Effort: {EFFORT[p.effortSize]} · {SURE[p.confidence]}</p>
         <details className="mt-3" onToggle={(e) => { const d = e.currentTarget; if (d.open && !d.dataset.printing) track('recommendation_open', { id: p.id }); }}>
           <summary className="disclose">Show the evidence</summary>
           <dl className="m-0 mt-2.5 space-y-2 text-ink-60">
@@ -207,17 +206,15 @@ function PriorityCard({ p, n, kit, forOwner = false }: { p: Priority; n: number;
             <Fact k="How we saw it">{SEEN[p.reliability]}</Fact>
           </dl>
         </details>
-        {!forOwner && (
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 mt-4 no-print">
-            {kit && (
-              <button type="button" className="btn btn--sm" onClick={async () => {
-                track('kit_copy', { id: kit.id });
-                if (!(await copy(kit.body))) window.location.hash = `note-${kit.id}`; // the note itself, to copy by hand
-              }}>{copied ? 'Copied. Paste it into an email.' : `Copy the note for ${TO[p.ownerKey]}`}</button>
-            )}
-            <Wrong finding={p.id} />
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 mt-4 no-print">
+          {kit && (
+            <button type="button" className="btn btn--sm" onClick={async () => {
+              track('kit_copy', { id: kit.id });
+              if (!(await copy(kit.body))) window.location.hash = `note-${kit.id}`; // the note itself, to copy by hand
+            }}>{copied ? 'Copied. Paste it into an email.' : `Copy the note for ${TO[p.ownerKey]}`}</button>
+          )}
+          <Wrong finding={p.id} />
+        </div>
       </div>
     </li>
   );
@@ -251,7 +248,7 @@ function Note({ kit }: { kit: Kit }) {
         <div className="min-w-0 flex-1 basis-[260px]">
           <h3 className="font-semibold text-[16.5px]">{kit.to}</h3>
           <ul className="list-none m-0 p-0 mt-1.5 space-y-1 text-[14px] text-ink-60">
-            {kit.covers.map((c) => <li key={c} className="grid grid-cols-[14px_1fr]"><span aria-hidden="true">–</span>{c}</li>)}
+            {kit.covers.map((c, i) => <li key={i} className="grid grid-cols-[14px_1fr]"><span aria-hidden="true">–</span>{c}</li>)}
           </ul>
         </div>
         <div className="flex flex-wrap gap-2.5">
@@ -1012,10 +1009,10 @@ function CheckRow({ c, part }: { c: Check; part: string }) {
           <Mark status={c.status} />
           <span className="min-w-0">
             <span className="flex flex-wrap items-baseline justify-between gap-x-4">
-              <span className={`check-name text-[15px] ${c.earned == null ? 'text-ink-60' : 'font-medium'}`}>{c.label}</span>
+              <span className={`check-name text-[15px] ${c.earned == null ? 'text-ink-60' : 'font-medium'}`}>{c.label}{!bad && <span className="sr-only"> ({MARK[c.status].word})</span>}</span>
               {bad && <span className={`text-[12px] ${c.status === 'fail' ? 'grade--f' : 'grade--c'}`}>{MARK[c.status].word}</span>}
             </span>
-            <span className={`block text-[13.5px] mt-0.5 ${bad ? 'text-ink-60' : 'text-ink-40'}`}>{c.observed}</span>
+            <span className={`block text-[13.5px] mt-0.5 ${bad || c.earned == null ? 'text-ink-60' : 'text-ink-40'}`}>{c.observed}</span>
           </span>
         </summary>
         <div className="pl-9 pb-4 text-ink-60">
@@ -1047,6 +1044,10 @@ const GOAL: Record<string, string> = {
 };
 
 const verdict = (score: number | null) => (score == null ? 'Not seen' : score >= 90 ? 'Strong' : score >= 80 ? 'Good' : score >= 70 ? 'Fair' : score >= 60 ? 'Weak' : 'Poor');
+/** Under half of a part was read. A score from the little we saw would mislead ("100" from one check in six), so none is shown. */
+const unread = (f: FunctionResult) => !f.brandRun && f.score != null && f.coverage < 0.5;
+const partScore = (f: FunctionResult) => (unread(f) ? null : f.score);
+const partWord = (f: FunctionResult) => (f.brandRun ? 'Run by your brand' : unread(f) ? 'Mostly unread' : verdict(f.score));
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 
 /** One part of the grade: its aim, its score, every check, then its charts. */
@@ -1058,12 +1059,12 @@ function Part({ f, n, children }: { f: FunctionResult; n: number; children?: Rea
     <section id={`fn-${f.key}`} className="scroll-mt-20">
       <div className="flex items-end justify-between gap-4 px-1 mb-3">
         <div className="min-w-0">
-          <div className="text-ink-60 text-[14px]">{n}. {f.name} <span className="meta ml-1">{f.brandRun ? 'not graded' : `${f.weight} of 100 points`}</span></div>
+          <div className="text-ink-60 text-[14px]">{n}. {f.name} <span className="meta">{f.brandRun ? 'not graded' : `${f.weight} of 100 points`}</span></div>
           <h3 className="headline text-[20px] sm:text-[23px] mt-0.5">{GOAL[f.key] ?? f.name}</h3>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
-          <span className={`text-[13px] ${f.brandRun ? 'text-ink-40' : toneFor(f.score)}`}>{f.brandRun ? 'run by your brand' : f.score == null ? 'not seen' : work ? `${work} to work on` : verdict(f.score).toLowerCase()}</span>
-          <Ring score={f.score} size={40} label={`${f.name}: ${f.score ?? 'not observed'}`} />
+          <span className={`text-[13px] ${partScore(f) == null ? 'text-ink-60' : toneFor(f.score)}`}>{work ? `${work} to work on` : partWord(f).toLowerCase()}</span>
+          <Ring score={partScore(f)} size={40} label={`${f.name}: ${partScore(f) ?? partWord(f).toLowerCase()}`} />
         </div>
       </div>
       <div className="panel overflow-hidden">
@@ -1088,13 +1089,13 @@ function PartsNav({ a }: { a: Assessment }) {
   return (
     <nav aria-label="Parts of the grade">
       {a.functions.map((f) => (
-        <a key={f.key} href={`#fn-${f.key}`} className="grid grid-cols-[28px_1fr_auto] items-center gap-x-3 py-[5px] text-ink hover:no-underline group">
-          <Ring score={f.score} size={28} label={`${f.name}: ${f.score ?? 'not observed'}`} />
+        <a key={f.key} href={`#fn-${f.key}`} className="grid grid-cols-[28px_1fr_auto] items-center gap-x-2.5 py-[5px] text-ink hover:no-underline group">
+          <Ring score={partScore(f)} size={28} label={`${f.name}: ${partScore(f) ?? partWord(f).toLowerCase()}`} />
           <span className="min-w-0">
-            <span className="block truncate text-[13.5px] leading-tight font-medium group-hover:text-accent">{f.name}</span>
-            <span className={`block text-[12px] leading-tight ${f.score == null ? 'text-ink-40' : toneFor(f.score)}`}>{f.brandRun ? 'Run by your brand' : verdict(f.score)}</span>
+            <span className="block text-[13px] leading-tight font-medium group-hover:text-accent">{f.name}</span>
+            <span className={`block text-[12px] leading-tight ${partScore(f) == null ? 'text-ink-60' : toneFor(f.score)}`}>{partWord(f)}</span>
           </span>
-          <span className="meta tabular">{f.brandRun ? 'not graded' : `${f.weight} pts`}</span>
+          {!f.brandRun && <span className="meta tabular">{f.weight} pts</span>}
         </a>
       ))}
     </nav>
@@ -1196,8 +1197,8 @@ function GradeLine({ a, changeHref, onRecheck }: { a: Assessment; changeHref: st
   }
   return (
     <div>
-      <div className="grid grid-cols-[auto_1fr] items-center gap-x-5">
-        <p className="flex items-baseline gap-2 text-[15px] font-medium">Grade <Grade letter={a.letter} className="text-[46px] sm:text-[38px]" />{a.gradeState === 'partial' && <span className="text-ink-60 font-normal">· partial</span>}</p>
+      <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] items-center gap-x-5 gap-y-2">
+        <p className="flex items-baseline gap-2 text-[15px] font-medium">Grade <Grade letter={a.letter} className="text-[46px] sm:text-[38px]" />{a.gradeState === 'partial' && <span className="text-ink-60 font-normal">· partial</span>}<span className="lg:hidden text-ink-60 font-normal ml-1">{a.score} of 100</span></p>
         <div className="min-w-0">
           <p className="text-[14px]"><span className="font-medium">Confidence: {a.confidence.level}.</span> <span className="text-ink-60">{a.confidence.why}</span></p>
           {seen}
@@ -1244,7 +1245,7 @@ function Top({ a, audit, changeHref, onRecheck, notes }: { a: Assessment; audit:
       {summary.position && (
         <div className="mt-6 pt-5 border-t border-edge">
           <h2 className="label label--ink">Where you stand</h2>
-          <p className="text-[15px] mt-1.5">{summary.position}{a.choice && <> <a className="no-print" href="#choice">See the {a.choice.peers} hotels compared</a></>}</p>
+          <p className="text-[15px] mt-1.5">{summary.position}{a.choice && <> <a className="no-print" href="#choice">{(a.choice.ranks?.of ?? 0) - 1 > a.choice.peers ? `See the ${a.choice.peers} closest hotels` : `See the ${a.choice.peers} hotels compared`}</a></>}</p>
         </div>
       )}
 
@@ -1279,21 +1280,23 @@ const THEM: Record<OwnerKey, string> = {
   web: 'the website provider', engine: 'the booking-engine provider', brand: 'the brand',
 };
 
+/** The report speaks to the hotel ("your site"). A note speaks for it ("our site"). */
+const ours = (text: string) => text.replace(/\b(y)our(s?)\b/gi, (_, y, s) => `${y === 'Y' ? 'O' : 'o'}ur${s}`);
+
 /**
- * What a note's link opens (?for=web): one person's items, and nothing about the grade. The scan behind it is
- * read again every day, so items drop off once they're fixed.
+ * What a note's link opens (?for=web): the note's own list with the evidence behind it, and nothing about the
+ * grade. The scan is read again every day, so items drop off once they're fixed.
  */
 function ForView({ a, audit, owner, kit }: { a: Assessment; audit: Audit; owner: OwnerKey; kit?: Kit }) {
   useEffect(() => { track('for_view', { id: owner }); }, [owner]);
-  const cards = a.priorities.filter((p) => p.ownerKey === owner);
-  const covered = new Set(a.priorities.map((p) => p.check));
-  const checks = a.functions.flatMap((f) => f.checks.filter((c) => c.owner === owner && !covered.has(`${f.key}.${c.id}`)));
-  const small = checks.filter(toWork);
-  const asked = owner === 'brand' ? checks.filter((c) => c.brandRun) : [];
+  const checks = new Map(a.functions.flatMap((f) => f.checks.map((c) => [`${f.key}.${c.id}`, c] as const)));
+  // In the note's words. If the notes couldn't be written, in the report's.
+  const items = kit?.items
+    ? kit.items.map((x, i) => ({ ...x, title: kit.covers[i] }))
+    : a.priorities.filter((p) => p.ownerKey === owner).map((p) => ({ id: p.id, title: p.title, sure: p.confidence === 'Confirmed', saw: p.evidence, done: p.outcome }));
   const full = new URL(window.location.href);
   full.searchParams.delete('for');
   full.hash = '';
-  const none = !cards.length && !small.length && !asked.length && !kit?.code?.length;
   return (
     <div className="max-w-[860px] mx-auto">
       <article className="panel overflow-hidden [&>section:first-child]:border-t-0">
@@ -1301,24 +1304,35 @@ function ForView({ a, audit, owner, kit }: { a: Assessment; audit: Audit; owner:
           <h1 className="headline text-[27px] sm:text-[34px]">{audit.hotelName}</h1>
           <p className="text-ink-60 text-[14px] mt-2">{[a.identity.place, a.identity.website].filter(Boolean).join(' · ')}</p>
           <p className="text-[15px] mt-4 max-w-[66ch]">
-            {none
-              ? <>There’s nothing left on this list. The last scan{day(a.scannedAt) && `, on ${day(a.scannedAt)},`} didn’t find anything for {THEM[owner]}.</>
-              : <>Someone working on this hotel shared this list with you. It’s what a public scan of the hotel’s online presence found for {THEM[owner]}{day(a.scannedAt) && `, read ${day(a.scannedAt)}`}.</>}
+            {items.length
+              ? <>Someone working on this hotel shared this list with you. It’s what a public scan of the hotel’s online presence found for {THEM[owner]}{day(a.scannedAt) && `, read ${day(a.scannedAt)}`}.{kit?.items && ' “We” and “our” below mean the hotel.'}</>
+              : <>There’s nothing left on this list. The last scan{day(a.scannedAt) && `, on ${day(a.scannedAt)},`} didn’t find anything for {THEM[owner]}.</>}
           </p>
         </section>
-        {cards.length > 0 && (
-          <Section title={`${things(cards.length)} to fix`}>
-            <ol className="list-none m-0 p-0 divide-y divide-[var(--edge)]">{cards.map((p, i) => <PriorityCard key={p.id} p={p} n={i + 1} forOwner />)}</ol>
-          </Section>
-        )}
-        {(small.length > 0 || asked.length > 0) && (
-          <Section title={asked.length ? 'Pages your team runs' : cards.length ? 'Smaller things, while you’re in there' : 'Smaller things'}
-            kicker={asked.length ? `These checks read pages run by ${a.identity.flag?.parent ?? 'the brand'}, so the hotel can’t change them and we didn’t grade them.` : undefined}>
-            <ul className="list-none m-0 p-0 divide-y divide-[var(--edge)] text-[14px]">
-              {[...small, ...asked].map((c) => <li key={c.label} className="py-2.5 first:pt-0"><span className="font-medium">{c.label}.</span> {!c.brandRun && <span className="text-ink-60">{c.observed}</span>}</li>)}
-            </ul>
-          </Section>
-        )}
+        {([['Confirmed', true], ['Please check', false]] as const).map(([title, sure]) => {
+          const here = items.filter((x) => x.sure === sure);
+          return here.length > 0 && (
+            <Section key={title} title={title}>
+              <ul className="list-none m-0 p-0 divide-y divide-[var(--edge)]">
+                {here.map((x) => {
+                  const p = a.priorities.find((y) => y.id === x.id);
+                  const read = p?.reliability ?? checks.get(x.id)?.reliability;
+                  return (
+                    <li key={x.id} className="fix py-5 first:pt-0 last:pb-0">
+                      <h3 className="font-semibold text-[16.5px] leading-snug">{x.title}</h3>
+                      <dl className="m-0 mt-2.5 space-y-2">
+                        <Fact k="Evidence"><span className="whitespace-pre-line">{x.saw}</span></Fact>
+                        <Fact k="Done when">{x.done}</Fact>
+                        {p && <Fact k="Check it yourself">{kit?.items ? ours(p.proof) : p.proof}</Fact>}
+                        {read && <Fact k="How it was read">{SEEN[read]}</Fact>}
+                      </dl>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Section>
+          );
+        })}
         {kit?.code?.length ? <Section title="Ready to paste">{kit.code.map((c) => <Code key={c.title} c={c} open onCopy={() => track('kit_copy', { id: `${owner}-code` })} />)}</Section> : null}
       </article>
       <div className="flex flex-wrap gap-2.5 mt-5 no-print">
@@ -1433,7 +1447,7 @@ export default function Report({ audit, crawl = null, live = null, market, chang
             <ul className="print-only list-none m-0 p-0 mt-4 text-[13px]">
               {a.functions.map((f) => {
                 const n = f.checks.filter(toWork).length;
-                return <li key={f.key} className="grid grid-cols-[1fr_auto] gap-x-6 py-1.5 border-t border-edge"><span><span className="font-medium">{f.name}</span> <span className="text-ink-60">{f.weight} of 100 points</span></span><span>{f.brandRun ? 'run by your brand, not graded' : f.score == null ? 'not seen' : `${f.score} out of 100${n ? `, ${n} to work on` : ''}`}</span></li>;
+                return <li key={f.key} className="grid grid-cols-[1fr_auto] gap-x-6 py-1.5 border-t border-edge"><span><span className="font-medium">{f.name}</span> <span className="text-ink-60">{f.weight} of 100 points</span></span><span>{f.brandRun ? 'run by your brand, not graded' : `${partScore(f) == null ? partWord(f).toLowerCase() : `${f.score} out of 100`}${n ? `, ${n} to work on` : ''}`}</span></li>;
               })}
             </ul>
           </div>
