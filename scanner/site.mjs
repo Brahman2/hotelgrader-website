@@ -174,6 +174,8 @@ const US_NUMBER = new RegExp(`(?:^|[^\\d])\\(?\\d{3}\\)?${GAP}{0,3}\\d{3}${GAP}{
 // 800-GO-HOTEL, (888) 555-STAY
 const WORD_NUMBER = new RegExp(`\\b8(?:00|33|44|55|66|77|88)\\)?${GAP}{1,3}(?=[\\dA-Z-]*[A-Z]{3})[\\dA-Z][\\dA-Z-]{5,9}\\b`);
 
+const BLOCK_TAG = /<(?=\/?(?:address|article|aside|blockquote|br|button|dd|div|dl|dt|figcaption|footer|form|h[1-6]|header|hr|label|li|main|nav|ol|option|p|section|summary|table|td|th|tr|ul)\b)/gi;
+
 /** Whether the page's words include a phone number: US and Canadian forms, or one that starts with + or 0, as most of the world writes them. */
 export function showsPhone(text) {
   if (US_NUMBER.test(text) || WORD_NUMBER.test(text)) return true;
@@ -231,10 +233,11 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   const { items: ld, broken: ldBroken } = jsonLd(root);
   const ldBlocks = root.querySelectorAll('script[type="application/ld+json"]').length;
   const scripts = root.querySelectorAll('script').length;
-  // Read the visible words only: scripts and styles aren't content. This uses its own
-  // copy of the page so links inside <template> or <noscript> stay available below.
-  const textRoot = parse(home.body, { comment: false });
-  for (const n of textRoot.querySelectorAll('script, style, svg')) n.remove();
+  // Read the visible words only: scripts, styles and what a browser with scripts never shows aren't content. This uses
+  // its own copy of the page so links inside <template> or <noscript> stay available below. A block starts a new
+  // word: without the space, a menu item runs into the next one.
+  const textRoot = parse(home.body.replace(BLOCK_TAG, ' <'), { comment: false });
+  for (const n of textRoot.querySelectorAll('script, style, svg, noscript, template')) n.remove();
   const bodyText = tidy((textRoot.querySelector('body') ?? textRoot).text ?? '');
   const rendered = bodyText.length < 400 && scripts > 3 ? 'script' : 'html';
 

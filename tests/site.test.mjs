@@ -173,3 +173,9 @@ test('on a page in another language, a missing English word proves nothing', asy
   assert.equal(readsEnglish('Welcome', ''), true);
   assert.equal(readsEnglish('Bienvenido', 'es'), false);
 });
+
+test('the page’s words are the ones a visitor sees, one block apart from the next', async () => {
+  const r = await crawl({ 'https://hotel.test.com/': html('<noscript><img src="https://px.test.com/a.gif?id=1"> <p>Turn on scripts</p></noscript><template><p>Hidden</p></template><ul><li>Rooms</li><li>Offers</li></ul><p>Call<br>505-555-0142</p>') });
+  assert.ok(r.excerpt.startsWith('Rooms Offers Call 505-555-0142 A small hotel'), r.excerpt.slice(0, 80));
+  assert.equal(r.contact.phoneInText, true);
+});
