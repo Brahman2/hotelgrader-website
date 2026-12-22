@@ -60,10 +60,6 @@ export async function fetchSuggestions(
   return data?.success && Array.isArray(data.suggestions) ? data.suggestions : [];
 }
 
-/**
- * Hotels by name for the "which hotel?" chooser. Tries the search box's suggestions first, then our own
- * Maps lookup (/api/suggest, one search per name, cached a week) when those fail or come back empty.
- */
 /** A signal that stops when the caller cancels or after `ms`. (AbortSignal.any would do it, but Safari only has that from 17.4.) */
 export function stopAfter(ms: number, signal?: AbortSignal): AbortSignal {
   const c = new AbortController();
@@ -74,6 +70,10 @@ export function stopAfter(ms: number, signal?: AbortSignal): AbortSignal {
   return c.signal;
 }
 
+/**
+ * Hotels by name for the "which hotel?" chooser. Tries the search box's suggestions first, then our own
+ * Maps lookup (/api/suggest, one search per name, cached a week) when those fail or come back empty.
+ */
 export async function findHotels(query: string, signal?: AbortSignal): Promise<HotelSuggestion[]> {
   const first = await fetchSuggestions(query, signal).catch(() => [] as HotelSuggestion[]);
   if (first.length) return first;

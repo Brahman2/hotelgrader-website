@@ -1128,7 +1128,7 @@ export function assess(audit, crawl = null, live = null) {
     push({
       id: 'stale-buttons', type: 'fix', fn: 'booking', points: stake('booking.buttons'),
       title: staleN === 1 ? 'Take the old date out of a booking link' : `Take the old dates out of ${staleN} booking links`,
-      next: 'Ask your website provider to take the fixed dates out of those links.',
+      next: staleN === 1 ? 'Ask your website provider to take the fixed date out of that link.' : 'Ask your website provider to take the fixed dates out of those links.',
       evidence: `${staleN} of ${buttonsN} booking links on your home page ${staleN === 1 ? 'carries' : 'carry'} a check-in date that has already passed${staleDay ? `, such as ${niceDay(staleDay)}` : ''}.${staleEx?.text ? ` One is labelled “${staleEx.text}”.` : ''}`,
       why: 'Some booking engines correct an old date. Others open on an error or an empty calendar. Tap one to see what a guest gets on yours.',
       outcome: 'Every booking button opens the booking engine on today’s date or with no date set.',

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { gradeUrl, fetchSuggestions, parsePlace, type HotelSuggestion } from '../lib/hg';
+import { track } from '../lib/track';
 
 // Live hotel search. Suggestions come from the hotelgrader API; picking one
 // opens the free report card (/grade) for that hotel.
@@ -18,6 +19,7 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }
   const abortRef = useRef<AbortController | null>(null);
   const debounceRef = useRef<number>();
   const pickedRef = useRef(false);
+  const searchedRef = useRef(false);
   const rootRef = useRef<HTMLFormElement>(null);
 
   const pick = (s: HotelSuggestion) => {
@@ -45,6 +47,7 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }
     }
     setBusy(true);
     debounceRef.current = window.setTimeout(async () => {
+      if (!searchedRef.current) { searchedRef.current = true; track('search_start'); } // once a visit, and never what was typed
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       try {
@@ -81,7 +84,9 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }
     setBusy(true);
     try {
       const found = await fetchSuggestions(q);
-      if (found.length > 0) return pick(found[0]);
+      if (found.length === 1) return pick(found[0]);
+      // Several hotels fit and none was on screen yet: show them, and let the visitor say which one is theirs.
+      if (found.length > 1) { setItems(found); setOpen(true); setHi(0); return; }
     } catch {
       /* fall through */
     } finally {
