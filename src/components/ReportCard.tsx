@@ -360,6 +360,7 @@ function Chooser({ name, reason, detail }: { name: string; reason: 'need-locatio
     track('identity_choice_shown', { hotel: name, reason });
     return () => ctrl.abort();
   }, [name, reason]);
+  const bare = name.replace(/^the\s+/i, ''); // "Which Marlow Hotel?", not "Which The Marlow Hotel?"
   const pick = (s: HotelSuggestion) => {
     const { city, state } = parsePlace(s);
     track('identity_choice_made', { hotel: s.name, reason });
@@ -368,7 +369,7 @@ function Chooser({ name, reason, detail }: { name: string; reason: 'need-locatio
   return (
     <div className="max-w-[640px] mx-auto py-14">
       <h1 className="headline text-[26px] sm:text-[30px]">
-        {reason === 'conflict' ? <>We couldn’t confirm which {name} this is.</> : reason === 'change' ? <>Pick the right hotel.</> : <>Which {name}?</>}
+        {reason === 'conflict' ? <>We couldn’t confirm which {bare} this is.</> : reason === 'change' ? <>Pick the right hotel.</> : <>Which {bare}?</>}
       </h1>
       <p className="text-ink-60 mt-3 text-[15px]">
         {reason === 'conflict'
@@ -609,12 +610,15 @@ export default function ReportCard() {
     // The grade comes from our own scan, which returns in stages over about fifteen seconds. Take the first
     // stage that can carry a grade as the preview, and settle when the last stage lands.
     // Different properties behind one name: stop, and let the visitor pick. Never grade a mix.
+    let told = false;
     const unsure = (s: OwnScan | null) => {
       const st = (s as any)?.identity?.status;
       if (st !== 'conflict' && st !== 'need-location') return false;
       const id = (s as any).identity;
       setIdentityIssue({ status: st, detail: st === 'conflict' && id.name ? `Google’s hotel listing for this search is “${id.name}”${id.address ? ` at ${id.address}` : ''}, which doesn’t match the place you picked. Pick the hotel to grade.` : undefined });
-      track('identity_unconfirmed', { ...hotelParams(target), status: st, reason: id.reason ?? '' });
+      // Asked at every stage of the scan, counted once.
+      if (!told) track('identity_unconfirmed', { ...hotelParams(target), status: st, reason: id.reason ?? '' });
+      told = true;
       window.clearInterval(tick);
       return true;
     };

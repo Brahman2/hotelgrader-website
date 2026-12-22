@@ -1,6 +1,7 @@
-// Google Analytics events. The tag itself loads in BaseLayout (production
-// only, and never for testers), so on a dev build or a tester's browser
-// `gtag` is missing and every call here is a no-op.
+// Google Analytics events. The tag itself loads in BaseLayout (on the live
+// domain only, and never for testers), so on a preview, a dev build or a
+// tester's browser `gtag` is missing and every call here is a no-op.
+// docs/launch/analytics.md lists every event.
 //
 // Never pass a name or an email address: only the hotel being graded and
 // what happened.
