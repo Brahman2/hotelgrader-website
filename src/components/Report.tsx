@@ -213,7 +213,7 @@ function Wrong({ finding }: { finding: string }) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3">
         <button type="submit" className="btn btn--sm" disabled={state === 'busy'}>{state === 'busy' ? 'Sending' : 'Send'}</button>
         <button type="button" className="quiet-link" onClick={() => setState('closed')}>Cancel</button>
-        {state === 'error' && <span className="text-attention text-[13px]" role="alert">That didn’t send. Try again in a minute, or email contact@hotelgrader.com.</span>}
+        {state === 'error' && <span className="text-attention text-[13px]" role="alert">That didn’t send. Try again in a minute, or email hello@hotelgrader.com.</span>}
       </div>
     </form>
   );
@@ -1229,7 +1229,7 @@ function Correction({ audit }: { audit: Audit }) {
         className="input w-full" placeholder="For example: that Instagram account isn’t ours, or these aren’t our real competitors." />
       <div className="flex flex-wrap items-center gap-3 mt-2.5">
         <button type="submit" className="btn" disabled={state === 'busy' || text.trim().length < 5}>{state === 'busy' ? 'sending' : 'send correction'}</button>
-        {state === 'error' && <span className="text-attention text-[13px]" role="alert">That didn’t send. Email contact@hotelgrader.com instead.</span>}
+        {state === 'error' && <span className="text-attention text-[13px]" role="alert">That didn’t send. Email hello@hotelgrader.com instead.</span>}
       </div>
     </form>
   );

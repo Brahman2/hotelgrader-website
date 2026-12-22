@@ -436,7 +436,7 @@ function AtLimit({ target, monthly, user, onRetry }: { target: Target; monthly: 
             <label htmlFor="limit-email" className="text-[13px] font-medium mt-2">Email</label>
             <input id="limit-email" name="email" type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => { setEmail(e.target.value); setHint(''); }} className="input w-full" />
             {hint && <p className="text-attention text-[13px]" role="alert">{hint}</p>}
-            {state === 'error' && <p className="text-attention text-[13px]" role="alert">That didn’t send. Try again, or email contact@hotelgrader.com.</p>}
+            {state === 'error' && <p className="text-attention text-[13px]" role="alert">That didn’t send. Try again, or email hello@hotelgrader.com.</p>}
             <button type="submit" disabled={state === 'busy'} className="btn btn--primary justify-center mt-2">{state === 'busy' ? 'sending' : 'leave my email'}</button>
           </div>
           <p className="meta mt-3">We never sell your details. <a href="/privacy">privacy</a></p>
