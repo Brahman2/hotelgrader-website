@@ -24,6 +24,7 @@ const run = (r) => assess(r.base, r.crawl, r.live);
 test('every part’s checks add up to 100 points, and the parts to 100', () => {
   for (const f of FUNCTIONS) assert.equal(checksIn(f.key).reduce((n, c) => n + c.points, 0), 100, f.key);
   assert.equal(FUNCTIONS.reduce((n, f) => n + f.weight, 0), 100);
+  assert.deepEqual(FUNCTIONS.map((f) => f.weight), FUNCTIONS.map((f) => f.weight).sort((a, b) => b - a), 'the report says the parts are in order of weight');
 });
 
 test('the report and the registry describe the same checks', () => {

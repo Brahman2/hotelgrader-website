@@ -30,14 +30,14 @@ import { readPhotos, siteImages } from './photos.mjs';
 
 export const METHOD_VERSION = '2.8';
 
-/** Importance of each function, in points out of 100. */
+/** Importance of each function, in points out of 100. Heaviest first: the report and the methodology page list them in this order. */
 export const FUNCTIONS = [
-  { key: 'booking', name: 'Website and booking path', short: 'Booking', weight: 19,
-    covers: 'Whether a guest can get from your listing to your site to a booking engine that answers, on a usable date, on a phone.',
-    notYet: 'Room selection, fees, policies and checkout inside the booking engine.' },
   { key: 'rates', name: 'Rates and offer', short: 'Rates', weight: 20,
     covers: 'Whether your direct rate shows where guests compare prices, and whether Booking.com, Expedia and Priceline sell the same room at the same rate on two sampled stays: a midweek night and a two-night weekend.',
     notYet: 'A room-for-room, fee-for-fee match across channels.' },
+  { key: 'booking', name: 'Website and booking path', short: 'Booking', weight: 19,
+    covers: 'Whether a guest can get from your listing to your site to a booking engine that answers, on a usable date, on a phone.',
+    notYet: 'Room selection, fees, policies and checkout inside the booking engine.' },
   { key: 'reputation', name: 'Reputation', short: 'Reputation', weight: 14,
     covers: 'Ratings, review volume against your comp set, what guests keep saying, and whether management replies.',
     notYet: 'Booking.com and Expedia review scores.' },
@@ -50,15 +50,15 @@ export const FUNCTIONS = [
   { key: 'media', name: 'Photos and media', short: 'Photos', weight: 10,
     covers: 'What the first photos on your Google listing and your website show, whether any look blurry, dark or cluttered, whether your site’s photos load at a sensible size, how many there are and how old the files are, and whether there is video.',
     notYet: 'Whether every room type has its own photos.' },
+  { key: 'social', name: 'Social presence', short: 'Social', weight: 5,
+    covers: 'Whether the hotel has Facebook and Instagram profiles, whether Instagram is posted to regularly, and whether the profiles send guests to your own site.',
+    notYet: 'TikTok. Replies to comments and messages. Followers against your comp set.' },
   { key: 'speed', name: 'Page speed', short: 'Speed', weight: 4,
     covers: 'A lab test of your home page on a phone and on a desktop, and what Chrome measured for real visitors when there are enough of them.',
     notYet: 'Pages other than the home page.' },
   { key: 'brand', name: 'Brand clarity', short: 'Brand', weight: 3,
     covers: 'Whether your name is used the same way on your site and your listing, and whether your home page tells a guest who the hotel suits and why to pick it.',
     notYet: 'Pages beyond the home page.' },
-  { key: 'social', name: 'Social presence', short: 'Social', weight: 5,
-    covers: 'Whether the hotel has Facebook and Instagram profiles, whether Instagram is posted to regularly, and whether the profiles send guests to your own site.',
-    notYet: 'TikTok. Replies to comments and messages. Followers against your comp set.' },
   { key: 'contact', name: 'Guest communication', short: 'Email', weight: 2,
     covers: 'Whether your home page gives guests a phone number, a way to write, and a way to join your email list.',
     notYet: 'Your email programme itself: pre-arrival, post-stay, win-back and results. It’s private and can’t be scored from outside.' },
@@ -288,6 +288,12 @@ export function parityRow(channel, n) {
   return { ...row, status: diff < 0 ? 'ota-cheaper' : 'direct-cheaper' };
 }
 const joinNames = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+/** Rates before taxes and fees aren't the ones Google shows first, so the sentence says so: once when every row is on that basis. */
+const parityLines = (rows) => {
+  const pre = (c) => c.taxBasis === 'before-tax';
+  const all = rows.every(pre);
+  return rows.map((c, i) => `${pre(c) && (!all || i === 0) ? 'Before taxes and fees, ' : ''}${parityLine(c)}`).join(' ');
+};
 const parityLine = (c) => `${c.channel} was ${Math.round(-c.diff * 100)}% below your site${c.night ? ` ${c.per === 'stay' ? `for ${c.nights} nights from` : 'on'} ${niceDay(c.night)}` : ''}: ${usd(c.rate)} against your ${usd(c.direct)}${c.room ? ` for the ${c.room}` : ''}.`;
 
 /**
@@ -460,7 +466,7 @@ export function assess(audit, crawl = null, live = null) {
     // have been closed or restricted on both.
     dNights.length ? (dOff.length === 0 ? 1 : dOn.length ? 0.75 : 0.4) : null,
     !dNights.length ? 'Too few rates to tell.'
-      : dOff.length === 0 ? `Your official site is listed ${joinNames(dOn.map((n) => `at ${usd(n.direct.rate)}${n.nights > 1 ? ` a night for ${n.nights} nights from` : ' on'} ${dDays([n])}`))}.`
+      : dOff.length === 0 ? `Your official site is listed ${joinNames(dOn.map((n) => `at ${usd(n.direct.rate)}${n.nights > 1 ? ` a night for ${n.nights} nights from` : ' on'} ${dDays([n])}`))}${dOn.every((n) => n.direct.beforeTax > 0 && n.direct.beforeTax < n.direct.rate) ? ', with taxes and fees' : ''}.`
         : dOn.length ? `Your official site was listed on ${dDays(dOn)} but not on ${dDays(dOff)}. On a single date that is usually availability: sold out on your own engine, a minimum stay, or a rate closed for that date.`
           : `Other sites showed rates on ${dDays(dOff)}, and your official site wasn’t among them. Your own booking engine may be closed or restricted for ${dOff.length === 1 ? 'that date' : 'those dates'}, or your rates may not be reaching Google. We can’t tell which from outside.`,
     priceSrc, priceWhen);
@@ -498,7 +504,7 @@ export function assess(audit, crawl = null, live = null) {
         : pUnsure.length ? `Rates were found but couldn’t be compared fairly, so parity isn’t scored.${pUnsureLine}`
           : 'No stay showed both your own rate and one from Booking.com, Expedia or Priceline, so parity couldn’t be checked.')
       : pBroken.length
-        ? `Parity losses on ${pBroken.length} of ${pRows.length} channel checks: an OTA sold below your own site. ${pBroken.slice(0, 3).map(parityLine).join(' ')}${pUnsureLine}`
+        ? `Parity losses on ${pBroken.length} of ${pRows.length} channel checks: an OTA sold below your own site. ${parityLines(pBroken.slice(0, 3))}${pUnsureLine}`
         : pCheaper.length
           ? `No parity losses. Parity wins on ${pCheaper.length} of ${pRows.length} channel checks: your own site was lower than ${pNames(pCheaper)}, which favours direct booking${pCheaper.length < pRows.length ? '; the rest met your rate within 1%' : ''}.${pRoomBasis ? '' : ' Lowest rate on each site; Google didn’t list rooms on both sides to match.'}${pUnsureLine}`
           : `${pNames(pRows)} met your own rate within 1% on every night we checked: in parity${pRoomBasis ? '' : ' (lowest rate on each site; Google didn’t list rooms on both sides to match)'}.${pUnsureLine}`,
@@ -515,6 +521,10 @@ export function assess(audit, crawl = null, live = null) {
         if ([...PARITY_CHANNELS, ...METASEARCH].some((c) => chanKey(c) === chanKey(r.source))) continue;
         const diff = (r.rate - n.direct.rate) / n.direct.rate;
         if (diff >= -PARITY_TOL || n.direct.rate - r.rate < 2) continue;
+        // Taxes shown on one side only make a site look cheaper than it is. When both give a price before tax, that
+        // has to be lower too. When only one does, a gap the size of US hotel taxes proves nothing.
+        const theirs = r.beforeTax > 0, ours = n.direct.beforeTax > 0;
+        if (theirs && ours ? r.beforeTax >= n.direct.beforeTax * (1 - PARITY_TOL) : theirs !== ours && diff >= -0.2) continue;
         const k = chanKey(r.source);
         const old = out.get(k);
         if (!old || diff < old.diff) out.set(k, { source: r.source, rate: r.rate, direct: n.direct.rate, diff, night: n.night });
@@ -1140,7 +1150,7 @@ export function assess(audit, crawl = null, live = null) {
       id: 'parity', type: sure ? 'fix' : 'investigate', fn: 'rates', points: stake('rates.parity') * (sure ? 1 : 0.7),
       title: `Bring ${joinNames(chans)} back into rate parity`,
       next: `Compare the same room on ${worst.channel} and your site for ${worst.night ? niceDay(worst.night) : 'the sampled night'}, then check the rate rules in your channel manager.`,
-      evidence: `${pBroken.slice(0, 3).map(parityLine).join(' ')}${pBroken.some((c) => c.basis !== 'room') ? ' Where Google didn’t list rooms, we compared the lowest rate on each site.' : ''}`,
+      evidence: `${parityLines(pBroken.slice(0, 3))}${pBroken.some((c) => c.basis !== 'room') ? ' Where Google didn’t list rooms, we compared the lowest rate on each site.' : ''}`,
       why: `A guest comparing prices on Google sees ${worst.channel} below your own site for the same night.`,
       outcome: `${joinNames(chans)} ${chans.length > 1 ? 'show' : 'shows'} the same rate as your own site for the same room and dates, within 1%.`,
       owner: 'Revenue manager, with your channel manager', effort: 'Low to check', confidence: sure ? 'Likely' : 'Needs checking',
