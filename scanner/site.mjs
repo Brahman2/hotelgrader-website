@@ -264,11 +264,12 @@ export async function socialLinks(rawUrl) {
 export function engineShows(page, text) {
   const fields = page.querySelectorAll('input, select, button').map((f) => ['type', 'name', 'id', 'placeholder', 'aria-label'].map((k) => f.getAttribute(k) ?? '').join(' ')).join(' | ');
   return {
-    dates: /\bcheck[\s_-]?in\b|\barriv(al|e|ing)\b/i.test(`${text} ${fields}`),
+    dates: /\bcheck[\s_-]?in|\barriv(al|e)|\bstart[\s_-]?date|\btype=date\b|(^|\| )date\b/i.test(fields) || /\b(check[\s-]?in|arrival) date\b|\bselect (your )?dates\b/i.test(text),
     rooms: /\b(king|queen|double|twin|single|deluxe|standard|superior|junior|one[- ]bedroom|studio)\b[^.!?]{0,30}\b(room|suite|bed|studio)s?\b/i.test(text),
-    prices: /(?:US)?[$€£]\s?\d{2,}|\b\d{2,}(?:[.,]\d{2})?\s?(?:USD|EUR|GBP)\b/.test(text),
-    fees: /\b(resort|amenity|destination|facility|cleaning|service)\s+(fee|charge)s?\b|\btax(es)?\s*(and|&|\+)\s*fees?\b|\b(incl(uding|udes?|\.)?|excl(uding|udes?|\.)?|plus|before)\s+tax(es)?\b/i.test(text),
-    cancel: /\b(cancellation|cancel (by|before|up to|free|for free)|non[- ]?refundable|refundable)\b/i.test(text),
+    // An amount said to be for a night, a room or a stay. "Save $50 on spa" isn't a price for a room.
+    prices: /\b(from|avg|average|total|rates?|nightly)\b[^.!?\d$€£]{0,20}(US)?[$€£]\s?\d{2,}|[$€£]\s?\d[\d,.]*\s?(USD|EUR|GBP)?\s?(\/|per|a|avg\.?|average)?\s?(night|nightly|total|plus tax|\+ tax|excl|incl)/i.test(text),
+    fees: /\btax(es)?\s*(and|&|\+)\s*fees?\b|\b(incl(uding|udes?|\.)?|excl(uding|udes?|\.)?|plus|before)\s+tax(es)?\b|\b(resort|amenity|destination|facility)\s+(fee|charge)\b[^.!?]{0,20}[$€£]\s?\d/i.test(text),
+    cancel: /\b(cancellation (policy|polic|terms|deadline)|free cancellation|cancel (by|before|up to|free|for free)|(non[- ]?refundable|refundable) (rate|room|booking|reservation))/i.test(text),
   };
 }
 const LODGING = /^(Hotel|LodgingBusiness|Resort|Motel|Hostel|BedAndBreakfast|VacationRental|Campground)$/;

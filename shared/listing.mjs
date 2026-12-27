@@ -7,24 +7,37 @@
 
 import { digits, namedIn, sameNumber } from './match.mjs';
 
-/** Minutes after midnight for "3:00 PM", "3 PM", "15:00", "T15:00:00-10:00". Null for anything else. */
+/**
+ * Minutes after midnight for "3:00 PM", "3 PM", "15:00", "T15:00:00-10:00". Null for anything else: "07:00-11:00" is a
+ * window and not a time, and a time given in UTC isn't the one on the hotel's clock.
+ */
 export function clock(t) {
   const s = String(t ?? '').trim();
   const m = s.match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\.?$/i);
   if (m) return Number(m[1]) >= 1 && Number(m[1]) <= 12 ? ((Number(m[1]) % 12) + (/p/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2] ?? 0) : null;
   if (/^noon$/i.test(s)) return 720;
-  const h = s.match(/^(?:\d{4}-\d{2}-\d{2})?T?(\d{1,2}):(\d{2})(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i);
+  const h = s.match(/^(?:\d{4}-\d{2}-\d{2})?T?(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?(?:[+-]\d{2}:?\d{2})?)?$/i);
   return h && Number(h[1]) < 24 && Number(h[2]) < 60 ? Number(h[1]) * 60 + Number(h[2]) : null;
 }
 const clockText = (n) => `${Math.floor(n / 60) % 12 || 12}:${String(n % 60).padStart(2, '0')} ${n >= 720 ? 'PM' : 'AM'}`;
 
-/** The numbers that place an address: its US ZIP, and the house numbers before it. Streets that are numbers ("5th Ave") are left out. */
+// Numbers that aren't a house number: a road's, a kilometre or mile marker, a PO box, a suite.
+const NOT_HOUSE = /\b(?:highway|hwy|route|rte|road no|us|sr|cr|km|mile(?:\s*marker)?|mm|p\.?\s?o\.?\s*box|box|suite|ste|unit|apt|floor|building|bldg)\b\.?[\s#-]*\d+(?:[.,]\d+)?|#\s*\d+/gi;
+
+/** The numbers that place an address: its US ZIP, and its house numbers. Streets that are numbers ("5th Ave") are left out. */
 function addressParts(address) {
-  const s = String(address ?? '');
-  const zip = [...s.matchAll(/\b(\d{5})(?:-\d{4})?\b/g)].at(-1);
-  // A five-digit house number opens the address. A ZIP never does.
-  const at = zip && zip.index > 0 ? zip.index : s.length;
-  return { zip: at < s.length ? zip[1] : '', house: (s.slice(0, at).match(/\b\d+(?![\d]*(?:st|nd|rd|th)\b)\b/gi) ?? []).map((n) => n.replace(/^0+/, '')).filter(Boolean) };
+  const s = String(address ?? '').trim();
+  // A house number can have five digits too, so a ZIP is one that follows a state, or ends an address that has a house number.
+  const zip = s.match(/\b[A-Z]{2}\.?,?\s+(\d{5})(?:-\d{4})?\b/) ?? s.match(/(?<=\d.*\D)\b(\d{5})(?:-\d{4})?$/);
+  const rest = (zip ? s.replace(zip[0], ' ') : s).replace(NOT_HOUSE, ' ');
+  const house = [];
+  for (const m of rest.matchAll(/\b(\d+)(?:\s?[-–]\s?(\d+))?\b/g)) {
+    const [from, to] = [Number(m[1]), Number(m[2] ?? NaN)];
+    // "98-102 Main St" takes in number 100. "75-5852 Alii Dr" is one Hawaiian address.
+    if (to > from && to - from <= 50) for (let n = from; n <= to; n++) house.push(n);
+    else house.push(from, ...(to >= 0 ? [to] : []));
+  }
+  return { zip: zip?.[1] ?? '', house };
 }
 
 /** Whether two addresses are one place: true, false, or null when there isn't enough in both to say. */
@@ -42,8 +55,8 @@ function sameHotelName(a, b, place) {
   return there === false && back === false ? false : null;
 }
 
-/** A US number as people write it: "(207) 555-0142". Any other stays as it came. */
-const phoneText = (p) => String(p).trim().replace(/^\+?1?[\s.-]*\(?(\d{3})\)?[\s.-]*(\d{3})[\s.-]*(\d{4})$/, '($1) $2-$3');
+/** A US or Canadian number as people there write it: "(207) 555-0142". Any other stays as it came. */
+const phoneText = (p) => String(p).trim().replace(/^(?:\+?1[\s.-]*)?\(?([2-9]\d{2})\)?[\s.-]*([2-9]\d{2})[\s.-]*(\d{4})$/, '($1) $2-$3');
 
 const FIELDS = [
   { key: 'name', label: 'Name', same: sameHotelName },
@@ -73,12 +86,17 @@ export function compareListings(sources, place = '') {
       if (value) values.push({ source: s.source, value: value.slice(0, 160), all: [value] });
     }
     if (values.length < 2) continue;
+    const pair = (x, y) => { const each = x.all.flatMap((a) => y.all.map((b) => f.same(a, b, place))); return each.includes(true) ? true : each.includes(null) ? null : false; };
     const verdicts = [];
-    for (let i = 0; i < values.length; i++) for (let j = i + 1; j < values.length; j++) {
-      const each = values[i].all.flatMap((a) => values[j].all.map((b) => f.same(a, b, place)));
-      verdicts.push(each.includes(true) ? true : each.includes(null) ? null : false);
-    }
-    rows.push({ key: f.key, label: f.label, state: verdicts.includes(false) ? 'differs' : verdicts.includes(true) ? 'same' : 'unsure', values: values.map(({ source, value }) => ({ source, value: f.key === 'phone' ? phoneText(value) : value })) });
+    for (let i = 0; i < values.length; i++) for (let j = i + 1; j < values.length; j++) verdicts.push(pair(values[i], values[j]));
+    // A page with several numbers shows the one another source has, when there is one.
+    for (const v of values) if (v.all.length > 1) v.value = v.all.find((a) => values.some((o) => o !== v && o.all.some((b) => f.same(a, b, place) === true))) ?? v.value;
+    const text = (v) => (f.key === 'phone' ? phoneText(v.value) : v.value);
+    rows.push({
+      key: f.key, label: f.label, state: verdicts.includes(false) ? 'differs' : verdicts.includes(true) ? 'same' : 'unsure',
+      // `as` is how the first source to give this same detail wrote it, so one number in two formats is told once.
+      values: values.map((v, i) => ({ source: v.source, value: text(v), as: text(values.slice(0, i).find((o) => pair(o, v) === true) ?? v) })),
+    });
   }
   return rows;
 }

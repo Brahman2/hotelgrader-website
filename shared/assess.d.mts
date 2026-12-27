@@ -209,7 +209,7 @@ export interface Assessment {
   media: { when: string; photos: { n: number; src: 'listing' | 'site'; url: string; w: number | null; subject: string; issues: string[]; note: string }[]; missing: string[]; missingText: string; shows: string; flawed: number; read: number; judged: number; positioning: { suits: string; reasons: string[]; clarity: 'clear' | 'vague' | 'missing' } | null } | null;
   prices: { night: string | null; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number; rows: Rate[]; ours: boolean; nights: NightPrices[]; rooms: { name: string; rate: number }[]; parity: ParityView; leakage: Leak[]; terms: TermsView | null } | null;
   /** The hotel's basic details side by side, from every place that gave them. Shown, not scored. */
-  facts: { key: string; label: string; state: 'same' | 'differs' | 'unsure'; values: { source: string; value: string }[] }[];
+  facts: { key: string; label: string; state: 'same' | 'differs' | 'unsure'; values: { source: string; value: string; /** How the first source to give this same detail wrote it. */ as: string }[] }[];
   /** Instagram followers against the comp set, most followed first. Null when fewer than three could be compared. */
   followers: { own: { username: string; followers: number }; hotels: { name: string; username: string; followers: number }[]; median: number; rank: number } | null;
   headline: string;

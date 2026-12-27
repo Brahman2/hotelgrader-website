@@ -467,7 +467,7 @@ function Prices({ a }: { a: Assessment }) {
   };
   return (
     <Section fold id="rates" title={pn.length >= 2 ? `Rate parity on ${stays} stays` : 'Rate parity'}
-      kicker="Your own site against Booking.com, Expedia and Priceline for the same dates, read from Google’s hotel search: a midweek night, a Friday-to-Sunday weekend priced as the whole two-night stay, and a midweek night about ten weeks out. Within 1% is parity; an OTA below your rate is a parity loss (up to 18% below counts at half weight; beyond that in full), your site below theirs a parity win. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.">
+      kicker={`Your own site against Booking.com, Expedia and Priceline for the same dates, read from Google’s hotel search: ${pn.length > 2 ? 'a midweek night, a Friday-to-Sunday weekend priced as the whole two-night stay, and a midweek night about ten weeks out' : pn.length === 2 ? 'two of the stays we sample, with a weekend priced as the whole two nights' : 'one stay'}. Within 1% is parity; an OTA below your rate is a parity loss (up to 18% below counts at half weight; beyond that in full), your site below theirs a parity win. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.`}>
       <div className={`grid grid-cols-1 gap-8 items-start ${pn.length > 2 ? '' : 'md:grid-cols-[minmax(0,6fr)_minmax(0,6fr)]'}`}>
         <div>
           {par && par.compared === 0 && (par.notComparable ?? 0) > 0 ? (

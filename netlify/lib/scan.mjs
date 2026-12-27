@@ -223,12 +223,15 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
       ? cached('social-reads-v4', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null) : null,
     // Only worth its searches when there is a following of the hotel's own to compare.
     handles.instagram && rivals?.ok ? peerReads(rivals, last) : null,
-    known ? cached('tripadvisor-reads-v1', key, last, () => tripadvisorPage({ ...target, lat: prices.hotel?.lat ?? null, lng: prices.hotel?.lng ?? null })).catch(() => null) : null,
+    known ? cached('tripadvisor-reads-v1', key, last, () => tripadvisorPage({ ...target, address: prices.hotel?.address || gbp?.address || '', phone: prices.hotel?.phone || gbp?.phone || '' })).catch(() => null) : null,
   ]);
   const waiting = known && hasKey() && ((handles.instagram && rivals?.ok && !peers) || !tripadvisor);
   const missing = (site && !flagged && !crawl) || (hasKey() && !gbp) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
+  // Those last readings are only worth another call when it will be a quick one. A search that failed, or a website
+  // that didn't answer, is tried again on every call and would hold them up, and cost, each time.
+  const quickNext = !missing && !(crawl && !crawl.ok && !crawl.elsewhere);
   // Asking again can't help once we've stopped spending.
-  const pending = fresh && !refused && (prices?.done === false || (slow && missing) || (go && late && waiting));
+  const pending = fresh && !refused && (prices?.done === false || (slow && missing) || (go && late && waiting && quickNext));
 
   // Page speed is read from cache only: the run is too slow for this call (see /api/speed).
   const speed = site && !flagged && !crawl?.elsewhere ? await speedFor(crawl?.finalUrl || site).catch(() => null) : null;

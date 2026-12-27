@@ -71,14 +71,8 @@ const preTax = (o) => { const n = o?.extracted_before_taxes_fees; return typeof 
 // the total is what a guest pays and what parity is judged on; the nightly figure is an average.
 const stayTotal = (o) => ({ total: money(o?.total_rate), totalBeforeTax: preTax(o?.total_rate) });
 
-/**
- * Until when a rate can be cancelled free, as Google words it: "Jan 4" and "6:00 PM". '' when it gives no date.
- * On the seller, or on one of the rates of its rooms.
- */
-const cancelBy = (p) => {
-  const from = [p, ...(p.rooms ?? []).flatMap((r) => r.rates ?? [])].find((x) => x?.free_cancellation === true && x.free_cancellation_until_date);
-  return from ? [from.free_cancellation_until_date, from.free_cancellation_until_time].map((x) => String(x ?? '').trim().slice(0, 20)).filter(Boolean).join(', ') : '';
-};
+/** Until when a seller's own rate can be cancelled free, as Google words it: "Jan 4, 6:00 PM". '' when it gives no date. */
+const cancelBy = (p) => (p.free_cancellation === true && p.free_cancellation_until_date ? [p.free_cancellation_until_date, p.free_cancellation_until_time].map((x) => String(x ?? '').trim().slice(0, 20)).filter(Boolean).join(', ') : '');
 
 export function rateRows(d) {
   const seen = new Map();
@@ -93,6 +87,9 @@ export function rateRows(d) {
       ...stayTotal(p),
       official: p.official === true,
       freeCancel: p.free_cancellation === true || roomCancel ? true : p.free_cancellation === false ? false : null,
+      // What Google says of the rate shown, and only of that one: a dearer room can have other terms. This is what
+      // the report compares between sites. `freeCancel` above asks whether any rate at all can be cancelled.
+      sellerCancel: typeof p.free_cancellation === 'boolean' ? p.free_cancellation : null,
       freeCancelBy: cancelBy(p),
       featured,
       // The rooms this site lists, when Google shows them: what lets us compare the same room across sites.
@@ -101,7 +98,7 @@ export function rateRows(d) {
     const k = norm(row.source);
     const old = seen.get(k);
     if (!old) seen.set(k, row);
-    else seen.set(k, { ...(row.rate < old.rate ? row : old), rooms: old.rooms.length ? old.rooms : row.rooms, official: old.official || row.official, freeCancel: old.freeCancel || row.freeCancel || (old.freeCancel ?? row.freeCancel), freeCancelBy: old.freeCancelBy || row.freeCancelBy });
+    else seen.set(k, { ...(row.rate < old.rate ? row : old), rooms: old.rooms.length ? old.rooms : row.rooms, official: old.official || row.official, freeCancel: old.freeCancel || row.freeCancel || (old.freeCancel ?? row.freeCancel) });
   };
   (d.featured_prices ?? []).forEach((p) => take(p, true));
   (d.prices ?? []).forEach((p) => take(p, false));

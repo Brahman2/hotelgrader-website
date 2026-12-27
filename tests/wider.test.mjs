@@ -90,13 +90,13 @@ test('a reading saved with two stays still grades', () => {
 
 // ---------- terms and fees ----------
 
-test('a cancellation deadline is read from the seller, or from its rooms', () => {
+test('a deadline is the shown rate’s own, never a dearer room’s', () => {
   const rows = rateRows({
     prices: [{ source: 'Booking.com', free_cancellation: true, free_cancellation_until_date: 'Jan 4', free_cancellation_until_time: '6:00 PM', rate_per_night: { extracted_lowest: 200 } }],
     featured_prices: [{ source: 'Hotel Test', official: true, rate_per_night: { extracted_lowest: 210 }, rooms: [{ name: 'King', rate_per_night: { extracted_lowest: 210 }, rates: [{ free_cancellation: true, free_cancellation_until_date: 'Jan 3' }] }] },
       { source: 'Expedia', rate_per_night: { extracted_lowest: 205 } }],
   });
-  assert.deepEqual(rows.map((r) => [r.source, r.freeCancel, r.freeCancelBy]), [['Booking.com', true, 'Jan 4, 6:00 PM'], ['Expedia', null, ''], ['Hotel Test', true, 'Jan 3']]);
+  assert.deepEqual(rows.map((r) => [r.source, r.freeCancel, r.freeCancelBy]), [['Booking.com', true, 'Jan 4, 6:00 PM'], ['Expedia', null, ''], ['Hotel Test', true, '']]);
 });
 
 test('terms differ only when both sides said something, and never move the grade', () => {
@@ -107,8 +107,10 @@ test('terms differ only when both sides said something, and never move the grade
   own.freeCancelBy = 'Jan 10, 4:00 PM'; bdc.freeCancelBy = 'Jan 10, 11:59 PM';
   let t = find(grade(s), 'rates.terms');
   assert.equal(t.differs, false, t.observed);
-  bdc.freeCancel = null; bdc.freeCancelBy = '';
+  bdc.sellerCancel = null; bdc.freeCancelBy = '';
   assert.equal(find(grade(s), 'rates.terms').differs, false);
+  bdc.sellerCancel = true; bdc.freeCancelBy = 'Jan 11, 12:00 AM';
+  assert.equal(find(grade(s), 'rates.terms').differs, false, 'midnight is the end of the day before');
   // Taxes and fees of 9% on one site and 25% on the other.
   bdc.rate = 262;
   t = find(grade(s), 'rates.terms');
@@ -121,12 +123,16 @@ test('terms differ only when both sides said something, and never move the grade
 // ---------- details across listings ----------
 
 test('times and addresses written two ways are the same', () => {
-  assert.deepEqual(['3:00 PM', '3 pm', '15:00', 'T15:00:00-10:00', '15:00:00', 'noon', '12:00 AM', 'after 3', '25:00'].map(clock), [900, 900, 900, 900, 900, 720, 0, null, null]);
+  assert.deepEqual(['3:00 PM', '3 pm', '15:00', 'T15:00:00-10:00', '15:00:00', 'noon', '12:00 AM', 'after 3', '25:00', '07:00-11:00', '2026-01-01T16:00:00Z'].map(clock), [900, 900, 900, 900, 900, 720, 0, null, null, null, null]);
   assert.equal(sameAddress('136 E Grayson St, San Antonio, TX 78215', '136 East Grayson Street, San Antonio 78215-1234'), true);
   assert.equal(sameAddress('138 E Grayson St, San Antonio, TX 78215', '136 East Grayson Street, San Antonio, TX 78215'), false);
   assert.equal(sameAddress('136 E Grayson St, TX 78215', '136 E Grayson St, TX 78205'), false);
   assert.equal(sameAddress('75-5852 Alii Dr, Kailua-Kona, HI 96740', '75-5852 Aliʻi Drive, Kailua-Kona, HI 96740'), true);
   assert.equal(sameAddress('10 5th Ave, New York, NY 10011', '10 Fifth Avenue, New York, NY 10011'), true);
+  const alike = [['Westfield Century City, 10250 Santa Monica Blvd, Los Angeles, CA', '10250 Santa Monica Blvd, Los Angeles, CA 90067'], ['98-102 Main St', '100 Main St'], ['Via Roma 12345, Roma', 'Via Roma 12345, 00100 Roma']];
+  for (const [a, b] of alike) assert.equal(sameAddress(a, b), true, a);
+  const unsure = [['Highway 1, Big Sur, CA 93920', '48123 Highway One, Big Sur, CA 93920'], ['Rte 9, Kennebunkport, ME 04046', '208 Ocean Ave, Kennebunkport, ME 04046'], ['PO Box 123, Stowe, VT 05672', '4000 Mountain Rd, Stowe, VT 05672'], ['Mile Marker 82, Islamorada', '82100 Overseas Hwy, Islamorada'], ['Km 12500 Carretera Tulum', 'Carretera Tulum Km 12.5']];
+  for (const [a, b] of unsure) assert.equal(sameAddress(a, b), null, a);
   assert.equal(sameAddress('Waterfront, Portland, ME 04101', '31 Halfmoon Row, Portland, ME 04101'), null);
 });
 
@@ -150,15 +156,17 @@ test('a site’s markup about a sister hotel isn’t compared', () => {
   assert.equal(grade(s).facts.find((f) => f.key === 'checkIn').state, 'differs');
 });
 
-const place = { name: 'The Marlow Hotel', address: '31 Halfmoon Row, Portland, ME 04101', phone: '(207) 555-0142', gps_coordinates: { latitude: 43.658, longitude: -70.2547 } };
-const here = { hotel: 'The Marlow Hotel', city: 'Portland', state: 'ME', lat: 43.658, lng: -70.2547 };
+const place = { name: 'The Marlow Hotel', address: '31 Halfmoon Row, Portland, ME 04101', phone: '(207) 555-0142' };
+const here = { hotel: 'The Marlow Hotel', city: 'Portland', state: 'ME', address: '31 Halfmoon Row, Portland, ME 04101', phone: '(207) 555-0142' };
 test('a Tripadvisor page counts only when it is this hotel, in this place', async () => {
   const engines = (p, places = [{ title: 'The Marlow Hotel', place_id: '9', place_type: 'ACCOMMODATION', location: 'Portland, Maine' }]) => ({ engines: { tripadvisor: () => ({ places }), tripadvisor_place: () => ({ place_result: p }) } });
   assert.equal((await online(engines(place), () => tripadvisorPage(here))).got.found, true);
-  assert.equal((await online(engines({ ...place, gps_coordinates: { latitude: 45.5, longitude: -122.6 } }), () => tripadvisorPage(here))).got.found, false);
+  assert.equal((await online(engines({ ...place, address: '5 SW Oak St, Portland, OR 97204', phone: '(503) 555-0100' }), () => tripadvisorPage(here))).got.found, false);
   const other = await online(engines(place, [{ title: 'Harbor Pines Inn', place_id: '8', place_type: 'ACCOMMODATION', location: 'Portland, Maine' }]), () => tripadvisorPage(here));
   assert.equal(other.got.found, false);
   assert.equal(other.asked.length, 1, 'no second search for another hotel');
+  const exact = await online(engines(place, [{ title: 'Marlow Hotel & Suites Airport', place_id: '7', location: 'Portland, Maine' }, { title: 'The Marlow Hotel', place_id: '9', location: 'Portland, Maine' }]), () => tripadvisorPage(here));
+  assert.equal(exact.asked[1].place_id, '9');
 });
 
 // ---------- the booking engine's first page ----------
@@ -168,9 +176,11 @@ const home = (body) => `<!doctype html><html lang="en"><head><title>Hotel Test</
 test('the engine’s first page is described by what it shows, and a script-drawn one as unread', async () => {
   const open = async (engine) => (await online({ pages: { 'https://hotel.test.com/': home('<a href="https://hotels.cloudbeds.com/reservation/abc">Book now</a>'), 'https://hotels.cloudbeds.com/reservation/abc': engine } },
     () => scanSite('https://hotel.test.com/', { now: new Date('2026-12-22T06:00:00Z') }))).got;
-  const seen = await open(home('<h1>Hotel Test</h1><input name="checkin"><p>Deluxe King Room $240 plus taxes. Free cancellation, cancel by noon the day before.</p>'));
+  const seen = await open(home('<h1>Hotel Test</h1><input name="checkin"><p>Deluxe King Room $240 plus taxes.  Free cancellation, cancel by noon the day before.</p>'));
   assert.deepEqual(seen.booking.firstStep.shows, { dates: true, rooms: true, prices: true, fees: true, cancel: true });
   assert.match(seen.booking.firstStep.heads, /Hotel Test/);
+  const loose = await open(home('<p>Arrive in style. Save $50 on spa. We do not charge a resort fee. Non-refundable deposit for pets.</p>'));
+  assert.deepEqual(loose.booking.firstStep.shows, { dates: false, rooms: false, prices: false, fees: false, cancel: false });
   const app = await open('<!doctype html><html><head><title>Book</title></head><body><div id="root"></div><script src="/a.js"></script></body></html>');
   assert.equal(app.booking.firstStep.shows, null);
 
@@ -181,7 +191,7 @@ test('the engine’s first page is described by what it shows, and a script-draw
   assert.equal(c.seen, true);
   s.crawl.booking.firstStep = app.booking.firstStep;
   const blank = find(grade(s), 'booking.journey');
-  assert.match(blank.observed, /drawn by script, so we couldn’t read/);
+  assert.match(blank.observed, /drawn by script, so we couldn’t read what/);
   assert.equal(blank.seen, false);
 });
 
@@ -191,6 +201,7 @@ test('TikTok: the handle comes from the hotel’s own link or a result in its na
   const about = { hotel: 'The Marlow Hotel', city: 'Portland', state: 'ME' };
   assert.equal(profileIn([{ domain: 'tiktok.com', title: 'The Marlow Hotel (@marlowhotel) | TikTok', link: 'https://www.tiktok.com/@marlowhotel?lang=en' }], 'tiktok.com', about).handle, 'marlowhotel');
   assert.equal(profileIn([{ domain: 'tiktok.com', title: 'Best hotels in Portland | TikTok', link: 'https://www.tiktok.com/@travelgal/video/1' }], 'tiktok.com', about), null);
+  assert.equal(profileIn([{ domain: 'tiktok.com', title: 'The Marlow Hotel room tour', link: 'https://www.tiktok.com/@travelgal/video/1' }], 'tiktok.com', about), null, 'a guest’s video about the hotel');
   const { got, asked } = await online({ engines: { tiktok_profile_videos: () => ({ profile: { username: 'marlowhotel', followers: '1.2K', videos: 40 }, video_results: [{ is_pinned: true, published_date: '2024-05-01T00:00:00Z' }, { published_date: '2026-11-30T10:00:00Z' }] }) } }, () => tiktokProfile('@marlowhotel'));
   assert.equal(asked[0].username, 'marlowhotel');
   assert.deepEqual([got.ok, got.followers, got.lastPost], [true, 1200, '2026-11-30']);
@@ -211,6 +222,8 @@ test('a comp-set hotel’s account is the one its own website links to', async (
   assert.deepEqual([read.got.followers, read.got.searches], [5000, 1]);
   const chain = await online({}, () => peerFollowing({ name: 'Some Hilton', token: 'b', link: 'https://www.hilton.com/en/hotels/abc/' }));
   assert.deepEqual([chain.got.why, chain.asked.length], ['brand-site', 0]);
+  // A website that didn't answer isn't a hotel without Instagram, so it isn't kept as one.
+  assert.equal((await online({}, () => peerFollowing({ name: 'The Tidewright', token: 'a', link: 'https://down.test.com/' }))).got.ok, false);
 });
 
 test('followers are scored against the middle of the set, and only with three hotels to compare', () => {
@@ -222,7 +235,7 @@ test('followers are scored against the middle of the set, and only with three ho
   assert.equal(at(4180).view.rank, 4);
   const few = at(4180, (l) => { for (const h of l.peers.hotels.slice(0, 2)) h.followers = null; });
   assert.deepEqual([few.earned, few.status, few.max], [null, 'na', 0]);
-  assert.match(few.observed, /Only 2 of the hotels/);
+  assert.match(few.observed, /for only 2 of the hotels/);
   // A group's account, for a rival or for the hotel, isn't that hotel's following.
   const group = at(4180, (l) => { Object.assign(l.peers.hotels[0], { username: 'bigresorts', profileName: 'Big Resorts', followers: 2e6 }); });
   assert.equal(group.view.hotels.length, 3);
@@ -241,4 +254,11 @@ test('a check that is only shown carries no points, on the page and in the regis
   assert.equal(shown.length, a.counts.shownOnly);
   assert.deepEqual(Object.keys(CHECKS).filter((k) => CHECKS[k].shownOnly).sort(), ['booking.journey', 'profiles.accuracy', 'rates.terms', 'social.tiktok']);
   for (const c of shown) assert.deepEqual([c.max, c.earned, c.status, !!c.notBuilt], [0, null, 'na', false], c.id);
+});
+
+test('one phone number written two ways is told once, and numbers abroad keep their form', () => {
+  const [phone] = compareListings([{ source: 'A', phone: '+61 2 9906 1234' }, { source: 'B', phone: '0299061234' }, { source: 'C', phone: '02 8000 5555' }]);
+  assert.equal(phone.state, 'differs');
+  assert.deepEqual(phone.values.map((v) => v.value), ['+61 2 9906 1234', '0299061234', '02 8000 5555']);
+  assert.deepEqual([...new Set(phone.values.map((v) => v.as))], ['+61 2 9906 1234', '02 8000 5555']);
 });

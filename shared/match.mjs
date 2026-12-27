@@ -142,8 +142,8 @@ const NOT_A_PROFILE = /^(p|reel|reels|explore|stories|tv|about|accounts|pages|pe
 export function profileIn(results, network, about) {
   for (const r of results ?? []) {
     if (siteOf(r.domain) !== network || !namesHotel(r.title, about)) continue;
-    // TikTok writes every handle with an @, and a video's address carries its owner's.
-    const path = network === 'tiktok.com' ? String(r.link ?? '').match(/tiktok\.com\/@([A-Za-z0-9._]+)/i)?.[1] ?? ''
+    // TikTok writes every handle with an @. Only a profile's own address counts: anyone can post a video about the hotel.
+    const path = network === 'tiktok.com' ? String(r.link ?? '').match(/tiktok\.com\/@([A-Za-z0-9._]+)\/?(?:[?#]|$)/i)?.[1] ?? ''
       : String(r.link ?? '').match(/^https?:\/\/[^/]+\/(?:p\/(?=[^/]*[a-z][^/]*-\d{6,}))?([A-Za-z0-9._-]+)\/?(?:[?#]|$)/)?.[1] ?? '';
     const handle = (network === 'instagram.com' ? String(r.title ?? '').match(/\(@([A-Za-z0-9._]+)\)/)?.[1] : '') || (NOT_A_PROFILE.test(path) ? '' : path);
     if (handle) return { handle, title: String(r.title ?? ''), link: String(r.link ?? '') };

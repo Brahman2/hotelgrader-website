@@ -430,7 +430,7 @@ export function assess(audit, crawl = null, live = null) {
     const handOff = fs?.ok && !fsBare && !fs.own && fs.finalHost ? ` The guest leaves ${hostOf(web.finalUrl)} for ${fs.finalHost} to get there${fs.https === false ? ', on a page without a secure connection' : ''}.` : '';
     check('booking', 'journey', null,
       (told.length ? `The first page of your booking engine shows ${joinNames(told)}${opensOnHotel ? ', under your hotel’s name' : ''}.${handOff}`
-        : fs?.ok && !fsBare ? `The first page of your booking engine opened, but it’s drawn by script, so we couldn’t read what it shows.${handOff}`
+        : fs?.ok && !fsBare ? `The first page of your booking engine opened, but ${fs.readable ? 'we couldn’t tell from it what a guest sees' : 'most of it is drawn by script, so we couldn’t read what it shows'}.${handOff}`
           : fs?.blocked ? 'The booking engine turned our automated visit away, so we couldn’t read its first page.'
             : 'We had no booking page to read.')
       + (told.length ? ' We stop there: we never enter guest details or start a booking.' : ''),
@@ -535,11 +535,12 @@ export function assess(audit, crawl = null, live = null) {
   // gives these for some sellers and not others, and leaving one out says nothing about it, so a difference is only
   // called when both sides gave a figure. Shown, never graded.
   const termsOf = (r) => ({
-    free: r.freeCancel ?? null, by: r.freeCancel === true ? r.freeCancelBy ?? '' : '',
+    free: r.sellerCancel ?? null, by: r.sellerCancel === true ? r.freeCancelBy ?? '' : '',
     // Taxes and fees as a share of the price before them. Null when only one of the two figures came back.
     fees: r.beforeTax > 0 && r.rate > r.beforeTax ? (r.rate - r.beforeTax) / r.beforeTax : null,
   });
-  const dayPart = (by) => by.split(',')[0]; // the hour differs by site for the same day
+  // The hour differs by site for the same day, and midnight at the start of a day is the end of the one before.
+  const dayPart = (by) => { const t = Date.parse(`${by.split(',')[0]} 2028 UTC`); return Number.isNaN(t) ? by : t - (/\b12:00\s*AM/i.test(by) ? 864e5 : 0); };
   const termNights = px ? nights.filter((n) => n.direct).map((n) => {
     const own = termsOf(n.direct);
     const channels = PARITY_CHANNELS.map((channel) => {
@@ -560,7 +561,7 @@ export function assess(audit, crawl = null, live = null) {
   const termLine = (c) => `${niceDay(c.night)}: ${c.differs.map((d) => (d === 'fees' ? `taxes and fees add ${feeShare(c.own.fees)} on your site and ${feeShare(c.fees)} on ${c.channel}` : `your site shows ${cancelSaid(c.own)}, ${c.channel} ${cancelSaid(c)}`)).join('; ')}.`;
   const bothCancel = termPairs.some((c) => c.own.free != null && c.free != null), bothFees = termPairs.some((c) => c.own.fees != null && c.fees != null);
   check('rates', 'terms', null,
-    !termPairs.length ? (termNights.length ? 'Google didn’t give cancellation terms or fees for both your site and an OTA on any stay, so there was nothing to compare.' : 'Your own site showed no rate, so there were no terms of yours to compare.')
+    !px ? 'Not read this scan.' : !termPairs.length ? (termNights.length ? 'Google didn’t give cancellation terms or fees for both your site and an OTA on any stay, so there was nothing to compare.' : 'Your own site showed no rate, so there were no terms of yours to compare.')
       : termOff.length ? `${termOff.slice(0, 2).map(termLine).join(' ')}${termOff.length > 2 ? ` ${nOf(termOff.length - 2, 'more difference')} in the table.` : ''}`
         : `${bothCancel && bothFees ? 'Cancellation terms and taxes and fees' : bothCancel ? 'Cancellation terms' : 'Taxes and fees'} matched ${pNames(termPairs)} wherever Google gave both.${bothFees ? '' : ' It didn’t give fees for both sides.'}${bothCancel ? '' : ' It didn’t give cancellation terms for both sides.'}`,
     priceSrc, { ...priceWhen, seen: termPairs.length > 0, differs: termOff.length > 0 });
@@ -803,7 +804,7 @@ export function assess(audit, crawl = null, live = null) {
   const placeWord = (x) => ({ 'Your website': 'your website', 'Google hotel listing': 'your Google hotel listing' }[x] ?? x);
   const factWord = { name: 'name', address: 'address', phone: 'phone number', checkIn: 'check-in time', checkOut: 'check-out time' };
   check('profiles', 'accuracy', null,
-    factsOff.length ? `${factsOff.map((r) => `Your ${factWord[r.key]} isn’t the same everywhere: ${joinNames([...new Set(r.values.map((v) => v.value))].map((value) => `${value} on ${joinNames(r.values.filter((v) => v.value === value).map((v) => placeWord(v.source)))}`))}.`).join(' ')}${factsOff.some((r) => r.key === 'phone') ? ' A call-tracking line is a fair reason for a phone number to differ.' : ''}`
+    factsOff.length ? `${factsOff.map((r) => `Your ${factWord[r.key]} isn’t the same everywhere: ${joinNames([...new Set(r.values.map((v) => v.as))].map((value) => `${value} on ${joinNames(r.values.filter((v) => v.as === value).map((v) => placeWord(v.source)))}`))}.`).join(' ')}${factsOff.some((r) => r.key === 'phone') ? ' A call-tracking line is a fair reason for a phone number to differ.' : ''}`
       : factsSame.length ? `Your ${joinNames(factsSame.map((r) => factWord[r.key]))} ${factsSame.length === 1 ? 'agrees' : 'agree'} wherever we saw ${factsSame.length === 1 ? 'it' : 'them'}: ${joinNames(factSources.map(placeWord))}.`
         : 'We didn’t get the same detail from two places this scan, so there was nothing to compare.',
     'Google, your website and Tripadvisor', { when: lh ? px?.fetchedAt ?? live?.prices?.fetchedAt : live?.gbp?.checkedAt, seen: factsOff.length + factsSame.length > 0, differs: factsOff.length > 0 });
@@ -1008,11 +1009,12 @@ export function assess(audit, crawl = null, live = null) {
   // Followers against the comp set. A big number on its own says little: a 40-room inn isn't a 900-room resort. So the
   // yardstick is the middle of the hotels guests compare it with, and only accounts that carry the hotel's own name count,
   // because a chain's account has followers from everywhere.
-  const ownIg = igp && igp.followers != null && looksLikeHotel(`${igp.name} ${igp.username}`, audit.hotelName) !== false ? igp : null;
+  const itsOwn = (name, username, hotel) => looksLikeHotel(`${name} ${username}`, hotel) === true || namedIn(name, hotel, `${audit.city ?? ''} ${audit.state ?? ''}`) === true;
+  const ownIg = igp && igp.followers != null && itsOwn(igp.name, igp.username, audit.hotelName) ? igp : null;
   const setOf = compSet(audit, live)?.top_competitors ?? [];
   const peers = (live?.peers?.ok ? live.peers.hotels ?? [] : [])
     .filter((h) => h.followers != null && setOf.some((r) => (r.token && r.token === h.token) || sameName(r.name, h.name)))
-    .filter((h) => looksLikeHotel(`${h.profileName} ${h.username}`, h.name) === true && lower(h.username) !== lower(igp?.username ?? ''))
+    .filter((h) => itsOwn(h.profileName, h.username, h.name) && lower(h.username) !== lower(igp?.username ?? ''))
     .filter((h, i, all) => all.findIndex((x) => x.username === h.username) === i)
     .sort((x, y) => y.followers - x.followers);
   const midFollowers = peers.length ? (peers.length % 2 ? peers[(peers.length - 1) / 2].followers : (peers[peers.length / 2 - 1].followers + peers[peers.length / 2].followers) / 2) : null;
@@ -1021,21 +1023,24 @@ export function assess(audit, crawl = null, live = null) {
   check('social', 'followers',
     canRank ? scale(ownIg.followers / midFollowers, [[0.1, 0], [0.5, 0.6], [1, 1]]) : null,
     canRank ? `@${ownIg.username} has ${nOf(ownIg.followers, 'follower')}, ${ordinal(followRank)} of the ${peers.length + 1} accounts we could compare. The middle of the other ${peers.length} is ${n0(Math.round(midFollowers))}.`
-      : igp && igp.followers != null && !ownIg ? `@${igp.username} looks like a group or brand account, not this hotel’s own, so its followers aren’t compared.`
+      : igp && igp.followers != null && !ownIg ? `We couldn’t confirm that @${igp.username} is this hotel’s own account and not a group’s, so its followers aren’t compared.`
         : !ownIg ? 'We couldn’t read your Instagram followers this scan.'
+          : !setOf.length ? 'There’s no comp set to compare your following with.'
           : !live?.peers?.ok ? 'The hotels in your comp set weren’t read this scan.'
-            : `Only ${peers.length === 0 ? 'none' : peers.length} of the hotels in your comp set ${peers.length === 1 ? 'links' : 'link'} to an Instagram account of ${peers.length === 1 ? 'its' : 'their'} own from ${peers.length === 1 ? 'its' : 'their'} website, too few to compare. Not scored.`,
-    'Instagram, read by our scanner', { when: live?.peers?.checkedAt ?? igp?.checkedAt, ...(!canRank && ((ownIg && live?.peers?.ok) || (igp && !ownIg)) ? { status: 'na' } : {}) });
+            : peers.length >= MIN_FOLLOWED ? 'The accounts we could read in your comp set have no followers, so there’s nothing to compare with.'
+            : `We could read an Instagram following for ${peers.length ? `only ${peers.length}` : 'none'} of the hotels in your comp set, too few to compare. Not scored.`,
+    'Instagram, read by our scanner', { when: live?.peers?.checkedAt ?? igp?.checkedAt, ...(!canRank && ((ownIg && (live?.peers?.ok || !setOf.length)) || (igp && !ownIg)) ? { status: 'na' } : {}) });
   // TikTok: whether there is an account, and what it holds. Many hotels do well without one, so it's shown and never graded.
-  const ttp = soc?.tiktok ?? null;
-  const ttHandle = ttp?.username || String(linked.tiktok?.handle ?? '').replace(/^@/, '') || profileIn(bs?.results, 'tiktok.com', about)?.handle || '';
+  // Found in a search instead of linked from the hotel's site, it also has to carry the hotel's name.
+  const ttp = soc?.tiktok && (linked.tiktok || itsOwn(soc.tiktok.name, soc.tiktok.username, audit.hotelName)) ? soc.tiktok : null;
+  const ttHandle = ttp?.username || String(linked.tiktok?.handle ?? '').replace(/^@/, '') || (soc?.tiktok ? '' : profileIn(bs?.results, 'tiktok.com', about)?.handle) || '';
   const ttDays = ttp?.lastPost ? Math.floor(((Date.parse(ttp.checkedAt ?? soc.checkedAt) || Date.now()) - Date.parse(ttp.lastPost)) / 864e5) : null;
   check('social', 'tiktok', null,
     ttp ? (ttp.private ? `@${ttp.username} is private, so guests can’t see it.`
       : `@${ttp.username}${ttp.followers != null ? ` has ${nOf(ttp.followers, 'follower')}` : ' is on TikTok'}${ttp.videos != null ? ` and ${nOf(ttp.videos, 'video')}` : ''}.${ttp.lastPost ? ` The newest we saw is from ${niceDay(ttp.lastPost)}${ttDays > 180 ? ', more than six months ago' : ''}.` : ''}`)
       : ttHandle ? `There is an account at @${ttHandle}. We couldn’t read it this scan.`
         : looked ? `We saw no TikTok account ${looked}. Plenty of hotels do well without one.` : 'Not searched this scan.',
-    'TikTok, read by our scanner', { when: ttp?.checkedAt ?? soc?.checkedAt, seen: !!ttHandle });
+    'TikTok, read by our scanner', { when: ttp?.checkedAt ?? soc?.checkedAt, seen: !!ttHandle || !!looked });
 
   // --- Guest communication (2) ---
   if (web) {

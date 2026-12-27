@@ -74,19 +74,21 @@ export async function tiktokProfile(handle) {
  * How many people follow one hotel of the comp set on Instagram. Its account is the one its own website links to, so
  * there's no guessing by name: one free read of its home page, then one search. A hotel whose page is on its brand's
  * website is left out, because that page links to the brand's account.
- * `why` says what stopped us: 'no-site', 'brand-site', 'no-link', 'no-count'. Those are answers, and hold for the week.
+ * `why` says what stopped us: 'brand-site', 'no-link', 'no-count'. Those are answers, and hold for the week. A website
+ * that didn't answer isn't one, so it's asked again next time, which costs nothing.
  */
 export async function peerFollowing({ name, token, link }) {
   const base = { name, token, checkedAt: new Date().toISOString() };
   const none = (why, searches = 0) => ({ ...base, ok: true, username: '', profileName: '', followers: null, why, searches });
   const site = ownSite(link);
-  if (!site) return none('no-site');
+  const later = (error) => ({ ...base, ok: false, error, searches: 0 });
+  if (!site) return later('no-site');
   if (brandOf(site)) return none('brand-site');
   const found = await socialLinks(site);
-  if (!found.ok) return none('no-site');
+  if (!found.ok) return later('no-answer');
   if (!found.social.instagram?.handle) return none('no-link');
   const ig = await instagramProfile(found.social.instagram.handle);
-  if (!ig.ok) return ig.searches || ig.error === 'bad-handle' ? none('no-count', ig.searches) : { ...base, ok: false, error: ig.error, searches: 0 };
+  if (!ig.ok) return ig.searches || ig.error === 'bad-handle' ? none('no-count', ig.searches) : later(ig.error);
   return ig.followers == null ? none('no-count', 1) : { ...base, ok: true, username: ig.username, profileName: ig.name, followers: ig.followers, why: '', searches: 1 };
 }
 
