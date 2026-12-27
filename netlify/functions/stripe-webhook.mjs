@@ -2,7 +2,7 @@
 // The event is only a nudge: what we keep is read back from Stripe (syncBilling in netlify/lib/pro.mjs).
 // Anything but a 200 makes Stripe send the event again later, so a failed read is never lost.
 
-import { getSettings, notify, openStore, standing, syncBilling } from '../lib/pro.mjs';
+import { cardSaved, getSettings, notify, openStore, standing, syncBilling } from '../lib/pro.mjs';
 import { eventFrom, keyMode } from '../lib/stripe.mjs';
 import { flush } from '../lib/meter.mjs';
 
@@ -25,7 +25,7 @@ export default async (req) => {
     if (got) {
       const settings = await getSettings(s);
       const at = standing(got.sub, got.billing);
-      if (event.type === 'checkout.session.completed' && at.card) await notify(s, settings, got.sub, 'card-saved', { date: at.until, about: got.billing.subscription });
+      if (event.type === 'checkout.session.completed') await cardSaved(s, settings, got, new URL(req.url).origin);
       if (event.type === 'invoice.payment_failed' && at.state === 'past-due') await notify(s, settings, got.sub, 'payment-failed', { about: event.data.object.id });
     }
     await flush();

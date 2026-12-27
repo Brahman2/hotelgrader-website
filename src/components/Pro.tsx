@@ -43,7 +43,7 @@ export default function Pro({ price, trialDays }: { price: number; trialDays: nu
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    if (q.get('hotel') && q.get('city')) setTarget({ hotel: q.get('hotel')!, city: q.get('city')!, state: q.get('state') || '' });
+    if (q.get('hotel') && q.get('city')) setTarget({ hotel: q.get('hotel')!, city: q.get('city')!, state: q.get('state') || '', pid: q.get('pid') || '' });
     setName(loadUser()?.name ?? '');
     void (async () => {
       // Someone signed in may be let in early (the team, before launch), so ask with their session too.

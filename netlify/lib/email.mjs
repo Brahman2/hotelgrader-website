@@ -56,10 +56,10 @@ export function button(t, href, label) {
 export const firstWord = (name) => String(name || '').trim().split(/\s+/)[0] || 'there';
 
 /** The 6-digit code email. */
-export function codeEmail({ theme, name: fullName, code, hotel }) {
+export function codeEmail({ theme, name: fullName, code, hotel, opens = '' }) {
   const name = firstWord(fullName);
   const t = themeOf(theme);
-  const about = hotel ? `the report card for ${hotel}` : 'your report card';
+  const about = opens || (hotel ? `the report card for ${hotel}` : 'your report card');
   const html = shell(t, `${code} is your hotelgrader code`, `
 <p style="margin:0 0 6px;color:${t.muted};font-size:13px;">${t.scheme === 'dark' ? '<span style="color:' + t.accent + '">$</span> ' : ''}verify</p>
 <p style="margin:0 0 18px;">Hi ${e(name)}, here's your code.</p>

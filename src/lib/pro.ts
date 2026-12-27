@@ -1,7 +1,7 @@
 // Browser side of HotelGrader Pro (docs/pro.md). The session comes from a code emailed to the subscriber and lasts
 // 30 days in this browser. It's kept apart from the report card's sign-in, because this one reaches billing.
 
-export type Target = { hotel: string; city: string; state: string };
+export type Target = { hotel: string; city: string; state: string; pid?: string };
 export type FixState = 'todo' | 'doing' | 'done' | 'skipped';
 export type Fix = {
   id: string; title: string; check: string; state: FixState; at: string | null;
@@ -44,6 +44,6 @@ export async function openOffer(): Promise<{ price: number; trialDays: number } 
 }
 
 /** The page that starts Pro for a hotel, with the hotel already picked. */
-export const proUrl = (t: Target) => `/pro/?${new URLSearchParams(t)}#start`;
+export const proUrl = ({ hotel, city, state, pid = '' }: Target) => `/pro/?${new URLSearchParams({ hotel, city, state, ...(pid ? { pid } : {}) })}#start`;
 export const longDay = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 export const shortDay = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });

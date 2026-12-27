@@ -1,17 +1,22 @@
 // HotelGrader Pro: subscribers, the weekly check and the emails that follow (see docs/pro.md).
 //
-// Safety: until the program is live in /admin, only admins can start a trial and every email goes to MONTHLY_TEST_TO.
+// Safety: until the program first opens in /admin, only admins can start a trial and every email goes to
+// MONTHLY_TEST_TO. Closing sign-ups later stops new trials only: people already on it still get their alerts and
+// the notices before a charge.
 // A trial needs no card, and nobody without one saved on Stripe's page can be charged.
 //
 // One store, `pro-v1`. Each record has one writer, so a card being saved and a fix being ticked can't undo each other:
 //   sub/<person>/<hotel>            who, which hotel, and when the trial ends
 //   billing/<person>/<hotel>        what Stripe last said about the subscription
-//   fixes/<person>/<hotel>          what they said about each fix
+//   stop/<person>/<hotel>           there while they've stopped the alerts
+//   ended/<person>/<hotel>          there while they've ended a trial that has no card
+//   fixes/<person>/<hotel>/<fix>    what they said about one fix
 //   sent/<person>/<hotel>/<day>     the check of that day has been judged for them, and what was sent
 //   note/<person>/<hotel>/<kind>    a notice went out (test runs keep their own `test-sent` and `test-note`)
 //   checkout/<person>/<hotel>       the card page last opened, so an older one can be closed
 //   check/<hotel>/<day>             one weekly check, shared by everyone watching that hotel
-//   attempt/<hotel>                 the last try, and why it failed
+//   attempt/<hotel>                 the last try, why it failed, and how many have failed in a row
+//   run                             when the last daily run finished, and what it did
 //   spend/<month>/<...>             one key for each check's cost
 //   settings                        the program's switches
 
@@ -23,7 +28,7 @@ import { idOf } from './contacts.mjs';
 import { fullScan, readsUsd } from './full-scan.mjs';
 import { dayOf, randomId, scanKey } from './keys.mjs';
 import { flush, unitCosts } from './meter.mjs';
-import { mailbox, MAX_SEARCHES_PER_HOTEL, spentSince } from './monthly.mjs';
+import { mailbox, MAX_SEARCHES_PER_HOTEL, spentSince, trigger } from './monthly.mjs';
 import { alertsIn, checkOf, confirmed, passFix } from './pro-alerts.mjs';
 import { alertEmail, noticeEmail, PRO_TEMPLATE_VERSION } from './pro-email.mjs';
 import { billingOf, keyMode, stripe } from './stripe.mjs';
@@ -35,7 +40,12 @@ export const MAX_HOTELS = 10;
 const DAY = 864e5;
 // A weekly check is due a little early, so the daily run lands on the same weekday each time.
 const EVERY = 6.5 * DAY;
+// A failed check is tried again the next day. From the third failure in a row it waits its week.
 const RETRY = 20 * 60 * 60 * 1000;
+const MAX_QUICK = 2;
+// How long after the period's end we still trust a subscription Stripe hasn't confirmed, and how long an unpaid one keeps its checks.
+const STALE_DAYS = 7;
+const UNPAID_DAYS = 21;
 const NOTICE_DAYS = 14;
 const HISTORY = 14;
 
@@ -46,9 +56,9 @@ const readAll = async (s, prefix) => (await Promise.all((await keysIn(s, prefix)
 
 // ---------- settings ----------
 
-export const DEFAULTS = { live: false, billingLive: false, capUsd: 60, sampleSentVersion: null, approvedVersion: null, approvedAt: null, approvedBy: null };
+export const DEFAULTS = { live: false, open: false, billingLive: false, capUsd: 60, sampleSentVersion: null, approvedVersion: null, approvedAt: null, approvedBy: null };
 
-/** The switches. When they can't be read, the safe ones apply: not live, no live cards. */
+/** The switches. When they can't be read, the safe ones apply: closed, no live cards. */
 export async function getSettings(s) {
   try { return { ...DEFAULTS, ...((await get(s, 'settings')) ?? {}) }; } catch { return { ...DEFAULTS }; }
 }
@@ -58,12 +68,13 @@ export async function saveSettings(s, patch) {
   return next;
 }
 
-/** What must be true before Pro goes live. A later template change shows as a warning: paying hotels keep their alerts. */
+/** What must be true before Pro opens. A later template change shows as a warning: paying hotels keep their alerts. */
 export function readiness(settings) {
   const missing = [];
   const warnings = [];
   if (!process.env.MAIL_POSTAL_ADDRESS) missing.push('MAIL_POSTAL_ADDRESS not set (required once email is about something paid)');
   if (!process.env.MONTHLY_TEST_TO) missing.push('MONTHLY_TEST_TO not set');
+  if (!process.env.LEADS_TO) missing.push('LEADS_TO not set, and the warnings about double charges and failed checks go there');
   if (settings.approvedVersion !== PRO_TEMPLATE_VERSION) (settings.live ? warnings : missing).push(settings.approvedVersion ? 'the emails changed since they were approved' : 'emails not approved');
   if (keyMode() !== 'live' || !settings.billingLive) warnings.push('Live cards are off, so trials can start but nobody can pay.');
   if (!process.env.STRIPE_WEBHOOK_SECRET) warnings.push('STRIPE_WEBHOOK_SECRET not set, so Stripe can’t tell us about a card or a failed payment.');
@@ -78,28 +89,44 @@ export const isAdmin = (email) => String(process.env.ADMIN_EMAILS || '').split('
  */
 export function cardsFor(email, settings) {
   const mode = keyMode();
-  if (mode === 'live') return isProduction() && settings.billingLive ? 'live' : '';
+  if (mode === 'live') return isProduction() && settings.live && settings.billingLive ? 'live' : '';
   return mode === 'test' && (!isProduction() || isAdmin(email)) ? 'test' : '';
 }
 
 // ---------- subscribers ----------
 
 export const subId = (email, hotelKey) => `${idOf(email)}/${hotelKey}`;
-export const getSub = (s, id) => get(s, `sub/${id}`);
+/** One subscription. Stopping the alerts and ending the trial are keys of their own, so neither can undo the other. */
+export async function getSub(s, id) {
+  const [sub, stop, ended] = await Promise.all([get(s, `sub/${id}`), get(s, `stop/${id}`), get(s, `ended/${id}`)]);
+  return sub && { ...sub, alertsOff: !!stop, cancelledAt: ended?.at ?? null };
+}
+const flag = (s, kind, id, on) => (on ? s.setJSON(`${kind}/${id}`, { at: new Date().toISOString() }) : s.delete(`${kind}/${id}`));
+export const stopAlerts = (s, id, on) => flag(s, 'stop', id, on);
+export const endTrial = (s, id, on) => flag(s, 'ended', id, on);
 export const getBilling = (s, id) => get(s, `billing/${id}`);
 /** Every subscription, or one person's, each with its billing. */
 export async function listSubs(s, email = '') {
-  const subs = await readAll(s, email ? `sub/${idOf(email)}/` : 'sub/');
-  return Promise.all(subs.map(async (sub) => ({ sub, billing: await getBilling(s, sub.id) })));
+  const ids = (await keysIn(s, email ? `sub/${idOf(email)}/` : 'sub/')).map((k) => k.slice(4));
+  const all = await Promise.all(ids.map(async (id) => ({ sub: await getSub(s, id), billing: await getBilling(s, id) })));
+  return all.filter((x) => x.sub);
 }
+
+const RUNNING = ['active', 'trialing', 'past_due', 'unpaid'];
+/** False for a record that no longer says anything: a test card's once the key is live, or a period long over that Stripe never renewed for us. */
+const current = (b, now) => !!b && RUNNING.includes(b.status) && !(b.live === false && isProduction() && keyMode() === 'live')
+  && !(b.periodEnd && now.getTime() - Date.parse(b.periodEnd) > STALE_DAYS * DAY);
 
 /**
  * Where a subscription stands. `access` decides everything: whether we check the hotel and send alerts. `until` is the
- * day it's paid or free to, and `ending` is true when it stops then instead of renewing.
+ * day it's paid or free to, and `ending` is true when it stops then instead of renewing. `card` can be true without
+ * access: the payment has been failing for weeks, and Stripe may still try it.
  */
 export function standing(sub, billing, now = new Date()) {
-  if (billing && ['active', 'trialing', 'past_due'].includes(billing.status)) {
-    return { access: true, card: true, state: { active: 'paid', trialing: 'trial', past_due: 'past-due' }[billing.status], until: billing.ending ? billing.endsAt : billing.periodEnd, ending: billing.ending };
+  if (current(billing, now)) {
+    const failing = ['past_due', 'unpaid'].includes(billing.status);
+    const access = !failing || (billing.status === 'past_due' && !(now.getTime() - Date.parse(billing.periodStart) > UNPAID_DAYS * DAY));
+    return { access, card: true, state: failing ? 'past-due' : billing.status === 'active' ? 'paid' : 'trial', until: billing.ending ? billing.endsAt : billing.periodEnd, ending: billing.ending };
   }
   const inTrial = now.toISOString() < sub.trialEndsAt;
   if (inTrial && !sub.cancelledAt) return { access: true, card: false, state: 'trial', until: sub.trialEndsAt, ending: true };
@@ -107,24 +134,24 @@ export function standing(sub, billing, now = new Date()) {
 }
 
 /** Starts a trial, or returns the one that hotel already has: a trial is never given twice. */
-export async function startTrial(s, { email, name, hotel, city, state }, now = new Date()) {
+export async function startTrial(s, { email, name, hotel, city, state, pid = '' }, now = new Date()) {
   const key = scanKey({ hotel, city, state });
   const id = subId(email, key);
   const had = await getSub(s, id);
   if (had) return { sub: had, fresh: false };
-  const sub = { id, email, name, hotel, city, state, key, createdAt: now.toISOString(), trialEndsAt: new Date(now.getTime() + TRIAL_DAYS * DAY).toISOString(), cancelledAt: null, alertsOff: false };
+  const sub = { id, email, name, hotel, city, state, pid, key, createdAt: now.toISOString(), trialEndsAt: new Date(now.getTime() + TRIAL_DAYS * DAY).toISOString() };
   await s.setJSON(`sub/${id}`, sub);
-  return { sub, fresh: true };
+  return { sub: await getSub(s, id), fresh: true };
 }
-export async function updateSub(s, id, patch) {
-  const next = { ...(await getSub(s, id)), ...patch };
-  await s.setJSON(`sub/${id}`, next);
-  return next;
-}
+
+/** What they said about each fix: { [fix id]: { state, at, title, check } }. */
+export const marksOf = async (s, id) => Object.fromEntries((await readAll(s, `fixes/${id}/`)).map((m) => [m.id, m]));
+export const markFix = (s, id, fix, state) => s.setJSON(`fixes/${id}/${encodeURIComponent(fix.id)}`, { id: fix.id, state, at: new Date().toISOString(), title: fix.title, check: fix.check });
+
 /** Turns the alerts off or on for every hotel this person watches. False when they watch none. */
 export async function setAlerts(s, email, on) {
   const subs = await listSubs(s, email);
-  await Promise.all(subs.map(({ sub }) => updateSub(s, sub.id, { alertsOff: !on })));
+  await Promise.all(subs.map(({ sub }) => stopAlerts(s, sub.id, !on)));
   return subs.length > 0;
 }
 
@@ -132,7 +159,15 @@ export async function setAlerts(s, email, on) {
 export async function erasePro(s, email, now = new Date()) {
   const subs = await listSubs(s, email);
   if (subs.some((x) => standing(x.sub, x.billing, now).card)) return { blocked: true, subs: 0 };
-  for (const kind of ['fixes', 'sent', 'test-sent', 'note', 'test-note', 'checkout', 'billing', 'sub']) {
+  // A card page still open in a tab could sell a subscription nobody here would know about.
+  for (const { sub } of subs) {
+    const opened = await get(s, `checkout/${sub.id}`);
+    if (!opened) continue;
+    const page = await stripe('GET', `checkout/sessions/${opened.id}`).catch((err) => { if (err.status === 404) return null; throw err; });
+    if (page?.status === 'complete' && page.subscription && !subs.some((x) => x.billing?.subscription === page.subscription)) return { blocked: true, subs: 0 };
+    if (page?.status === 'open') await stripe('POST', `checkout/sessions/${opened.id}/expire`);
+  }
+  for (const kind of ['stop', 'ended', 'fixes', 'sent', 'test-sent', 'note', 'test-note', 'checkout', 'billing', 'sub']) {
     for (const key of await keysIn(s, `${kind}/${idOf(email)}/`)) await s.delete(key);
   }
   return { blocked: false, subs: subs.length };
@@ -153,13 +188,51 @@ export async function syncBilling(s, subscriptionId, now = new Date()) {
   if (!sub) return null; // another product on the same Stripe account, or someone we deleted
   const next = billingOf(got, now);
   const had = await getBilling(s, id);
-  const on = (b) => ['active', 'trialing', 'past_due'].includes(b?.status);
-  if (had && had.subscription !== next.subscription && on(had)) {
-    if (on(next)) await team(`Two Pro subscriptions for ${sub.hotel}`, `${sub.email} has two running subscriptions for ${sub.hotel}: ${had.subscription} and ${next.subscription}. Cancel and refund one in Stripe.`);
-    return { sub, billing: had };
+  const on = (b) => RUNNING.includes(b?.status);
+  if (had && had.subscription !== next.subscription && had.live === next.live && on(had)) {
+    // Ask about the one we hold before believing it: it may have ended without us hearing.
+    const first = await stripe('GET', `subscriptions/${had.subscription}`).then((x) => billingOf(x, now), (err) => { if (err.status === 404) return null; throw err; });
+    if (on(first)) {
+      if (on(next)) {
+        await stripe('DELETE', `subscriptions/${next.subscription}`);
+        await team(`Second Pro subscription ended for ${sub.hotel}`, `${sub.email} bought Pro twice for ${sub.hotel}. We ended ${next.subscription} and kept ${had.subscription}. If the second one was charged, refund it in Stripe.`);
+      }
+      await s.setJSON(`billing/${id}`, first);
+      return { sub, billing: first };
+    }
   }
   await s.setJSON(`billing/${id}`, next);
   return { sub, billing: next };
+}
+
+/**
+ * Reads the card page last opened for a hotel, and takes in the subscription if it was bought. Stripe's webhook and
+ * the way back from the page both do this too; this is for when neither reached us, so nobody is charged unseen.
+ */
+export async function readCheckout(s, id, billing, now = new Date()) {
+  const opened = await get(s, `checkout/${id}`);
+  if (!opened) return null;
+  const page = await stripe('GET', `checkout/sessions/${opened.id}`).catch((err) => { if (err.status === 404) return { status: 'expired' }; throw err; });
+  if (page.status === 'expired') await s.delete(`checkout/${id}`);
+  const got = page.status === 'complete' && page.subscription && page.subscription !== billing?.subscription ? await syncBilling(s, page.subscription, now) : null;
+  return { page, got };
+}
+
+/** Ends a subscription, and any other Stripe has for the same person and hotel, when what's paid for runs out. A failed payment has nothing left to run out, so that ends now. */
+export async function cancelBilling(s, id, billing, now = new Date()) {
+  const end = (x) => (['past_due', 'unpaid'].includes(x.status) ? stripe('DELETE', `subscriptions/${x.id}`) : stripe('POST', `subscriptions/${x.id}`, { cancel_at_period_end: true }));
+  await end({ id: billing.subscription, status: billing.status });
+  const others = await stripe('GET', 'subscriptions/search', { query: `metadata['pro']:'${id}'` }).catch(() => ({ data: [] }));
+  for (const x of others.data) if (x.id !== billing.subscription && RUNNING.includes(x.status)) await end(x);
+  return syncBilling(s, billing.subscription, now);
+}
+
+/** Undoes a planned cancellation, whichever way Stripe holds it: it takes only one of the two at a time. */
+export async function resumeBilling(s, billing, now = new Date()) {
+  const path = `subscriptions/${billing.subscription}`;
+  const got = await stripe('GET', path);
+  await stripe('POST', path, got.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: '' });
+  return syncBilling(s, billing.subscription, now);
 }
 
 // ---------- mail ----------
@@ -188,27 +261,35 @@ export async function deliver(settings, sub, mail, { stop = '', once = '' } = {}
 }
 
 /** Sends a notice once. `about` tells two of the same kind apart (the date a trial ends, the invoice that failed). */
-export async function notify(s, settings, sub, kind, { date = null, about = '', now = new Date() } = {}) {
+export async function notify(s, settings, sub, kind, { date = null, about = '', now = new Date(), ...more } = {}) {
   const key = `${settings.live ? 'note' : 'test-note'}/${sub.id}/${kind}${about ? `-${about}` : ''}`;
   if (await get(s, key)) return false;
-  const ok = await deliver(settings, sub, noticeEmail(kind, { sub, date, ...frame(sub, { live: settings.live }) }), { once: `pro-${key}` });
+  const ok = await deliver(settings, sub, noticeEmail(kind, { sub, date, ...more, ...frame(sub, { live: settings.live }) }), { once: `pro-${key}` });
   if (ok) await s.setJSON(key, { at: now.toISOString(), live: settings.live });
   return ok;
+}
+
+/** Tells them a card was saved, or that it was charged. With `origin`, also starts a check, for someone back after a gap. */
+export async function cardSaved(s, settings, { sub, billing }, origin = '') {
+  const at = standing(sub, billing);
+  if (!at.card || !at.access) return;
+  const told = await notify(s, settings, sub, 'card-saved', { date: at.until, about: billing.subscription, charged: at.state === 'paid' });
+  if (told && origin) await trigger('pro-run-background', { only: sub.id }, origin);
 }
 
 /** The notices one subscription is due today: the trial's end two weeks ahead, and the day after it ended. */
 export async function dueNotices(s, settings, { sub, billing }, now = new Date()) {
   const st = standing(sub, billing, now);
   const left = st.until ? Date.parse(st.until) - now.getTime() : null;
+  const cards = !!cardsFor(sub.email, settings);
   if (st.state === 'trial' && !(st.card && st.ending) && left <= NOTICE_DAYS * DAY) {
-    if (!st.card && !cardsFor(sub.email, settings)) {
+    if (!st.card && !cards) {
       const key = `note/${sub.id}/no-cards`;
       if (!(await get(s, key)) && await team(`Pro trial ending with no way to pay: ${sub.hotel}`, `The trial for ${sub.hotel} (${sub.email}) ends on ${dayOf(new Date(st.until))}, and live cards are off. Turn them on in /admin.`)) await s.setJSON(key, { at: now.toISOString() });
-      return;
     }
-    await notify(s, settings, sub, st.card ? 'trial-card' : 'trial-no-card', { date: st.until, about: dayOf(new Date(st.until)), now });
+    await notify(s, settings, sub, st.card ? 'trial-card' : 'trial-no-card', { date: st.until, about: dayOf(new Date(st.until)), cards, now });
   }
-  if (st.state === 'over' && now.getTime() - Date.parse(sub.trialEndsAt) < 7 * DAY) await notify(s, settings, sub, 'over', { now });
+  if (st.state === 'over' && now.getTime() - Date.parse(sub.trialEndsAt) < 7 * DAY) await notify(s, settings, sub, 'over', { cards, now });
 }
 
 // ---------- the weekly check ----------
@@ -248,7 +329,11 @@ async function recheck(scan, check, quote, now) {
 /** Reads one hotel and keeps the check. Returns the check, or null when there was nothing to read. */
 export async function checkHotel(s, target, { scan: scanWith = fullScan, quote = nightQuote, now = new Date() } = {}) {
   const since = new Date().toISOString();
-  const scan = await scanWith({ hotel: target.hotel, city: target.city, state: target.state }).catch(() => null);
+  // Written down first: a scan that never comes back must not hold up every hotel after it, run after run.
+  const had = await attemptFor(s, target.key);
+  const failed = { at: now.toISOString(), ok: false, fails: (had?.fails ?? 0) + 1, since: had?.fails ? had.since : now.toISOString() };
+  await s.setJSON(`attempt/${target.key}`, { ...failed, why: 'running' });
+  const scan = await scanWith({ hotel: target.hotel, city: target.city, state: target.state, pid: target.pid ?? '' }).catch(() => null);
   await finishScan(target, scan);
   const first = checkOf(scan, now);
   const { check, searches: more } = first ? await recheck(scan, first, quote, now) : { check: null, searches: 0 };
@@ -257,7 +342,7 @@ export async function checkHotel(s, target, { scan: scanWith = fullScan, quote =
   await s.setJSON(`spend/${dayOf(now).slice(0, 7)}/${dayOf(now).slice(8)}-${randomId()}_${searches}_${Math.round(usd * 1000)}`, { hotel: target.key });
   if (check) await s.setJSON(`check/${target.key}/${dayOf(now)}`, check);
   const why = check ? '' : scan?.identity?.status === 'conflict' ? 'conflict' : scan?.refused || scan?.limited ? 'limited' : 'not-found';
-  await s.setJSON(`attempt/${target.key}`, { at: now.toISOString(), ok: !!check, why });
+  await s.setJSON(`attempt/${target.key}`, check ? { at: now.toISOString(), ok: true, why: '' } : { ...failed, why });
   return check;
 }
 
@@ -280,6 +365,14 @@ export async function alertFor(s, settings, { sub, billing }, checks, now = new 
   return sent;
 }
 
+/** After a second failed check in a row, says so to the subscriber and the team. Once for each run of failures. */
+async function failing(s, settings, sub, tried, now) {
+  if (!tried || tried.ok || tried.fails < 2) return;
+  if (await notify(s, settings, sub, 'unread', { date: tried.since, about: tried.since.slice(0, 10), conflict: tried.why === 'conflict', now })) {
+    await team(`Pro can’t read ${sub.hotel}`, `${tried.fails} checks in a row have failed for ${sub.hotel}, ${sub.city} (${sub.email}): ${tried.why}. If they pay, fix it or refund them.`);
+  }
+}
+
 /**
  * The daily run: payment news Stripe couldn't deliver, the notices, the hotels due a check, then the alerts. Everything
  * it does is marked as it goes, so a run cut short carries on where it stopped. `only` is one subscription's id: the
@@ -296,9 +389,16 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
   if (!only) {
     subs = await Promise.all(subs.map(async (x) => {
       const same = x.billing && x.billing.live === (keyMode() === 'live');
-      if (!keyMode() || !same || ['canceled', 'incomplete_expired'].includes(x.billing.status)) return x;
-      const got = await syncBilling(s, x.billing.subscription, now).catch(() => null);
-      return got ? { ...x, billing: got.billing } : x;
+      if (!keyMode()) return x;
+      const over = !same || ['canceled', 'incomplete_expired'].includes(x.billing.status);
+      const got = over ? null : await syncBilling(s, x.billing.subscription, now).catch(() => null);
+      const next = got ? { ...x, billing: got.billing } : x;
+      if (standing(next.sub, next.billing, now).card) return next;
+      // No card that we know of: was one saved on a page whose news never reached us?
+      const late = (await readCheckout(s, x.sub.id, next.billing, now).catch(() => null))?.got;
+      if (!late) return next;
+      await cardSaved(s, settings, late);
+      return { ...x, billing: late.billing };
     }));
     for (const x of subs) await dueNotices(s, settings, x, now).catch((err) => console.error(`pro notice: ${String(err?.message ?? err).slice(0, 200)}`));
   }
@@ -312,7 +412,7 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
   for (const key of order) {
     const [checks, tried] = await Promise.all([checksFor(s, key), attemptFor(s, key)]);
     const due = !checks[0] || now.getTime() - Date.parse(checks[0].at) >= EVERY;
-    const resting = tried && !tried.ok && now.getTime() - Date.parse(tried.at) < RETRY;
+    const resting = tried && !tried.ok && now.getTime() - Date.parse(tried.at) < (tried.fails > MAX_QUICK ? EVERY : RETRY);
     if (due && !resting && (scan || hasKey())) {
       if (Date.now() - started > deadlineMs) { out.paused = true; break; }
       if ((await spentIn(s, month)).usd + worst > settings.capUsd) out.capped = true;
@@ -322,7 +422,9 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
         if (got) { out.checked += 1; checks.unshift(got); } else out.failed += 1;
       }
     }
+    const last = await attemptFor(s, key);
     for (const x of watching.filter((w) => w.sub.key === key)) {
+      await failing(s, settings, x.sub, last, now).catch((err) => console.error(`pro notice: ${String(err?.message ?? err).slice(0, 200)}`));
       if (await alertFor(s, settings, x, checks, now).catch((err) => { console.error(`pro alert: ${String(err?.message ?? err).slice(0, 200)}`); return false; })) {
         out.alerts += 1;
         await new Promise((r) => { setTimeout(r, scan ? 0 : 600); }); // Resend allows about two sends a second
@@ -333,5 +435,6 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
     const key = `note/cap/${dayOf(now)}`;
     if (!(await get(s, key)) && await team('Pro checks stopped at the spend cap', `This month’s Pro checks reached the $${settings.capUsd} cap, so some hotels weren’t checked. Raise it in /admin.`)) await s.setJSON(key, { at: now.toISOString() });
   }
+  if (!only && !out.paused) await s.setJSON('run', { at: new Date().toISOString(), ...out });
   return out;
 }

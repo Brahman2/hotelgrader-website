@@ -9,7 +9,7 @@ interface Props {
   inputId?: string;
   autoFocus?: boolean;
   /** Takes the hotel instead of opening its report card. */
-  onPick?: (t: { hotel: string; city: string; state: string }) => void;
+  onPick?: (t: { hotel: string; city: string; state: string; pid: string }) => void;
   action?: string;
 }
 
@@ -32,7 +32,7 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false, 
     setValue(s.name);
     setOpen(false);
     const { city, state } = parsePlace(s);
-    if (onPick) return onPick({ hotel: s.name, city, state });
+    if (onPick) return onPick({ hotel: s.name, city, state, pid: s.place_id });
     window.location.href = gradeUrl(s.name, city, state, s.place_id);
   };
 

@@ -87,39 +87,46 @@ const terms = (date) => `$${PRICE_USD} a month from ${longDay(date)}, plus any t
 export const NOTICES = {
   welcome: ({ hotel, date }) => ({
     subject: `Pro is watching ${hotel}`, title: 'Your free trial has started',
-    intro: `we’re reading ${hotel} now, and we’ll check it again every week.`,
+    intro: `we’re watching ${hotel} from today, and we’ll check it every week. Your Pro page has each check.`,
     blocks: [
       { head: 'What you’ll hear from us', lines: ['An email when Booking.com, Expedia or Priceline sells below your own site, or a hotel you compete with passes you on Google, with what to do about it. A quiet week means no email.'] },
       { head: 'What it costs', lines: [`Nothing until ${longDay(date)}. We don’t have a card for you, so nothing can be charged. To keep Pro after that, add a card: it’s $${PRICE_USD} a month until you cancel.`] },
     ],
   }),
-  'card-saved': ({ hotel, date }) => ({
-    subject: `Card saved for ${hotel}`, title: 'Your card is saved',
-    intro: `Pro will carry on for ${hotel}.`,
-    blocks: [{ head: 'What you agreed to', lines: [terms(date)] }],
+  // `charged` is true when there was no free time left, so the first month was paid today.
+  'card-saved': ({ hotel, date, charged }) => ({
+    subject: `${charged ? 'Pro is on' : 'Card saved'} for ${hotel}`, title: charged ? 'You’re on Pro' : 'Your card is saved',
+    intro: charged ? `your card was charged $${PRICE_USD} today for Pro at ${hotel}.` : `Pro will carry on for ${hotel}.`,
+    blocks: [{ head: 'What you agreed to', lines: [charged ? `$${PRICE_USD} a month, plus any tax that applies, until you cancel. The next charge is on ${longDay(date)}. ${CANCEL}` : terms(date)] }],
   }),
   'trial-card': ({ hotel, date }) => ({
     subject: `Your free trial ends ${shortDay(date)}`, title: `Your first charge is on ${longDay(date)}`,
     intro: `your free trial of Pro for ${hotel} ends on ${longDay(date)}, and your card will be charged then.`,
     blocks: [{ head: 'What happens next', lines: [terms(date), `Cancel before ${longDay(date)} and you won’t be charged.`] }],
   }),
-  'trial-no-card': ({ hotel, date }) => ({
+  // `cards` is false while we aren't taking them, so nobody is told to add one they can't.
+  'trial-no-card': ({ hotel, date, cards = true }) => ({
     subject: `Your free trial ends ${shortDay(date)}`, title: `Your free trial ends on ${longDay(date)}`,
-    intro: `the weekly checks on ${hotel} stop on ${longDay(date)} unless you add a card.`,
-    blocks: [{ head: 'Your choice', lines: [`To keep going, add a card: $${PRICE_USD} a month from ${longDay(date)} until you cancel.`, 'To stop, do nothing. We have no card for you, so nothing will be charged.'] }],
+    intro: `the weekly checks on ${hotel} stop on ${longDay(date)}${cards ? ' unless you add a card' : ''}.`,
+    blocks: [!cards ? { head: 'If you’d like to keep it', lines: ['We aren’t taking cards yet, so nothing will be charged. Reply to this email and we’ll write when we are.'] } : { head: 'Your choice', lines: [`To keep going, add a card: $${PRICE_USD} a month from ${longDay(date)} until you cancel.`, 'To stop, do nothing. We have no card for you, so nothing will be charged.'] }],
   }),
-  over: ({ hotel }) => ({
+  over: ({ hotel, cards = true }) => ({
     subject: `Pro has stopped for ${hotel}`, title: 'Your free trial is over',
     intro: `we’ve stopped the weekly checks on ${hotel}. Nothing was charged.`,
-    blocks: [{ head: 'If you want it back', lines: [`Add a card on your Pro page and the checks start again, at $${PRICE_USD} a month until you cancel. Your free report card stays free.`] }],
+    blocks: [{ head: 'If you want it back', lines: [cards ? `Add a card on your Pro page and the checks start again, at $${PRICE_USD} a month until you cancel. Your free report card stays free.` : 'Reply to this email and we’ll write when we’re taking cards. Your free report card stays free.'] }],
+  }),
+  unread: ({ hotel, date, conflict }) => ({
+    subject: `We can’t read ${hotel}`, title: 'Your weekly check isn’t working',
+    intro: `we haven’t been able to check ${hotel} since ${longDay(date)}, so you’d get no alert if something changed.`,
+    blocks: [{ head: 'What happens next', lines: [conflict ? 'We found two different hotels under this name. Reply with your hotel’s website and address, and we’ll point the checks at the right one.' : 'We’ll keep trying, and we’ve told our team. Reply to this email if anything about your Google listing has changed.'] }],
   }),
   'payment-failed': ({ hotel }) => ({
     subject: `Payment failed for ${hotel}`, title: 'Your payment didn’t go through',
     intro: `the $${PRICE_USD} for Pro at ${hotel} was declined.`,
-    blocks: [{ head: 'What to do', lines: ['Update your card from your Pro page. We’ll keep checking your hotel while the payment is retried.'] }],
+    blocks: [{ head: 'What to do', lines: ['Update your card from your Pro page. We’ll keep checking your hotel for up to three weeks while the payment is retried.'] }],
   }),
 };
-export const noticeEmail = (kind, { sub, date, ...rest }) => compose({ ...rest, ...NOTICES[kind]({ hotel: sub.hotel, date }), hotel: sub.hotel, name: sub.name, cta: ['Open your Pro page', rest.account] });
+export const noticeEmail = (kind, { sub, date, charged, cards, conflict, ...rest }) => compose({ ...rest, ...NOTICES[kind]({ hotel: sub.hotel, date, charged, cards, conflict }), hotel: sub.hotel, name: sub.name, cta: ['Open your Pro page', rest.account] });
 
 /** A fingerprint of every template, so the admin can tell when one changed since it was approved. */
 export const PRO_TEMPLATE_VERSION = `pro-${createHash('sha256')

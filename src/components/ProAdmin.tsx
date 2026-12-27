@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { call, Row, usd } from './admin-kit';
+import { call, day, Row, usd } from './admin-kit';
 
 // HotelGrader Pro in /admin (docs/pro.md): the switches, the emails and who is on it.
 
 type Status = {
-  settings: { live: boolean; billingLive: boolean; capUsd: number; sampleSentVersion: string | null; approvedVersion: string | null };
+  settings: { live: boolean; open: boolean; billingLive: boolean; capUsd: number; sampleSentVersion: string | null; approvedVersion: string | null };
   readiness: { ready: boolean; missing: string[]; warnings: string[] };
-  templateVersion: string; stripe: '' | 'test' | 'live'; webhook: boolean; spend: { checks: number; searches: number; usd: number };
+  templateVersion: string; stripe: '' | 'test' | 'live'; webhook: boolean; lastRun: { at: string; checked: number; failed: number; alerts: number } | null; spend: { checks: number; searches: number; usd: number };
   counts: { trial: number; withCard: number; paid: number; pastDue: number; stopped: number };
   subs: { id: string; email: string; hotel: string; city: string; state: string; card: boolean; test: boolean; until: string | null }[];
 };
@@ -37,14 +37,15 @@ export default function ProAdmin() {
       {msg && <p className="text-[14px] mb-2" role="status">{msg}</p>}
       {s && (
         <>
-          <Row label="Sign-ups">{s.settings.live ? 'open' : 'closed: admins only, and every Pro email goes to the test address'}</Row>
-          <Row label="Cards">{s.settings.billingLive && s.stripe === 'live' ? 'live' : s.stripe === 'test' ? 'test cards, for admins only' : s.stripe === 'live' ? 'off (a live key is set)' : 'off (no Stripe key)'}</Row>
+          <Row label="Sign-ups">{s.settings.open ? 'open' : s.settings.live ? 'closed: no new trials. People already on Pro carry on' : 'closed: admins only, and every Pro email goes to the test address'}</Row>
+          <Row label="Cards">{s.settings.live && s.settings.billingLive && s.stripe === 'live' ? 'live' : s.stripe === 'test' ? 'test cards, for admins only' : s.stripe === 'live' ? 'off (a live key is set)' : 'off (no Stripe key)'}</Row>
           <Row label="Stripe webhook">{s.webhook ? 'set' : 'not set'}</Row>
           <Row label="Emails">{s.settings.approvedVersion === s.templateVersion ? 'approved' : s.settings.sampleSentVersion === s.templateVersion ? 'sent to you, not approved' : 'not sent to you yet'}</Row>
           <Row label="On trial">{s.counts.trial}</Row>
           <Row label="With a live card">{s.counts.withCard}</Row>
           <Row label="Paying">{s.counts.paid}{s.counts.pastDue ? `, and ${s.counts.pastDue} with a failed payment` : ''}</Row>
           <Row label="Stopped">{s.counts.stopped}</Row>
+          <Row label="Last daily run">{s.lastRun ? `${day(s.lastRun.at)}: ${s.lastRun.checked} checked, ${s.lastRun.failed} failed, ${s.lastRun.alerts} alerts` : 'not yet'}</Row>
           <Row label="Checks this month">{s.spend.checks} run, {s.spend.searches} searches, {usd(s.spend.usd)} of {usd(s.settings.capUsd)}</Row>
           {[...s.readiness.missing.map((m) => `Before it can open: ${m}.`), ...s.readiness.warnings].map((m) => <p key={m} className="text-[13px] text-ink-60 mt-2">{m}</p>)}
 
@@ -53,8 +54,8 @@ export default function ProAdmin() {
             <button className="btn" disabled={busy} onClick={() => act('pro-sample', {}, 'Sent to the test address.')}>send them to the test address</button>
             <button className="btn" disabled={busy} onClick={() => act('pro-approve', {}, 'Emails approved.')}>approve the emails</button>
             <button className="btn" disabled={busy} onClick={() => act('pro-run', {}, 'Run started. Only hotels due a check are read.')}>run now</button>
-            {s.settings.live
-              ? <button className="btn" disabled={busy} onClick={() => { if (confirm('Close sign-ups? Until you open them again, every Pro email goes to the test address, including alerts and charge notices for people who pay.')) void act('pro-live', { on: false }, 'Closed.'); }}>close sign-ups</button>
+            {s.settings.open
+              ? <button className="btn" disabled={busy} onClick={() => { if (confirm('Close sign-ups? No new trials can start. People already on Pro keep their checks, emails and billing.')) void act('pro-live', { on: false }, 'Closed.'); }}>close sign-ups</button>
               : <button className="btn" disabled={busy} onClick={() => { if (confirm('Open Pro? Anyone can start a trial, and Pro emails go to the people who signed up.')) void act('pro-live', { on: true }, 'Pro is open.'); }}>open sign-ups</button>}
             {s.settings.billingLive
               ? <button className="btn" disabled={busy} onClick={() => act('pro-billing', { on: false }, 'New cards are off. Cards already saved are still charged.')}>stop taking cards</button>

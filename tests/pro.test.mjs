@@ -12,8 +12,8 @@ import { billingOf, eventFrom, formOf, keyMode } from '../netlify/lib/stripe.mjs
 import { NOTICES, noticeEmail, PRO_TEMPLATE_VERSION } from '../netlify/lib/pro-email.mjs';
 import { samples } from '../netlify/lib/pro-admin.mjs';
 import {
-  cardsFor, DEFAULTS, dueNotices, erasePro, frame, getBilling, getSettings, getSub, openStore, readiness, runPro, saveSettings,
-  spentIn, standing, startTrial, subId, updateSub,
+  cancelBilling, cardsFor, DEFAULTS, dueNotices, erasePro, frame, getBilling, getSettings, getSub, openStore, readiness, runPro, saveSettings,
+  endTrial, markFix, marksOf, readCheckout, resumeBilling, spentIn, standing, startTrial, stopAlerts, subId, syncBilling,
 } from '../netlify/lib/pro.mjs';
 import pro from '../netlify/functions/pro.mjs';
 import webhook from '../netlify/functions/stripe-webhook.mjs';
@@ -111,7 +111,7 @@ test('only a stay both readings agree on is kept, at the newer price', () => {
 
 test('a pass needs an earlier reading that was level or behind', () => {
   const own = (rating, reviews) => ({ token: 'me', name: 'Me', rating, reviews });
-  const at = (o, r, area = []) => ({ own: o, rivals: r, area });
+  const at = (o, r, area = []) => ({ at: NOW.toISOString(), own: o, rivals: r, area });
   const r = (token, rating, reviews) => ({ token, name: token, rating, reviews });
   assert.deepEqual(passesBetween(at(own(4.4, 100), [r('a', 4.4, 50)]), at(own(4.4, 100), [r('a', 4.5, 50)])).map((p) => [p.name, p.on]), [['a', 'rating']]);
   assert.deepEqual(passesBetween(at(own(4.4, 100), [r('a', 4.0, 99)]), at(own(4.4, 101), [r('a', 4.0, 120)])).map((p) => p.on), ['reviews']);
@@ -120,6 +120,7 @@ test('a pass needs an earlier reading that was level or behind', () => {
   assert.equal(passesBetween(at(own(4.4, 100), [], [r('b', 4.2, 9)]), at(own(4.4, 100), [r('b', 4.5, 9)])).length, 1); // was in the area list
   assert.deepEqual(passesBetween(at(own(4.4, 100), [r('a', 4.4, 50)]), at({ ...own(4.4, 100), token: 'other' }, [r('a', 4.5, 50)])), []); // another listing
   assert.deepEqual(passesBetween(at(own(null, null), [r('a', 4.4, 50)]), at(own(4.4, 100), [r('a', 4.5, 500)])), []);
+  assert.deepEqual(passesBetween({ ...at(own(4.4, 100), [r('a', 4.4, 50)]), at: plus(-60).toISOString() }, at(own(4.4, 100), [r('a', 4.5, 50)])), []); // months ago
   assert.deepEqual(passesBetween(undefined, at(own(4.4, 1), [])), []);
 });
 
@@ -140,7 +141,7 @@ test('the fix list holds what they say against what the checks see', () => {
 
 test('access follows the trial, then Stripe', () => {
   const sub = { trialEndsAt: plus(10).toISOString(), cancelledAt: null };
-  const b = (status, over = {}) => ({ status, ending: false, periodEnd: plus(30).toISOString(), endsAt: plus(30).toISOString(), ...over });
+  const b = (status, over = {}) => ({ status, ending: false, periodStart: NOW.toISOString(), periodEnd: plus(30).toISOString(), endsAt: plus(30).toISOString(), ...over });
   const at = (s, billing, now = NOW) => { const x = standing(s, billing, now); return [x.access, x.card, x.state]; };
   assert.deepEqual(at(sub, null), [true, false, 'trial']);
   assert.deepEqual(at(sub, null, plus(10)), [false, false, 'over']);
@@ -149,7 +150,10 @@ test('access follows the trial, then Stripe', () => {
   assert.deepEqual(at(sub, b('trialing')), [true, true, 'trial']);
   assert.deepEqual(at(sub, b('active'), plus(20)), [true, true, 'paid']);
   assert.deepEqual(at(sub, b('past_due'), plus(20)), [true, true, 'past-due']);
-  for (const s of ['canceled', 'unpaid', 'incomplete', 'incomplete_expired', 'paused']) assert.equal(at(sub, b(s), plus(20))[0], false, s);
+  assert.deepEqual(at(sub, b('past_due'), plus(22)), [false, true, 'past-due']); // three weeks unpaid: no checks, but still theirs to cancel
+  assert.deepEqual(at(sub, b('unpaid'), plus(20)), [false, true, 'past-due']);
+  assert.deepEqual(at(sub, b('active'), plus(38)), [false, false, 'cancelled']); // a week past its end and Stripe never said it renewed
+  for (const s of ['canceled', 'incomplete', 'incomplete_expired', 'paused']) assert.equal(at(sub, b(s), plus(20))[0], false, s);
   assert.deepEqual(at(sub, b('incomplete')), [true, false, 'trial']); // a first payment that failed doesn't end the free trial
 });
 
@@ -157,15 +161,15 @@ test('a trial is given once for an address and a hotel', async () => {
   const s = memory();
   const one = await startTrial(s, { email: 'gm@example.com', name: 'Gem', ...HOTEL }, NOW);
   assert.equal(one.sub.trialEndsAt, plus(90).toISOString());
-  await updateSub(s, one.sub.id, { cancelledAt: NOW.toISOString() });
+  await endTrial(s, one.sub.id, true);
   const two = await startTrial(s, { email: 'gm@example.com', name: 'Gem', hotel: 'example house', city: 'Honolulu', state: 'HI' }, plus(80));
   assert.equal(two.fresh, false);
   assert.equal(two.sub.trialEndsAt, one.sub.trialEndsAt);
-  assert.equal(two.sub.cancelledAt, NOW.toISOString());
+  assert.ok(two.sub.cancelledAt);
 });
 
 test('test cards are never open to the public on the live site, and live ones need the switch', () => {
-  const on = { ...DEFAULTS, billingLive: true };
+  const on = { ...DEFAULTS, live: true, billingLive: true };
   assert.equal(cardsFor('gm@example.com', on), '');
   assert.equal(cardsFor('Boss@example.com', DEFAULTS), 'test');
   process.env.CONTEXT = 'deploy-preview';
@@ -188,11 +192,13 @@ test('it can’t open without a postal address, a test address and approved emai
 
 // ---------- the weekly run ----------
 
-async function withSub(over = {}, settings = { live: true }) {
+/** Moves a trial's end, the way time would. */
+const setEnd = async (s, id, days) => s.setJSON(`sub/${id}`, { ...(await s.get(`sub/${id}`, { type: 'json' })), trialEndsAt: new Date(Date.now() + days * DAY).toISOString() });
+
+async function withSub(settings = { live: true, open: true }) {
   const s = memory();
   await saveSettings(s, settings);
   const { sub } = await startTrial(s, { email: 'gm@example.com', name: 'Gem', ...HOTEL }, NOW);
-  if (Object.keys(over).length) await updateSub(s, sub.id, over);
   return { s, sub };
 }
 const low = scanOf({ booking: 760 });
@@ -223,7 +229,7 @@ test('an undercut gone on the second reading isn’t sent, and a failed second r
 });
 
 test('until it’s live, every email goes to the test address', async () => {
-  const { s } = await withSub({}, { live: false });
+  const { s } = await withSub({ live: false });
   await run(s, low);
   assert.equal(sentTo('gm@example.com').length, 0);
   assert.match(sentTo('tester@example.com')[0].subject, /^\[TEST\]/);
@@ -236,7 +242,8 @@ test('mail that fails is tried again, and stopped alerts aren’t sent', async (
   assert.equal((await run(s, low)).alerts, 0);
   mailUp = true;
   assert.equal((await run(s, low, plus(1))).alerts, 1);
-  const off = await withSub({ alertsOff: true });
+  const off = await withSub();
+  await stopAlerts(off.s, off.sub.id, true);
   mail = [];
   assert.deepEqual([(await run(off.s, low)).checked, mail.length], [1, 0]);
 });
@@ -244,7 +251,7 @@ test('mail that fails is tried again, and stopped alerts aren’t sent', async (
 test('a finished or cancelled trial isn’t checked, and a scan that fails is tried again the next day', async () => {
   const { s, sub } = await withSub();
   assert.equal((await run(s, low, plus(91))).checked, 0);
-  await updateSub(s, sub.id, { cancelledAt: NOW.toISOString() });
+  await endTrial(s, sub.id, true);
   assert.equal((await run(s, low)).checked, 0);
   const b = await withSub();
   assert.equal((await run(b.s, { base: null, limited: 'day' })).failed, 1);
@@ -291,7 +298,7 @@ test('a carded trial and an uncarded one each get one notice, 14 days ahead', as
   await dueNotices(s, settings, { sub, billing: null }, plus(77));
   assert.equal(mail.length, 1);
   assert.match(mail[0].text, /We have no card for you, so nothing will be charged/);
-  const billing = billingOf(stripeSub(sub.id), NOW);
+  const billing = billingOf(stripeSub(sub.id, { livemode: true }), NOW);
   await dueNotices(s, settings, { sub, billing }, plus(78));
   assert.match(mail[1].text, /\$199 a month from March 28, 2027.*cancel online/is);
   await dueNotices(s, settings, { sub, billing: { ...billing, ending: true } }, plus(79));
@@ -332,6 +339,85 @@ test('a webhook counts only when Stripe signed it in the last five minutes', () 
 test('a form is written the way Stripe reads it', () => {
   assert.deepEqual(formOf({ a: { b: [{ c: 1 }], d: true }, e: null, f: 'x' }), [['a[b][0][c]', '1'], ['a[d]', 'true'], ['f', 'x']]);
   assert.deepEqual(['sk_live_1', 'rk_test_1', 'pk_live_1', '', undefined].map((k) => keyMode(k ?? '')), ['live', 'test', '', '', '']);
+});
+
+test('a card saved while nobody was listening is found by the daily run', async () => {
+  const { s, sub } = await withSub();
+  await s.setJSON(`checkout/${sub.id}`, { id: 'cs_9' });
+  stripeAnswers = { 'GET checkout/sessions/cs_9': { id: 'cs_9', status: 'complete', subscription: 'sub_1' }, 'GET subscriptions/sub_1': stripeSub(sub.id, { status: 'active', items: { data: [{ current_period_start: plus(91).getTime() / 1000, current_period_end: plus(121).getTime() / 1000 }] } }) };
+  assert.equal((await run(s, scanOf(), plus(92))).checked, 1);
+  assert.equal((await getBilling(s, sub.id)).status, 'active');
+  const got = sentTo('gm@example.com');
+  assert.deepEqual(got.map((m) => m.subject), ['Pro is on for Example House']);
+  assert.match(got[0].text, /charged \$199 today.*next charge is on April 28, 2027/is);
+  // An expired page is forgotten, so it isn't asked about every day.
+  await s.setJSON(`checkout/${sub.id}`, { id: 'cs_8' });
+  stripeAnswers = { 'GET checkout/sessions/cs_8': { id: 'cs_8', status: 'expired' } };
+  await readCheckout(s, sub.id, null, NOW);
+  assert.equal(s.keys('checkout/').length, 0);
+});
+
+test('a test card stops counting once the key is live, and a real one can take its place', async () => {
+  const { s, sub } = await withSub();
+  await s.setJSON(`billing/${sub.id}`, billingOf(stripeSub(sub.id, { id: 'sub_t' }), NOW));
+  const at = async () => { const x = standing(sub, await getBilling(s, sub.id), plus(5)); return [x.access, x.card]; };
+  assert.deepEqual(await at(), [true, true]);
+  process.env.STRIPE_SECRET_KEY = 'sk_live_x';
+  assert.deepEqual(await at(), [true, false]);
+  stripeAnswers = { 'GET subscriptions/sub_1': stripeSub(sub.id, { livemode: true }) };
+  await syncBilling(s, 'sub_1', NOW);
+  assert.equal((await getBilling(s, sub.id)).subscription, 'sub_1');
+});
+
+test('closing sign-ups after opening leaves the people on it alone', async () => {
+  const { s } = await withSub({ live: true, open: false });
+  assert.equal((await run(s, low)).alerts, 1);
+  assert.equal(sentTo('gm@example.com').length, 1);
+});
+
+test('a hotel that can’t be read is retried twice, then weekly, and they’re told', async () => {
+  const { s } = await withSub();
+  let scans = 0;
+  for (let d = 0; d < 21; d += 1) await runPro({ store: s, now: plus(d), scan: async () => { scans += 1; return { base: null, identity: { status: 'conflict' } }; }, quote: async () => ({ ok: false }) });
+  assert.equal(scans, 5); // days 0, 1, 2, 9 and 16
+  assert.deepEqual(sentTo('gm@example.com').map((m) => m.subject), ['We can’t read Example House']);
+  assert.equal(sentTo('team@example.com').length, 1);
+});
+
+test('a scan that never comes back doesn’t hold up the next run', async () => {
+  const { s, sub } = await withSub();
+  void runPro({ store: s, now: NOW, scan: () => new Promise(() => {}), quote: async () => ({}) });
+  await new Promise((r) => { setTimeout(r, 20); });
+  assert.equal((await s.get(`attempt/${sub.key}`)).why, 'running');
+  assert.equal((await run(s, low)).checked, 0);
+});
+
+test('while cards are off nobody is told to add one', async () => {
+  const { s, sub } = await withSub();
+  process.env.STRIPE_SECRET_KEY = '';
+  await dueNotices(s, { ...DEFAULTS, live: true }, { sub, billing: null }, plus(77));
+  await dueNotices(s, { ...DEFAULTS, live: true }, { sub, billing: null }, plus(91));
+  const got = sentTo('gm@example.com');
+  assert.equal(got.length, 2);
+  for (const m of got) assert.ok(!/add a card/i.test(m.text) && /taking cards/.test(m.text), m.text);
+});
+
+test('cancelling ends every subscription for that hotel, and resuming undoes it the way Stripe holds it', async () => {
+  const { s, sub } = await withSub();
+  await s.setJSON(`billing/${sub.id}`, billingOf(stripeSub(sub.id), NOW));
+  const at = stripeSub(sub.id, { cancel_at: plus(90).getTime() / 1000 });
+  stripeAnswers = { 'GET subscriptions/sub_1': at, 'POST subscriptions/sub_1': {}, 'POST subscriptions/sub_2': {}, 'GET subscriptions/search': { data: [at, stripeSub(sub.id, { id: 'sub_2', status: 'active' })] } };
+  await cancelBilling(s, sub.id, await getBilling(s, sub.id), NOW);
+  assert.deepEqual(stripeCalls.filter((c) => c.call.startsWith('POST')).map((c) => [c.call, c.form.cancel_at_period_end]), [['POST subscriptions/sub_1', 'true'], ['POST subscriptions/sub_2', 'true']]);
+  assert.equal((await getBilling(s, sub.id)).ending, true);
+  await resumeBilling(s, await getBilling(s, sub.id), NOW);
+  assert.deepEqual(stripeCalls.filter((c) => c.call.startsWith('POST')).at(-1).form, { cancel_at: '' });
+});
+
+test('two fixes ticked at once are both kept', async () => {
+  const s = memory();
+  await Promise.all(['a', 'Booking.com/x'].map((id) => markFix(s, 'p/h', { id, title: id, check: 'c' }, 'done')));
+  assert.deepEqual(Object.keys(await marksOf(s, 'p/h')).sort(), ['Booking.com/x', 'a']);
 });
 
 // ---------- the emails ----------
@@ -392,7 +478,7 @@ test('a code is judged a few times only, and a session can’t be made up or mov
 
 test('one subscriber can’t reach another’s hotel', async () => {
   const s = await openStore();
-  await saveSettings(s, { live: true });
+  await saveSettings(s, { live: true, open: true });
   const a = await signIn('a@example.com');
   const b = await signIn('b@example.com');
   const { hotels: [h] } = await post({ action: 'start', name: 'A', ...HOTEL }, a.session);
@@ -428,11 +514,11 @@ test('a card page keeps the rest of the trial free, and an older one is closed f
   await post({ action: 'checkout', key: h.key }, session);
   assert.ok(stripeCalls.some((c) => c.call === 'POST checkout/sessions/cs_1/expire'));
   // The trial's last day: Stripe wants 48 hours at least.
-  await updateSub(await openStore(), id, { trialEndsAt: new Date(Date.now() + DAY).toISOString() });
+  await setEnd(await openStore(), id, 1);
   await post({ action: 'checkout', key: h.key }, session);
   assert.ok(Number(stripeCalls.filter((c) => c.call === 'POST checkout/sessions').at(-1).form['subscription_data[trial_end]']) * 1000 > Date.now() + 2 * DAY);
   // After it: no free days left.
-  await updateSub(await openStore(), id, { trialEndsAt: new Date(Date.now() - DAY).toISOString() });
+  await setEnd(await openStore(), id, -1);
   await post({ action: 'checkout', key: h.key }, session);
   assert.equal(stripeCalls.filter((c) => c.call === 'POST checkout/sessions').at(-1).form['subscription_data[trial_end]'], undefined);
   // A price that isn't the one on the page is refused.
@@ -473,9 +559,11 @@ test('the webhook keeps what Stripe says now, not what the event said, and cance
   assert.equal((await getBilling(s, id)).ending, true);
   // A second subscription while the first runs doesn't replace it, and the team hears.
   stripeAnswers['GET subscriptions/sub_2'] = live({ id: 'sub_2' });
+  stripeAnswers['DELETE subscriptions/sub_2'] = {};
   await hook({ type: 'customer.subscription.created', data: { object: { id: 'sub_2' } } });
   assert.equal((await getBilling(s, id)).subscription, 'sub_1');
-  assert.match(sentTo('team@example.com').at(-1).subject, /^Two Pro subscriptions/);
+  assert.ok(stripeCalls.some((c) => c.call === 'DELETE subscriptions/sub_2'));
+  assert.match(sentTo('team@example.com').at(-1).subject, /^Second Pro subscription ended/);
   // A live event against a test key is ignored.
   assert.equal(await hook({ ...done, livemode: true }), 200);
 });

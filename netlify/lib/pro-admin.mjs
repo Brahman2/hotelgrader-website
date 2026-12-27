@@ -37,7 +37,7 @@ export async function proAdmin(action, body, who, origin) {
     const subs = (await listSubs(s)).map(({ sub, billing }) => ({ sub, at: standing(sub, billing), test: !!billing && !billing.live }));
     const count = (f) => subs.filter(f).length;
     return json(200, {
-      settings, readiness: readiness(settings), templateVersion: PRO_TEMPLATE_VERSION, stripe: keyMode(), webhook: !!process.env.STRIPE_WEBHOOK_SECRET, spend: await spentIn(s, month),
+      settings, readiness: readiness(settings), templateVersion: PRO_TEMPLATE_VERSION, stripe: keyMode(), webhook: !!process.env.STRIPE_WEBHOOK_SECRET, lastRun: await s.get('run', { type: 'json' }), spend: await spentIn(s, month),
       counts: { trial: count((x) => x.at.state === 'trial'), withCard: count((x) => x.at.card && !x.test), paid: count((x) => x.at.state === 'paid' && !x.test), pastDue: count((x) => x.at.state === 'past-due'), stopped: count((x) => !x.at.access) },
       subs: subs.sort((a, b) => (a.sub.createdAt < b.sub.createdAt ? 1 : -1)).slice(0, 100).map(({ sub, at, test }) => ({ id: sub.id, email: sub.email, hotel: sub.hotel, city: sub.city, state: at.state, card: at.card, test, until: at.until })),
     });
@@ -64,12 +64,13 @@ export async function proAdmin(action, body, who, origin) {
   if (action === 'pro-live') {
     const ready = readiness(settings);
     if (body.on === true && !ready.ready) return json(409, { error: `Not ready: ${ready.missing.join('; ')}.` });
-    return json(200, { settings: await saveSettings(s, { live: body.on === true }) });
+    // Closing stops new trials. `live` stays on, so the people already on Pro keep their alerts and charge notices.
+    return json(200, { settings: await saveSettings(s, body.on === true ? { live: true, open: true } : { open: false }) });
   }
   if (action === 'pro-billing') {
     // Without the webhook, a card saved in a tab that was then closed would never reach us.
     if (body.on === true && (keyMode() !== 'live' || !process.env.STRIPE_WEBHOOK_SECRET)) return json(409, { error: 'Set a live STRIPE_SECRET_KEY and its STRIPE_WEBHOOK_SECRET in Netlify first.' });
-    if (body.on === true && !settings.live) return json(409, { error: 'Take Pro live first, so the card emails reach the people paying.' });
+    if (body.on === true && !settings.live) return json(409, { error: 'Open sign-ups first, so the card emails reach the people paying.' });
     return json(200, { settings: await saveSettings(s, { billingLive: body.on === true }) });
   }
   if (action === 'pro-run') {

@@ -66,6 +66,8 @@ const same = (a, b) => (a.token && b.token ? a.token === b.token : norm(a.name) 
 export function passesBetween(prev, cur) {
   // Two different Google listings behind one name: their numbers don't compare.
   if (!prev || !cur || !same(prev.own, cur.own)) return [];
+  // After a long gap, "last time" is old news.
+  if (Date.parse(cur.at) - Date.parse(prev.at) > 21 * 864e5) return [];
   const ahead = (r, p, k) => [r[k], p[k], cur.own[k], prev.own[k]].every((v) => v != null) && p[k] <= prev.own[k] && r[k] > cur.own[k];
   return cur.rivals.flatMap((r) => {
     const p = [...prev.rivals, ...prev.area].find((x) => same(x, r));

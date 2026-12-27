@@ -28,7 +28,7 @@ const PassRow = ({ p }: { p: Pass }) => (
 
 function planLine({ standing: s }: Hotel, price: number): string {
   const day = s.until ? longDay(s.until) : '';
-  if (s.state === 'past-due') return 'Your last payment didn’t go through. Update your card and we’ll carry on.';
+  if (s.state === 'past-due') return 'Your last payment didn’t go through. Update your card and we’ll carry on. We check your hotel for up to three weeks while it’s retried.';
   if (s.state === 'paid') return s.ending ? `Cancelled. Checks and alerts run until ${day}, and you won’t be charged again.` : `$${price} a month. Next charge ${day}.`;
   if (s.state === 'trial' && s.card) return s.ending ? `Cancelled. Your free trial runs until ${day}, and you won’t be charged.` : `Free until ${day}, then $${price} a month until you cancel.`;
   if (s.state === 'trial') return `Free until ${day}. There’s no card on file, so nothing will be charged: checks stop then unless you add one.`;
@@ -107,7 +107,7 @@ function HotelPanel({ h, price, act, busy }: { h: Hotel; price: number; act: (ac
           {!s.card && h.cards && <button type="button" className="btn btn--primary btn--sm" disabled={busy} onClick={() => run('checkout')}>{s.state === 'trial' ? 'add a card' : `restart at $${price} a month`}</button>}
           {s.card && h.cards && <button type="button" className={`btn btn--sm ${s.state === 'past-due' ? 'btn--primary' : ''}`} disabled={busy} onClick={() => run('portal')}>card and invoices</button>}
           {(s.resumable || (s.card && s.ending)) && <button type="button" className="btn btn--sm" disabled={busy} onClick={() => run('resume')}>{s.card ? 'keep Pro' : 'carry on with the free trial'}</button>}
-          {s.access && !(s.card && s.ending) && !sure && <button type="button" className="btn btn--sm" disabled={busy} onClick={() => setSure(true)}>{s.card ? 'cancel Pro' : 'end the trial'}</button>}
+          {(s.access || s.card) && !(s.card && s.ending) && !sure && <button type="button" className="btn btn--sm" disabled={busy} onClick={() => setSure(true)}>{s.card ? 'cancel Pro' : 'end the trial'}</button>}
         </div>
         {sure && (
           <div className="mt-4 text-[14px]" role="group" aria-label="Confirm">

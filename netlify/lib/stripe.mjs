@@ -67,12 +67,13 @@ export const portalConfig = () => stripe('POST', 'billing_portal/configurations'
 
 /** What we keep of a subscription. The period's end sits on its item. */
 export function billingOf(sub, now = new Date()) {
-  const end = sub.items?.data?.[0]?.current_period_end ?? null;
+  const item = sub.items?.data?.[0];
+  const end = item?.current_period_end ?? null;
   const iso = (s) => (s ? new Date(s * 1000).toISOString() : null);
   return {
     subscription: sub.id, customer: typeof sub.customer === 'string' ? sub.customer : sub.customer?.id ?? '', status: sub.status, live: sub.livemode === true,
     // Stripe can hold a planned cancellation either way.
-    ending: sub.cancel_at_period_end === true || !!sub.cancel_at, endsAt: iso(sub.cancel_at ?? end), periodEnd: iso(end), syncedAt: now.toISOString(),
+    ending: sub.cancel_at_period_end === true || !!sub.cancel_at, endsAt: iso(sub.cancel_at ?? end), periodStart: iso(item?.current_period_start), periodEnd: iso(end), syncedAt: now.toISOString(),
   };
 }
 

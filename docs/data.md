@@ -15,7 +15,7 @@ None of this reaches a grade. Scoring reads only what was observed about the hot
 | `contacts` | A hash of the email address | Name, email, country, up to 5 hotels, consent, unsubscribed | Until deleted |
 | `monthly` | `settings`, `rescan-<YYYY-MM>`, `send-<YYYY-MM>` | The monthly program's settings, each re-scan's cost, and who each issue went to | Until deleted |
 | `monthly-snapshots` | `<scan key>/<YYYY-MM>` or `<scan key>/unlock-<YYYY-MM-DD>` | A hotel's grade, its fixes and a few figures, for "what's changed" in the monthly email | Until deleted |
-| `pro-v1` | `sub/`, `billing/`, `fixes/`, `note/`, `checkout/` then `<person>/<hotel>` | HotelGrader Pro subscribers: name, email, hotel, trial dates, what Stripe says about the subscription, their fix list and the notices sent (see `pro.md`). `<person>` is a hash of the email address | Until deleted |
+| `pro-v1` | `sub/`, `billing/`, `stop/`, `ended/`, `fixes/`, `note/`, `checkout/` then `<person>/<hotel>` | HotelGrader Pro subscribers: name, email, hotel, trial dates, what Stripe says about the subscription, their fix list and the notices sent (see `pro.md`). `<person>` is a hash of the email address | Until deleted |
 | `pro-v1` | `check/<scan key>/<YYYY-MM-DD>`, `sent/<person>/<hotel>/<YYYY-MM-DD>` | One weekly check of a hotel, and what it led us to send | 24 months |
 | `outreach` | `index`, `batch/<id>` | Uploaded batches and their results (see `outreach.md`) | Until deleted |
 
