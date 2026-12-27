@@ -196,3 +196,10 @@ test('a sister hotel’s page doesn’t rank for this one, and finding only sist
   const own = s(row(1, 'you', SISTER));
   assert.equal(ownResults(own, 'https://harborinn.example/', 'Harbor Inn Exampleton'), own, 'an independent’s results are left alone');
 });
+
+test('a brand’s town guide is not another hotel’s page', () => {
+  const own = 'https://www.marriott.com/en-us/hotels/abcde-harbor-inn/overview/';
+  assert.equal(samePage('https://www.marriott.com/en-us/destinations/texas/austin.mi', own, 'Harbor Inn'), null);
+  assert.equal(samePage('https://www.marriott.com/en-us/hotels/fghij-river-inn/overview/', own, 'Harbor Inn'), false);
+  assert.equal(samePage('https://www.ihg.com/miami-florida', 'https://www.ihg.com/holidayinn/hotels/us/en/exampleton/abcde/hoteldetail', 'Harbor Inn'), null);
+});

@@ -363,3 +363,28 @@ test('the crawl keeps each word on the page once, plainly spelled', async () => 
   assert.ok(['hotel', 'quillhaven', 'garden', 'river'].every((w) => said.includes(w)));
   assert.equal(new Set(said).size, said.length);
 });
+
+test('a credit link to the engine maker’s own website is not the hotel’s booking engine', async () => {
+  const credit = '<footer>Website by <a href="https://www.siteminder.com/canvas">Canvas</a> <a href="https://www.cloudbeds.com/booking-engine/">Cloudbeds</a></footer>';
+  const r = await crawl({ 'https://hotel.test.com/': html(`<form action="https://direct-book.com/properties/quaysidehoteldirect"><button>Book now</button></form>${credit}`) });
+  assert.equal(r.booking.main, 'https://direct-book.com/properties/quaysidehoteldirect');
+  assert.equal(r.booking.engine, 'SiteMinder');
+  const only = await crawl({ 'https://hotel.test.com/': html(credit) });
+  assert.equal(only.booking.engine, '');
+  assert.equal(only.booking.main, '');
+  const real = await crawl({ 'https://hotel.test.com/': html('<a href="https://hotels.cloudbeds.com/reservation/aB12cD">Book</a>') });
+  assert.equal(real.booking.engine, 'Cloudbeds');
+  const own = await crawl({ 'https://hotel.test.com/': html('<a href="https://www.siteminder.com/reservations/quayside">Book</a>') });
+  assert.equal(own.booking.engine, 'SiteMinder');
+});
+
+test('an engine’s bare front page never counts, and a link to one hotel on the maker’s site does', async () => {
+  for (const u of ['https://www.d-edge.com/', 'https://www.bookassist.org/?utm_source=hotel', 'https://roomraccoon.co.uk/', 'https://www.simplebooking.it/']) {
+    const r = await crawl({ 'https://hotel.test.com/': html(`<footer>Website by <a href="${u}">them</a></footer>`) });
+    assert.deepEqual([r.booking.engine, r.booking.main], ['', ''], u);
+  }
+  for (const [u, name] of [['https://www.freetobook.com/affiliates/reservation.php?w_id=1234', 'freetobook'], ['https://www.simplebooking.it/ibe2/hotel/1234', 'Simple Booking'], ['https://beds24.com/booking2.php?propid=1234', 'Beds24']]) {
+    const r = await crawl({ 'https://hotel.test.com/': html(`<a href="${u}">See prices</a>`) });
+    assert.equal(r.booking.engine, name, u);
+  }
+});

@@ -87,6 +87,20 @@ async function get(url, { timeout = 7000, text = true } = {}) {
 
 // Icon fonts put private characters in the text; they mean nothing outside the page.
 const tidy = (s) => String(s ?? '').replace(/[\uE000-\uF8FF]/g, '').replace(/\s+/g, ' ').trim();
+/**
+ * Booking engine makers' own websites. Hotels link to them in a footer credit ("Website by ..."), and that isn't a way
+ * to book: guests book on a separate address. Only a page under one hotel's name or number there counts.
+ */
+const VENDORS = new Set(['siteminder', 'cloudbeds', 'mews', 'littlehotelier', 'guesty', 'lodgify', 'innroad', 'roomraccoon', 'hotelrunner', 'profitroom', 'eviivo', 'freetobook', 'avvio', 'guestcentric', 'netaffinity', 'stayntouch', 'thinkreservations', 'webrezpro', 'staah', 'rmscloud', 'd-edge', 'bookassist', 'resnexus', 'synxis']);
+const HOTEL_PAGE = /\/(reservations?|properties|property|book|bookings?|hotels?|ibe|affiliates|distributor)\/[^/]+/i;
+/** Whether a link to a booking engine goes to its maker's own pages rather than to one hotel's. `u` is a parsed address. */
+function makersPage(u) {
+  const host = u.hostname.replace(/^www\./, '');
+  if (siteOf(host) !== host) return false;
+  if (VENDORS.has(host.split('.')[0])) return !HOTEL_PAGE.test(u.pathname);
+  // Any other engine's bare front page says nothing about this hotel either.
+  return u.pathname === '/' && ![...u.searchParams.keys()].some((k) => !/^utm_/i.test(k));
+}
 const abs = (href, base) => { try { return new URL(href, base).toString(); } catch { return ''; } };
 const plain = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
@@ -99,7 +113,7 @@ const engineOf = (href) => {
   // On a brand's site only the booking pages count: a link to the brand's home page isn't a way to book this hotel.
   const brand = BRAND_BOOKING.find(([re]) => re.test(host));
   if (brand) return /^book\.|\bres(erv|\.)|\/book|availab/i.test(host + u.pathname) ? brand[1] : '';
-  for (const [re, name] of ENGINES) if (re.test(host)) return name || host;
+  for (const [re, name] of ENGINES) if (re.test(host)) return name && makersPage(u) ? '' : name || host;
   return '';
 };
 /**

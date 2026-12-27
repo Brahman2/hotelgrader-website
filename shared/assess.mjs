@@ -224,9 +224,11 @@ export const parityPenalty = (c) => (c.status !== 'ota-cheaper' ? 0 : -c.diff <=
 // Metasearch sites show other sellers' prices; they don't sell rooms, so they're never counted as leakage.
 const METASEARCH = ['KAYAK', 'momondo', 'trivago', 'Tripadvisor', 'Wego', 'goseek', 'Hotelscombined', 'Skyscanner'];
 // "Expedia.com" and "Expedia" are the same channel; "Hotels.com" stays Hotels.com.
-const chanKey = (x) => norm(x).replace(/\b(com|net|ca|co|uk|au|nz|ie|deals)\b/g, '').replace(/ /g, '');
-// Expedia Group's other sites sell from the same contract. At Expedia's own rate they aren't a second leak.
-const EXPEDIA_GROUP = ['Hotels.com', 'Orbitz', 'Travelocity', 'CheapTickets', 'Hotwire', 'ebookers', 'Wotif'].map(chanKey);
+// "Expedia.mx" on a hotel anywhere is still Expedia. Only for sellers known to run a site per country: "Hotels.nl" isn't Hotels.com.
+const BY_COUNTRY = /^(expedia|booking|ebookers|lastminute|trivago|kayak|agoda|trip|tripadvisor|skyscanner|wego|momondo|bluepillow|travelmyth|edreams|opodo|hotelscombined)\.[a-z]{2,3}(\.[a-z]{2})?(?= |$)/i;
+const chanKey = (x) => norm(String(x ?? '').trim().replace(BY_COUNTRY, '$1')).replace(/\b(com|net|ca|co|uk|au|nz|ie|deals)\b/g, '').replace(/ /g, '');
+// Expedia Group's other sites sell from the same contract. At Expedia's own rate or above it they aren't a second leak.
+const EXPEDIA_GROUP = ['Hotels.com', 'Orbitz', 'Travelocity', 'CheapTickets', 'Hotwire', 'ebookers', 'Wotif', 'Hoteles.com', 'Hoteis.com'].map(chanKey);
 /** The hotel's own rate among one night's: the one Google marks official, or one sold under the hotel's own name. */
 export const ownRate = (rates, names = []) => rates.find((r) => r.official) ?? rates.find((r) => names.some((n) => sameName(r.source, n))) ?? null;
 const NO_SITE = 'We couldn’t read your website this scan.';
@@ -590,7 +592,7 @@ export function assess(audit, crawl = null, live = null) {
       if (!n.direct) continue;
       const expedia = n.others.find((r) => chanKey(r.source) === 'expedia');
       for (const r of n.others) {
-        if (expedia && EXPEDIA_GROUP.includes(chanKey(r.source)) && Math.abs(r.rate - expedia.rate) <= Math.max(2, expedia.rate * PARITY_TOL)) continue;
+        if (expedia && EXPEDIA_GROUP.includes(chanKey(r.source)) && r.rate >= expedia.rate - Math.max(2, expedia.rate * PARITY_TOL)) continue;
         if ([...channels, ...METASEARCH].some((c) => chanKey(c) === chanKey(r.source))) continue;
         const diff = (r.rate - n.direct.rate) / n.direct.rate;
         if (diff >= -PARITY_TOL || n.direct.rate - r.rate < 2) continue;
@@ -1008,7 +1010,7 @@ export function assess(audit, crawl = null, live = null) {
     !igp ? 'Not observed. We couldn’t read your Instagram account this scan.'
       : igp.private ? `@${igp.username} is private, so guests can’t see it.`
         : igDays == null ? `@${igp.username}: ${igp.postsSeen > 0 ? 'its posts came back without dates we could read' : 'no posts came back this scan'}, so we can’t say when it last posted. Not scored.`
-          : `@${igp.username} last posted on ${niceDay(String(igp.lastPost).slice(0, 10))}, ${!igRead ? `${nOf(igDays, 'day')} ago` : igDays <= 0 ? 'the day we looked' : igDays === 1 ? 'the day before we looked' : `${igDays} days before we looked`}, with ${igp.posts90} ${igp.posts90 === 1 ? 'post' : 'posts'} in the last 90 days${igp.followers != null ? ` and ${nOf(igp.followers, 'follower')}` : ''}.`,
+          : `@${igp.username} last posted on ${niceDay(String(igp.lastPost).slice(0, 10))}, ${!igRead ? `${nOf(igDays, 'day')} ago` : igDays <= 0 ? 'the day we looked' : igDays === 1 ? 'the day before we looked' : igDays >= 730 ? `${Math.floor(igDays / 365.25) >= 2 ? `more than ${Math.floor(igDays / 365.25)}` : 'about 2'} years before we looked` : `${n0(igDays)} days before we looked`}, with ${igp.posts90} ${igp.posts90 === 1 ? 'post' : 'posts'} in the last 90 days${igp.followers != null ? ` and ${nOf(igp.followers, 'follower')}` : ''}.`,
     'Instagram, read by our scanner', { when: igp?.checkedAt });
   const myHost = hostOf(site);
   const igLinks = igp ? (igp.links?.length ? igp.links : [igp.link].filter(Boolean)) : [];

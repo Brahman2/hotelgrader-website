@@ -23,8 +23,8 @@ export function siteOf(u) {
 const pathOf = (u) => { try { return new URL(/^https?:/i.test(u) ? u : `https://${u}`).pathname.toLowerCase().replace(/\.s?html?$/, '').split('/').filter(Boolean); } catch { return []; } };
 // Parts of a brand's address shaped like a hotel's code that aren't one.
 const NOT_CODE = new Set(['hotel', 'hotels', 'resort', 'resorts', 'rooms', 'suites', 'photos', 'gallery', 'dining', 'offers', 'deals', 'events', 'index', 'about', 'travel', 'reviews', 'default']);
-/** The code a brand gives one hotel, from its page's address: "abcdehx" in "/hotels/abcdehx-harbor-inn/", "abcde" in "/exampleton/abcde/hoteldetail". The last one counts, because a town can look like a code. */
-const codeIn = (path, name) => path.map((s) => s.split('-')[0]).filter((t) => (/^[a-z]{5}([a-z]{2})?$/.test(t) || /^[a-z]{2}\d{3}$/.test(t)) && !NOT_CODE.has(t) && !name.includes(t)).pop() ?? '';
+/** The code a brand gives one hotel, from its page's address: "abcdehx" in "/hotels/abcdehx-harbor-inn/", "abcde" in "/exampleton/abcde/hoteldetail". The last one counts, because a town can look like a code. Letters alone are a code only on a hotel's page: "/destinations/texas" is a guide. */
+const codeIn = (path, name) => path.map((s, i) => { const t = s.split('-')[0]; return /\d/.test(t) || path[i + 1] === 'hoteldetail' || path.slice(0, i).some((p) => p === 'hotel' || p === 'hotels') ? t : ''; }).filter((t) => (/^[a-z]{5}([a-z]{2})?$/.test(t) || /^[a-z]{2}\d{3}$/.test(t)) && !NOT_CODE.has(t) && !name.includes(t)).pop() ?? '';
 /**
  * On a brand's website, whether a link is this hotel's own page or another hotel's: true, false, or null when the
  * addresses don't say. `page` is the address on the hotel's Google listing. The words in an address change when a hotel

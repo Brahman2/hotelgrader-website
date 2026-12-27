@@ -224,3 +224,15 @@ test('outside the US and on a third stay, the same leakage rules hold and name t
   const p = [...a.priorities, ...(a.morePriorities ?? [])].find((x) => x.id === 'leakage');
   if (p) assert.match(p.evidence, /other than Booking\.com, Expedia and Agoda .+£150/);
 });
+
+test('a booking site’s country ending doesn’t hide it: "Expedia.mx" and "Booking.co.uk" are Expedia and Booking.com', () => {
+  assert.equal(parityRow('Expedia', night({ rate: 1000 }, [{ source: 'Expedia.mx', rate: 900 - 40 }])).status, 'ota-cheaper');
+  assert.equal(parityRow('Expedia', night({ rate: 1000 }, [{ source: 'Expedia.co.uk', rate: 1000 }])).listed, true);
+  assert.equal(parityRow('Booking.com', night({ rate: 1000 }, [{ source: 'Booking.co.uk', rate: 1000 }])).listed, true);
+  assert.equal(parityRow('Hotels.com', night({ rate: 1000 }, [{ source: 'Expedia.mx', rate: 1000 }])).listed, false);
+});
+
+test('sellers that only share a word stay apart', () => {
+  assert.equal(parityRow('Hotels.com', night({ rate: 1000 }, [{ source: 'Hotels.nl', rate: 900 }])).listed, false);
+  assert.equal(parityRow('Hotels.com', night({ rate: 1000 }, [{ source: 'Hotels.com', rate: 1000 }])).listed, true);
+});
