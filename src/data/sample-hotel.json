@@ -138,8 +138,8 @@
           "ok": true,
           "error": "",
           "rates": [
-            { "source": "Booking.com", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210, "official": false, "freeCancel": true, "featured": true, "rooms": [{ "name": "Classic King", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210 }] },
-            { "source": "The Marlow Hotel", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210, "official": true, "freeCancel": true, "featured": true, "rooms": [{ "name": "Classic King", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210 }, { "name": "Corner King", "rate": 269, "beforeTax": 247, "total": 269, "totalBeforeTax": 247 }] },
+            { "source": "Booking.com", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210, "official": false, "freeCancel": true, "freeCancelBy": "2027-01-11", "featured": true, "rooms": [{ "name": "Classic King", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210 }] },
+            { "source": "The Marlow Hotel", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210, "official": true, "freeCancel": true, "freeCancelBy": "2027-01-10", "featured": true, "rooms": [{ "name": "Classic King", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210 }, { "name": "Corner King", "rate": 269, "beforeTax": 247, "total": 269, "totalBeforeTax": 247 }] },
             { "source": "Hotels.com", "rate": 229, "beforeTax": 210, "total": 229, "totalBeforeTax": 210, "official": false, "freeCancel": null, "featured": false, "rooms": [] },
             { "source": "Priceline", "rate": 238, "beforeTax": 218, "total": 238, "totalBeforeTax": 218, "official": false, "freeCancel": null, "featured": false, "rooms": [] },
             { "source": "Agoda", "rate": 241, "beforeTax": 221, "total": 241, "totalBeforeTax": 221, "official": false, "freeCancel": null, "featured": false, "rooms": [] }
@@ -156,11 +156,28 @@
           "error": "",
           "rates": [
             { "source": "Expedia", "rate": 269, "beforeTax": 247, "total": 538, "totalBeforeTax": 494, "official": false, "freeCancel": null, "featured": true, "rooms": [{ "name": "Classic King", "rate": 269, "beforeTax": 247, "total": 538, "totalBeforeTax": 494 }] },
-            { "source": "The Marlow Hotel", "rate": 289, "beforeTax": 265, "total": 578, "totalBeforeTax": 530, "official": true, "freeCancel": true, "featured": true, "rooms": [{ "name": "Classic King", "rate": 289, "beforeTax": 265, "total": 578, "totalBeforeTax": 530 }, { "name": "Corner King", "rate": 329, "beforeTax": 302, "total": 658, "totalBeforeTax": 604 }] },
+            { "source": "The Marlow Hotel", "rate": 289, "beforeTax": 265, "total": 578, "totalBeforeTax": 530, "official": true, "freeCancel": true, "freeCancelBy": "2027-01-27", "featured": true, "rooms": [{ "name": "Classic King", "rate": 289, "beforeTax": 265, "total": 578, "totalBeforeTax": 530 }, { "name": "Corner King", "rate": 329, "beforeTax": 302, "total": 658, "totalBeforeTax": 604 }] },
             { "source": "Hotels.com", "rate": 289, "beforeTax": 265, "total": 578, "totalBeforeTax": 530, "official": false, "freeCancel": null, "featured": false, "rooms": [] },
-            { "source": "Booking.com", "rate": 315, "beforeTax": null, "total": 630, "totalBeforeTax": null, "official": false, "freeCancel": true, "featured": true, "rooms": [] }
+            { "source": "Booking.com", "rate": 315, "beforeTax": null, "total": 630, "totalBeforeTax": null, "official": false, "freeCancel": true, "freeCancelBy": "2027-01-27", "featured": true, "rooms": [] }
           ],
           "rooms": [{ "name": "Classic King", "rate": 289 }, { "name": "Corner King", "rate": 329 }],
+          "searches": 1
+        },
+        {
+          "kind": "later",
+          "nights": 1,
+          "checkIn": "2027-03-03",
+          "checkOut": "2027-03-04",
+          "ok": true,
+          "error": "",
+          "rates": [
+            { "source": "Expedia", "rate": 205, "beforeTax": 188, "total": 205, "totalBeforeTax": 188, "official": false, "freeCancel": null, "featured": true, "rooms": [{"name": "Classic King", "rate": 205, "beforeTax": 188, "total": 205, "totalBeforeTax": 188}] },
+            { "source": "Booking.com", "rate": 219, "beforeTax": 201, "total": 219, "totalBeforeTax": 201, "official": false, "freeCancel": true, "freeCancelBy": "2027-03-01", "featured": true, "rooms": [{"name": "Classic King", "rate": 219, "beforeTax": 201, "total": 219, "totalBeforeTax": 201}] },
+            { "source": "The Marlow Hotel", "rate": 219, "beforeTax": 201, "total": 219, "totalBeforeTax": 201, "official": true, "freeCancel": true, "freeCancelBy": "2027-03-01", "featured": true, "rooms": [{"name": "Classic King", "rate": 219, "beforeTax": 201, "total": 219, "totalBeforeTax": 201}, {"name": "Corner King", "rate": 259, "beforeTax": 238, "total": 259, "totalBeforeTax": 238}] },
+            { "source": "Hotels.com", "rate": 219, "beforeTax": 201, "total": 219, "totalBeforeTax": 201, "official": false, "freeCancel": null, "featured": false, "rooms": [] },
+            { "source": "Priceline", "rate": 226, "beforeTax": 207, "total": 226, "totalBeforeTax": 207, "official": false, "freeCancel": null, "featured": false, "rooms": [] }
+          ],
+          "rooms": [{ "name": "Classic King", "rate": 219 }, { "name": "Corner King", "rate": 259 }],
           "searches": 1
         }
       ],
@@ -182,7 +199,7 @@
         ]
       },
       "errors": [],
-      "searches": 3
+      "searches": 4
     },
     "rivals": {
       "ok": true,
@@ -327,6 +344,18 @@
       "instagram": { "ok": true, "checkedAt": "2026-12-21T14:10:14.000Z", "username": "the-marlow-example", "name": "The Marlow Hotel", "followers": 4180, "verified": false, "private": false, "link": "", "lastPost": "2026-10-16", "postsRead": 12, "posts90": 3, "videos": 2 },
       "facebook": { "ok": true, "checkedAt": "2026-12-21T14:10:14.000Z", "name": "The Marlow Hotel", "url": "https://www.facebook.com/the-marlow-example", "followers": 2310, "likes": 2240, "verified": false, "category": "Hotel", "links": ["https://themarlow.example/"] }
     },
+    "peers": {
+      "ok": true,
+      "checkedAt": "2026-12-21T14:10:16.000Z",
+      "hotels": [
+        { "name": "The Tidewright", "token": "sample-01", "checkedAt": "2026-12-21T14:10:16.000Z", "ok": true, "username": "the-tidewright-example", "profileName": "The Tidewright", "followers": 9340, "why": "", "searches": 1 },
+        { "name": "Cordwainer House", "token": "sample-02", "checkedAt": "2026-12-21T14:10:16.000Z", "ok": true, "username": "cordwainer-house-example", "profileName": "Cordwainer House", "followers": 6120, "why": "", "searches": 1 },
+        { "name": "Kestrel Wharf Hotel", "token": "sample-03", "checkedAt": "2026-12-21T14:10:16.000Z", "ok": true, "username": "kestrel-wharf-example", "profileName": "Kestrel Wharf Hotel", "followers": 5210, "why": "", "searches": 1 },
+        { "name": "Lantern Yard Hotel", "token": "sample-04", "checkedAt": "2026-12-21T14:10:16.000Z", "ok": true, "username": "lantern-yard-example", "profileName": "Lantern Yard Hotel", "followers": 2890, "why": "", "searches": 1 },
+        { "name": "Thimble Street Hotel", "token": "sample-05", "checkedAt": "2026-12-21T14:10:16.000Z", "ok": true, "username": "", "profileName": "", "followers": null, "why": "no-link", "searches": 0 }
+      ]
+    },
+    "tripadvisor": { "ok": true, "found": true, "checkedAt": "2026-12-21T14:10:16.000Z", "searches": 2, "name": "The Marlow Hotel", "address": "31 Halfmoon Row, Portland, ME 04101", "phone": "(207) 555-0118", "link": "" },
     "market": {
       "asked": ["hotels in Portland", "best hotels in Portland", "4 star hotels in Portland"],
       "readings": [

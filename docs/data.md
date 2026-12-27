@@ -22,7 +22,7 @@ None of this reaches a grade. Scoring reads only what was observed about the hot
 Caches hold the latest reading of each hotel, town or search, and the next reading replaces it. Their names end in a version number that changes when the reader does.
 
 - Used for a day: `price-scans`, `rival-rates`, `brand-searches`, `ai-answers`, `review-reads`, `site-scans`, `speed-scans`.
-- Used for a week: `ad-reads`, `gbp-reads`, `market-searches`, `social-reads`, `review-themes`, `site-looks`, `suggest`.
+- Used for a week: `ad-reads`, `gbp-reads`, `market-searches`, `social-reads`, `review-themes`, `site-looks`, `suggest`, `tripadvisor-reads`, `peer-social` (kept by hotel, so hotels in one town share it).
 
 Two small working stores: `alerts` (which budget emails went out) and `admin-attempts` (tries on each sign-in code).
 
