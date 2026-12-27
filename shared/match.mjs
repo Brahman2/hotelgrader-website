@@ -2,6 +2,8 @@
 // name the hotel?" and "does this link lead to its site?" Each has a careful answer and a wrong one, so the rules live
 // here once, for the report and the notes alike. Runs in the browser, on the server and in the tests.
 
+import { brandOf } from './brands.mjs';
+
 /** A phone number's digits, without leading zeros. */
 export const digits = (p) => String(p ?? '').replace(/\D/g, '').replace(/^0+/, '');
 
@@ -16,6 +18,45 @@ export function siteOf(u) {
   const host = String(u ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^[^/@]*@/, '').split(/[/?#:]/)[0].replace(/^www\./, '');
   const p = host.split('.');
   return p.length <= 2 ? host : p.slice(/^(co|com|org|net|gov|ac)$/.test(p[p.length - 2]) ? -3 : -2).join('.');
+}
+
+const pathOf = (u) => { try { return new URL(/^https?:/i.test(u) ? u : `https://${u}`).pathname.toLowerCase().replace(/\.s?html?$/, '').split('/').filter(Boolean); } catch { return []; } };
+// Parts of a brand's address shaped like a hotel's code that aren't one.
+const NOT_CODE = new Set(['hotel', 'hotels', 'resort', 'resorts', 'rooms', 'suites', 'photos', 'gallery', 'dining', 'offers', 'deals', 'events', 'index', 'about', 'travel', 'reviews', 'default']);
+/** The code a brand gives one hotel, from its page's address: "abcdehx" in "/hotels/abcdehx-harbor-inn/", "abcde" in "/exampleton/abcde/hoteldetail". The last one counts, because a town can look like a code. */
+const codeIn = (path, name) => path.map((s) => s.split('-')[0]).filter((t) => (/^[a-z]{5}([a-z]{2})?$/.test(t) || /^[a-z]{2}\d{3}$/.test(t)) && !NOT_CODE.has(t) && !name.includes(t)).pop() ?? '';
+/**
+ * On a brand's website, whether a link is this hotel's own page or another hotel's: true, false, or null when the
+ * addresses don't say. `page` is the address on the hotel's Google listing. The words in an address change when a hotel
+ * is renamed or a brand rebuilds its site, so only a code or a number that differs makes it another hotel.
+ */
+export function samePage(link, page, hotel = '') {
+  const a = pathOf(page), b = pathOf(link), name = words(hotel);
+  const numbers = (p) => p.join('/').match(/\d{4,}/g) ?? [];
+  const na = numbers(a), nb = numbers(b);
+  if (na.length && nb.length) return na.some((n) => nb.includes(n));
+  const ca = codeIn(a, name), cb = codeIn(b, name);
+  if (ca && b.some((s) => s.split('-')[0] === ca)) return true;
+  if (ca && cb && ca.length === cb.length) return false;
+  return a.length > 0 && a.join('/') === b.join('/') ? true : null;
+}
+
+/**
+ * A brand search as the report reads it. On a brand's website every sister hotel has a page too, so a result there that
+ * is another hotel's is "sister", not "you". When only sister pages came up we can't say the hotel is absent: `found` is
+ * null and nothing is scored. Applied when a report is drawn, so saved readings get it as well.
+ */
+export function ownResults(s, site, hotel) {
+  if (!s?.ok || !brandOf(site)) return s;
+  let moved = false;
+  const results = s.results.map((r) => {
+    if (r.owner !== 'you' || !brandOf(r.link) || samePage(r.link, site, hotel) !== false) return r;
+    moved = true;
+    return { ...r, owner: 'sister' };
+  });
+  if (!moved) return s;
+  const mine = results.find((r) => r.owner === 'you');
+  return { ...s, results, found: mine ? true : null, brandRank: mine?.position ?? null };
 }
 
 // Services that turn a profile's one link into a page of links. The hotel's own site may be on it, but we don't open it.

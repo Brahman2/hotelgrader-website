@@ -29,13 +29,13 @@
 import { pickSet, MIN_SET } from './compset.mjs';
 import { brandOf, softBrandOf, BRAND_RUN_PARTS, BRAND_RUN_CHECKS } from './brands.mjs';
 import { CHECKS, FIXES } from './checks.mjs';
-import { digits, leadsHome, markupTypes, namedIn, namesHotel, ownSite, profileIn, sameNumber, siteOf } from './match.mjs';
+import { digits, leadsHome, markupTypes, namedIn, namesHotel, ownResults, ownSite, profileIn, sameNumber, siteOf } from './match.mjs';
 import { basics, safetyRows } from './safety.mjs';
 import { compareListings } from './listing.mjs';
 import { readPhotos, siteImages } from './photos.mjs';
 import { localeOf, moneyIn, parityChannels, regionOf } from './locale.mjs';
 
-export const METHOD_VERSION = '2.10';
+export const METHOD_VERSION = '2.11';
 
 /** Importance of each function, in points out of 100. Heaviest first: the report and the methodology page list them in this order. */
 export const FUNCTIONS = [
@@ -225,6 +225,8 @@ export const parityPenalty = (c) => (c.status !== 'ota-cheaper' ? 0 : -c.diff <=
 const METASEARCH = ['KAYAK', 'momondo', 'trivago', 'Tripadvisor', 'Wego', 'goseek', 'Hotelscombined', 'Skyscanner'];
 // "Expedia.com" and "Expedia" are the same channel; "Hotels.com" stays Hotels.com.
 const chanKey = (x) => norm(x).replace(/\b(com|net|ca|co|uk|au|nz|ie|deals)\b/g, '').replace(/ /g, '');
+// Expedia Group's other sites sell from the same contract. At Expedia's own rate they aren't a second leak.
+const EXPEDIA_GROUP = ['Hotels.com', 'Orbitz', 'Travelocity', 'CheapTickets', 'Hotwire', 'ebookers', 'Wotif'].map(chanKey);
 /** The hotel's own rate among one night's: the one Google marks official, or one sold under the hotel's own name. */
 export const ownRate = (rates, names = []) => rates.find((r) => r.official) ?? rates.find((r) => names.some((n) => sameName(r.source, n))) ?? null;
 const NO_SITE = 'We couldn’t read your website this scan.';
@@ -237,9 +239,13 @@ export const siteCount = (rates) => new Set(rates.map((r) => chanKey(r.source)))
 const BEDS = ['king', 'queen', 'double', 'twin', 'single', 'suite', 'studio'];
 // "2 Queen Beds" and "Two Queen Beds" are the same; "1 King Bed" is just "King".
 const NUMS = { 2: 'two', 3: 'three', 4: 'four' };
-const roomWords = (x) => norm(x).replace(/\b(room|rooms|guest|guestroom|the|with|and|a|an|or|bed|beds|nonsmoking|non|smoking|1|one)\b/g, ' ').split(' ').filter(Boolean).map((w) => NUMS[w] ?? w);
+// Hotels' own systems shorten room names ("2QN MOBILITY ACCESS"); booking sites spell them out.
+const SHORT = { qn: 'queen', qns: 'queen', queens: 'queen', kg: 'king', kng: 'king', kings: 'king', dbl: 'double', dbls: 'double', doubles: 'double', twn: 'twin', twins: 'twin', sgl: 'single', ste: 'suite', bdrm: 'bedroom', bedrooms: 'bedroom', br: 'bedroom', std: 'standard', dlx: 'deluxe', ada: 'accessible' };
+// "Mobility access" is an accessible room; "lounge access" isn't.
+const ASSIST = /\b(mobility|hearing|disabled|disability|wheelchair|roll in)\b/;
+const roomWords = (x) => (ASSIST.test(norm(x)) ? norm(x).replace(/\baccess\b/g, 'accessible') : norm(x)).replace(/\b(\d)(?=[a-z])/g, '$1 ').replace(/\b(room|rooms|guest|guestroom|the|with|and|a|an|or|bed|beds|nonsmoking|non|smoking|1|one)\b/g, ' ').split(' ').filter(Boolean).map((w) => NUMS[w] ?? SHORT[w] ?? w);
 // A word that sets one room apart from another: when only one of the two names has it, they aren't the same room.
-const APART = ['suite', 'studio', 'bedroom', 'two', 'three', 'four', 'partial', 'ocean', 'city', 'garden', 'pool', 'mountain', 'courtyard', 'corner', 'accessible', 'balcony', 'club', 'junior', 'executive', 'deluxe', 'superior', 'standard', 'premium', 'premier'];
+const APART = ['suite', 'studio', 'bedroom', 'two', 'three', 'four', 'partial', 'ocean', 'city', 'garden', 'pool', 'mountain', 'courtyard', 'corner', 'accessible', 'hearing', 'mobility', 'balcony', 'club', 'junior', 'executive', 'deluxe', 'superior', 'standard', 'premium', 'premier'];
 /** Two room names describe the same room: most words shared, and no clash on bed type. */
 function sameRoom(a, b) {
   const x = new Set(roomWords(a)); const y = new Set(roomWords(b));
@@ -340,7 +346,7 @@ export function assess(audit, crawl = null, live = null) {
   const platforms = evidence(audit, /directory listings|review volume|platform distribution/i);
   const sent = evidence(audit, /^(sentiment score|response rate)/i);
   // Our own brand search when we have it, in the shape the checks below already read.
-  const bs = live?.search?.ok ? live.search : null;
+  const bs = live?.search?.ok ? ownResults(live.search, ownSite(gbp?.website_url) || ownSite(links?.website_url), audit.hotelName) : null;
   const serp = bs ? {
     query: bs.query, checked_at: bs.checkedAt, found: bs.found, brand_rank: bs.brandRank, has_knowledge_panel: bs.hasKnowledgePanel,
     top_results: bs.results.map((r) => ({ domain: r.domain, owner: r.owner, position: r.position, title: r.title })),
@@ -582,7 +588,9 @@ export function assess(audit, crawl = null, live = null) {
     const out = new Map();
     for (const n of nights) {
       if (!n.direct) continue;
+      const expedia = n.others.find((r) => chanKey(r.source) === 'expedia');
       for (const r of n.others) {
+        if (expedia && EXPEDIA_GROUP.includes(chanKey(r.source)) && Math.abs(r.rate - expedia.rate) <= Math.max(2, expedia.rate * PARITY_TOL)) continue;
         if ([...channels, ...METASEARCH].some((c) => chanKey(c) === chanKey(r.source))) continue;
         const diff = (r.rate - n.direct.rate) / n.direct.rate;
         if (diff >= -PARITY_TOL || n.direct.rate - r.rate < 2) continue;
@@ -663,12 +671,14 @@ export function assess(audit, crawl = null, live = null) {
   const rankKnown = !!serp && bs?.siteHost !== '' && (serp.found != null || serp.brand_rank != null);
   check('discovery', 'brand-rank',
     rankKnown ? (rank === 1 ? 1 : rank >= 2 && rank <= 3 ? 0.6 : rank > 3 ? 0.2 : 0) : null,
-    rankKnown ? (rank ? `Your site is result #${rank} for “${serp.query}”.` : `Your site wasn’t in the top results for “${serp.query}”.`) : bs?.siteHost === '' ? 'We had no website to look for in the results, so this isn’t scored.' : serp ? 'The results page couldn’t be read clearly this scan, so this isn’t scored.' : 'Not searched this scan.',
+    rankKnown ? (rank ? `${flag ? `Your page on ${flag.site}` : 'Your site'} is result #${rank} for “${serp.query}”.` : `${flag ? `Your page on ${flag.site}` : 'Your site'} wasn’t in the top results for “${serp.query}”.`) : bs?.siteHost === '' ? 'We had no website to look for in the results, so this isn’t scored.' : flag && serp?.top_results?.some((r) => r.owner === 'sister') ? `The search brought up other pages on ${flag.site}, and we couldn’t find yours among them, so this isn’t scored.` : serp ? 'The results page couldn’t be read clearly this scan, so this isn’t scored.' : 'Not searched this scan.',
     serpSrc, { when: serp?.checked_at });
+  // When a sister hotel nearby answers to the same search, Google can hold the panel back. That isn't a fault in the listing.
+  const twin = serp?.has_knowledge_panel === false && (serp.top_results ?? []).some((r) => r.owner === 'sister' && looksLikeHotel(r.title, audit.hotelName));
   check('discovery', 'panel',
-    serp && serp.has_knowledge_panel != null ? (serp.has_knowledge_panel ? 1 : 0) : null,
-    serp && serp.has_knowledge_panel != null ? (serp.has_knowledge_panel ? 'A knowledge panel appears on a search for your name.' : 'No knowledge panel appeared.') : 'Not searched this scan.',
-    serpSrc, { when: serp?.checked_at });
+    twin ? null : serp && serp.has_knowledge_panel != null ? (serp.has_knowledge_panel ? 1 : 0) : null,
+    twin ? 'No knowledge panel appeared, but the same search also brought up another hotel of your brand, so Google may not have known which one was meant. Not scored.' : serp && serp.has_knowledge_panel != null ? (serp.has_knowledge_panel ? 'A knowledge panel appears on a search for your name.' : 'No knowledge panel appeared.') : 'Not searched this scan.',
+    serpSrc, { when: serp?.checked_at, ...(twin ? { status: 'na' } : {}) });
   // Our own crawl is the better reading of the page when we have one.
   const DRAWN = 'Your home page, or part of it, is drawn by script, so we couldn’t tell. Not scored.';
   const gc = web ? {
@@ -940,12 +950,8 @@ export function assess(audit, crawl = null, live = null) {
     titleHasName == null ? (pageTitle ? `Your title reads “${pageTitle}”. We couldn’t tell whether that names the hotel, so it isn’t scored.` : 'Your page title wasn’t read this scan.')
       : pageTitle ? `Your title reads “${pageTitle}”.` : 'The hotel’s name is in the page title.',
     web ? 'Our crawl of your home page' : 'Google search result for your site', { when: web ? web.fetchedAt : serp?.checked_at });
-  // The description on the Google hotel listing: the grading API's count, or the text we read ourselves.
-  const descLen = offer && offer.description_length != null ? offer.description_length : lh ? String(lh.description ?? '').trim().length : null;
-  check('brand', 'listing-desc',
-    descLen != null ? (descLen >= 150 ? 1 : descLen > 0 ? 0.5 : 0) : null,
-    descLen != null ? (descLen > 0 ? `A ${descLen}-character description is shown.` : 'No description is shown.') : 'Not read this scan.',
-    'Google hotel search');
+  check('brand', 'listing-desc', null,
+    'Not applicable. Google writes the description on a hotel’s listing, and hotels can’t edit it, so we don’t check it.', 'Google hotel search', { status: 'na' });
   const posn = look?.positioning ?? null;
   check('brand', 'positioning',
     posn ? (posn.clarity === 'clear' ? 1 : posn.clarity === 'vague' ? 0.4 : 0) : null,
@@ -994,13 +1000,15 @@ export function assess(audit, crawl = null, live = null) {
   const igp = soc?.instagram ?? null;
   const fbp = soc?.facebook ?? null;
   // Counted from the day it was read, so a saved reading scores the same later.
-  const igDays = igp?.lastPost ? Math.floor(((Date.parse(igp.checkedAt ?? soc.checkedAt) || Date.now()) - Date.parse(igp.lastPost)) / 864e5) : null;
+  const igRead = igp?.checkedAt ?? soc?.checkedAt ?? null;
+  const dayStart = (d) => Date.parse(String(d).slice(0, 10));
+  const igDays = igp?.lastPost ? Math.round(((dayStart(igRead) || Date.now()) - dayStart(igp.lastPost)) / 864e5) : null;
   check('social', 'current',
     igp && !igp.private && igDays != null ? (scale(igDays, [[7, 1], [30, 0.75], [90, 0.35], [180, 0]]) * (igp.posts90 >= 6 ? 1 : igp.posts90 >= 3 ? 0.85 : 0.7)) : null,
     !igp ? 'Not observed. We couldn’t read your Instagram account this scan.'
       : igp.private ? `@${igp.username} is private, so guests can’t see it.`
         : igDays == null ? `@${igp.username}: ${igp.postsSeen > 0 ? 'its posts came back without dates we could read' : 'no posts came back this scan'}, so we can’t say when it last posted. Not scored.`
-          : `@${igp.username} last posted ${igDays === 0 ? 'today' : igDays === 1 ? 'yesterday' : `${igDays} days ago`} (${niceDay(igp.lastPost)}), with ${igp.posts90} ${igp.posts90 === 1 ? 'post' : 'posts'} in the last 90 days${igp.followers != null ? ` and ${nOf(igp.followers, 'follower')}` : ''}.`,
+          : `@${igp.username} last posted on ${niceDay(String(igp.lastPost).slice(0, 10))}, ${!igRead ? `${nOf(igDays, 'day')} ago` : igDays <= 0 ? 'the day we looked' : igDays === 1 ? 'the day before we looked' : `${igDays} days before we looked`}, with ${igp.posts90} ${igp.posts90 === 1 ? 'post' : 'posts'} in the last 90 days${igp.followers != null ? ` and ${nOf(igp.followers, 'follower')}` : ''}.`,
     'Instagram, read by our scanner', { when: igp?.checkedAt });
   const myHost = hostOf(site);
   const igLinks = igp ? (igp.links?.length ? igp.links : [igp.link].filter(Boolean)) : [];
@@ -1289,7 +1297,7 @@ export function assess(audit, crawl = null, live = null) {
       id: 'leakage', graded: false, type: 'investigate', fn: 'rates', points: 0.2 + 0.3 * Math.min(1, -top.diff / 0.25),
       title: `Find out how ${top.source} sells your rooms below your own rate`,
       next: `Ask your wholesale partners which of them supplies ${top.source}.`,
-      evidence: `${leakage.length === 1 ? 'One site' : `${leakage.length} sites`} outside the major OTAs showed a rate below your own site. ${top.night ? `For ${niceDay(top.night)}: ` : ''}${leakage.filter((l) => l.night === top.night).slice(0, 4).map((l) => `${l.source} ${money(l.rate)}`).join(', ')}, against your ${money(top.direct)}. This is rate leakage. It isn’t part of your grade.`,
+      evidence: `${leakage.length === 1 ? 'One site' : `${leakage.length} sites`} other than ${joinNames(channels)} showed a rate below your own site. ${top.night ? `For ${niceDay(top.night)}: ` : ''}${leakage.filter((l) => l.night === top.night).slice(0, 4).map((l) => `${l.source} ${money(l.rate)}`).join(', ')}, against your ${money(top.direct)}. This is rate leakage. It isn’t part of your grade.`,
       why: 'A lower price on a third-party site isn’t necessarily unauthorized. It can be an opaque, package, member or wholesale rate you agreed to. If it isn’t, it undercuts your own site where guests can see it.',
       outcome: 'You know which contract or package feeds those sites, and whether that price is meant to be public.',
       owner: 'Revenue manager', effort: 'Medium', confidence: 'Needs checking',
@@ -1478,7 +1486,7 @@ export function assess(audit, crawl = null, live = null) {
       id: 'brand-rank', type: 'investigate', fn: 'discovery', points: stake('discovery.brand-rank'),
       title: 'Find out why your site isn’t the first result for your own name',
       next: 'Search your hotel’s name and city in a private window and note who ranks first.',
-      evidence: rank ? `Your site was result #${rank} for “${serp.query}”.` : `Your site wasn’t in the top results for “${serp.query}”.`,
+      evidence: rank ? `${flag ? `Your page on ${flag.site}` : 'Your site'} was result #${rank} for “${serp.query}”.` : `${flag ? `Your page on ${flag.site}` : 'Your site'} wasn’t in the top results for “${serp.query}”.`,
       why: 'Someone searching your name already wants your hotel. Whoever ranks above you gets that click first.',
       outcome: 'Your own site is the first organic result for your name and city.',
       owner: 'Website or SEO provider', effort: 'Medium', confidence: 'Likely',

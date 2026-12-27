@@ -176,3 +176,51 @@ test('a small site is only called cheaper when taxes can’t explain the gap', (
   assert.deepEqual(leaks([230, 200], [['Sample Stays', 207, 180]]), ['Sample Stays'], 'lower before tax as well');
   assert.deepEqual(leaks([230, null], [['Sample Stays', 200, null]]), ['Sample Stays'], 'taxes unknown on both sides: the prices as shown');
 });
+
+test('a shortened room name is read as the beds it stands for', () => {
+  const n = night(
+    { rate: 127, rooms: [{ name: '2QN MOBILITY ACCESS WITH TUB', rate: 127 }, { name: '2 QUEENS HEARING ACCESSIBLE', rate: 127 }] },
+    [{ source: 'Booking.com', rate: 118, rooms: [{ name: 'King Room with Tub - Mobility Access', rate: 118 }, { name: 'Queen Room with Two Queen Beds - Hearing Accessible', rate: 127 }] }],
+  );
+  const row = parityRow('Booking.com', n);
+  assert.equal(row.basis, 'room');
+  assert.equal(row.room, '2 QUEENS HEARING ACCESSIBLE');
+  assert.equal(row.status, 'in');
+});
+
+test('a hearing-accessible room isn’t matched with a mobility-accessible one', () => {
+  const n = night({ rate: 140, rooms: [{ name: '1 KG HEARING ACCESSIBLE', rate: 140 }] }, [{ source: 'Booking.com', rate: 120, rooms: [{ name: 'King Room - Mobility Accessible', rate: 120 }] }]);
+  assert.equal(parityRow('Booking.com', n).basis, 'lowest');
+});
+
+test('Expedia’s sister sites are leaks only when they undercut Expedia itself', () => {
+  const live = structuredClone(fixture.live);
+  const n = live.prices.nights.find((x) => x.ok && x.rates.some((r) => r.official));
+  const own = n.rates.find((r) => r.official);
+  const at = (source, share) => ({ source, official: false, rate: Math.round(own.rate * share), beforeTax: own.beforeTax ? own.beforeTax * share : null });
+  n.rates = [own, at('Expedia', 0.93), at('Hotels.com', 0.93), at('Orbitz', 0.8), at('Super.com', 0.85)];
+  live.prices.nights = [n];
+  const names = assess(fixture.base, fixture.crawl, live).prices.leakage.map((l) => l.source);
+  assert.deepEqual(names, ['Orbitz', 'Super.com']);
+});
+
+test('“lounge access” and “spa access” aren’t accessible rooms', () => {
+  for (const [mine, theirs] of [['King Room with Lounge Access', 'Room, 1 King Bed, Accessible'], ['Accessible King Room', 'King Room with Spa Access'], ['Ski Access King Room', 'King Room - Accessible']]) {
+    const n = night({ rate: 260, rooms: [{ name: mine, rate: 260 }] }, [{ source: 'Expedia', rate: 185, rooms: [{ name: theirs, rate: 185 }] }]);
+    assert.equal(parityRow('Expedia', n).basis, 'lowest', `${mine} against ${theirs}`);
+  }
+});
+
+test('outside the US and on a third stay, the same leakage rules hold and name the local booking sites', () => {
+  const live = structuredClone(fixture.live);
+  const n = (night, sister) => ({ ok: true, checkIn: night, kind: 'midweek', nights: 1, rates: [
+    { source: 'Official site', official: true, rate: 200 }, { source: 'Expedia.co.uk', rate: 186 }, { source: 'Hotels.com', rate: sister },
+    { source: 'Agoda', rate: 180 }, { source: 'Super.com', rate: 170 },
+  ] });
+  live.prices.nights = [n('2027-01-19', 186), n('2027-02-05', 186), n('2027-03-09', 150)];
+  live.prices.currency = 'GBP';
+  const a = assess({ ...fixture.base, city: 'London', state: 'UK' }, fixture.crawl, live);
+  assert.deepEqual(a.prices.leakage.map((l) => [l.source, l.night]), [['Hotels.com', '2027-03-09'], ['Super.com', '2027-01-19']]);
+  const p = [...a.priorities, ...(a.morePriorities ?? [])].find((x) => x.id === 'leakage');
+  if (p) assert.match(p.evidence, /other than Booking\.com, Expedia and Agoda .+£150/);
+});

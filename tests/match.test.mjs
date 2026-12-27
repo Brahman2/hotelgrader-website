@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assess } from '../shared/assess.mjs';
-import { aboutHotel, forHotel, leadsHome, namedIn, namesHotel, ownSite, profileIn, sameNumber } from '../shared/match.mjs';
+import { aboutHotel, forHotel, leadsHome, namedIn, namesHotel, ownResults, ownSite, profileIn, sameNumber, samePage } from '../shared/match.mjs';
 
 const AT = 'Anytown ME';
 const says = (text, name, place = AT) => namedIn(text, name, place);
@@ -162,4 +162,37 @@ test('a page that never names the hotel is somebody else’s', () => {
   const mine = forHotel(page('welcome to the quill in anytown'), target);
   assert.equal(mine.ok, true);
   assert.equal(mine.said, undefined);
+});
+
+const HILTON = 'https://www.hilton.com/en/hotels/abcdehx-harbor-inn-exampleton/?id=1';
+const SISTER = 'https://www.hilton.com/en/hotels/abchshx-harbor-inn-suites-exampleton/';
+
+test('on a brand’s website, a link is the hotel’s own page unless its code or number is another’s', () => {
+  const same = (a, b, name = 'Harbor Inn Exampleton') => samePage(a, b, name);
+  assert.equal(same('https://www.hilton.com/en/hotels/abcdehx-harbor-inn-exampleton/rooms/', HILTON), true);
+  assert.equal(same('https://www.hilton.com/en/hotels/abcdehx-old-name/', HILTON), true, 'the code stays when the name changes');
+  assert.equal(same(SISTER, HILTON), false);
+  const ihg = (code) => `https://www.ihg.com/sample/hotels/us/en/austin/${code}/hoteldetail`;
+  assert.equal(same(`${ihg('abcde')}/rooms`, ihg('abcde')), true);
+  assert.equal(same(ihg('abcfg'), ihg('abcde')), false, 'the town both share isn’t the code');
+  assert.equal(same('https://www.hyatt.com/hyatt-regency/en-US/abcrs-hyatt-regency-exampleton', 'https://www.hyatt.com/en-US/hotel/georgia/hyatt-regency-exampleton/abcrs'), true, 'the old address and the new one');
+  const bw = (n) => `https://www.bestwestern.com/en_US/book/hotel-rooms.${n}.html`;
+  assert.equal(same('https://www.bestwestern.com/en_US/book/hotels-in-exampleton/harbor-inn/propertyCode.11085.html', bw(11085)), true);
+  assert.equal(same(bw(11999), bw(11085)), false);
+  assert.equal(same('https://all.accor.com/hotel/1234/index.fr.shtml', 'https://all.accor.com/hotel/1234/index.en.shtml'), true);
+  assert.equal(same('https://all.accor.com/hotel/5678/index.en.shtml', 'https://all.accor.com/hotel/1234/index.en.shtml'), false);
+  // No code to compare, or a renamed page: can't tell, so it's never called another hotel's.
+  assert.equal(same('https://www.wyndhamhotels.com/marlow/exampleton/marlow-inn-by-wyndham/overview', 'https://www.wyndhamhotels.com/marlow/exampleton/marlow-inn/overview', 'Marlow Inn'), null);
+  assert.equal(same(SISTER, 'https://www.hilton.com/'), null);
+});
+
+test('a sister hotel’s page doesn’t rank for this one, and finding only sisters isn’t a miss', () => {
+  const row = (position, owner, link) => ({ position, owner, link, domain: 'hilton.com', title: 'Harbor Inn Exampleton' });
+  const s = (...results) => ({ ok: true, found: true, brandRank: 1, results });
+  const both = ownResults(s(row(1, 'you', SISTER), row(2, 'you', HILTON)), HILTON, 'Harbor Inn Exampleton');
+  assert.deepEqual([both.brandRank, both.found, both.results[0].owner], [2, true, 'sister']);
+  const only = ownResults(s(row(1, 'you', SISTER)), HILTON, 'Harbor Inn Exampleton');
+  assert.deepEqual([only.brandRank, only.found], [null, null]);
+  const own = s(row(1, 'you', SISTER));
+  assert.equal(ownResults(own, 'https://harborinn.example/', 'Harbor Inn Exampleton'), own, 'an independent’s results are left alone');
 });
