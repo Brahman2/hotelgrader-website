@@ -29,6 +29,7 @@ import { lookFor } from './look.mjs';
 import { brandOf } from '../../shared/brands.mjs';
 import { ownSite, profileIn } from '../../shared/match.mjs';
 import { matchIdentity, stripPlace } from '../../scanner/identity.mjs';
+import { localeOf } from '../../shared/locale.mjs';
 import { blobStore, isProduction } from './blobs.mjs';
 import { scanKey, slug } from './keys.mjs';
 import { takeSlot } from './limits.mjs';
@@ -99,7 +100,7 @@ export async function rivalRates(prices, target) {
   const checkIn = prices?.area?.checkIn;
   if (!checkIn || !top.length) return { ok: false, error: 'no-set', searches: 0 };
   const night = { kind: 'midweek', checkIn, checkOut: nextDay(checkIn) };
-  const got = await Promise.all(top.map((h) => nightQuote({ token: h.token, hotel: h.name }, night).catch(() => ({ ok: false, rates: [], searches: 0 }))));
+  const got = await Promise.all(top.map((h) => nightQuote({ token: h.token, hotel: h.name, state: target.state }, night).catch(() => ({ ok: false, rates: [], searches: 0 }))));
   const hotels = top.map((h, i) => {
     const rates = got[i].ok ? got[i].rates : [];
     const own = rates.find((r) => r.official);
@@ -107,7 +108,7 @@ export async function rivalRates(prices, target) {
     const pick = own ?? ota ?? null;
     return { name: h.name, token: h.token, rate: pick?.rate ?? null, basis: own ? 'direct' : ota ? 'ota' : null, source: pick?.source ?? '' };
   });
-  return { ok: hotels.some((h) => h.rate != null), done: true, fetchedAt: new Date().toISOString(), checkIn, hotels, searches: got.reduce((n, q) => n + (q.searches ?? 0), 0) };
+  return { ok: hotels.some((h) => h.rate != null), done: true, fetchedAt: new Date().toISOString(), checkIn, currency: localeOf(target.state).currency, hotels, searches: got.reduce((n, q) => n + (q.searches ?? 0), 0) };
 }
 
 /**
@@ -159,7 +160,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   };
 
   // Round one: find the hotel and read its prices.
-  const prices = await cached('price-scans-v16', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false, keep: settledMiss }, () => scanPrices({ ...target, token })).catch(() => null);
+  const prices = await cached('price-scans-v16', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false && (p.currency ?? 'USD') === localeOf(target.state).currency, keep: settledMiss }, () => scanPrices({ ...target, token })).catch(() => null);
   // The plan can run dry between checking what's left and asking: SerpApi says so in its answer.
   if (!prices?.ok && (prices?.errors ?? []).some((e) => /run out of searches/i.test(e))) await refuse('monthly', 0);
   const listed = ownSite(websiteOf(old ?? {})) || ownSite(prices?.hotel?.link);
@@ -179,8 +180,10 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const onMaps = listed ? null : await profile;
   const site = listed || (onMaps?.ok && onMaps.found ? ownSite(onMaps.website) : '');
   const flagged = !!brandOf(site);
-  const [rivals, crawl, search0, ai, reviews, ads, gbp, ...market] = await Promise.all([
-    known && prices.area ? cached('rival-rates-v2', key, { fresh: go, allowed: haveBudget }, () => rivalRates(prices, target)).catch(() => null) : null,
+  // Rates in two currencies can't sit in one table. A reading from before a country was read in its own money is dropped.
+  const inMoney = (r) => (r?.currency ?? 'USD') === (prices?.currency ?? 'USD');
+  const [rivals0, crawl, search0, ai, reviews, ads, gbp, ...market] = await Promise.all([
+    known && prices.area ? cached('rival-rates-v2', key, { fresh: go, allowed: haveBudget, complete: inMoney }, () => rivalRates(prices, target)).catch(() => null) : null,
     // A flagged hotel's page is on its brand's website, which blocks readers like ours and which the hotel doesn't run: skip it.
     site && !flagged ? crawlFor(site, { fresh: go, about: target }).catch(() => null) : null,
     known ? cached('brand-searches-v2', key, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
@@ -188,12 +191,13 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     known && listing ? cached('review-reads-v3', key, { fresh: go, allowed: haveBudget }, () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY ? 2 : 1 })).catch(() => null) : null,
     known && ADS_ON ? cached('ad-reads-v2', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
     profile,
-    ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => townRanking(target, sampleNights()[0])).catch(() => null)] : []),
+    ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => townRanking(target, sampleNights(new Date(), localeOf(target.state).code)[0])).catch(() => null)] : []),
     ...asks.map((query) => cached('market-searches-v2', `${town}_${slug(query)}`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => marketSearch({ ...target, query })).catch(() => null)),
   ]);
   // The email, the monthly baseline and the admin ask without the picked place. Leave them the reading the page used,
   // or they'd grade the same hotel on less.
   if (fresh && pid && gbp?.ok) await (await store('gbp-reads-v2'))?.setJSON(key, gbp).catch(() => null);
+  const rivals = rivals0 && inMoney(rivals0) ? rivals0 : null;
   const read = market.filter((m) => m?.ok);
   // An address that forwards to another domain: results and ads there are the hotel's own too.
   const search = flagged ? search0 : alsoMine(search0, crawl?.finalUrl ?? '');

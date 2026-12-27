@@ -6,6 +6,7 @@
 // this counts for very little in the grade and is always shown with its date.
 
 import { search } from './serpapi.mjs';
+import { googleFor } from '../shared/locale.mjs';
 
 /** Every piece of answer text in the response, in order. The provider nests it in blocks and lists. */
 function textOf(node, out = []) {
@@ -27,7 +28,7 @@ export function aiQuestion({ city, state, hotelClass }) {
 /** One search. Returns a record in the shape the assessment reads for AI samples. */
 export async function aiAnswer(target) {
   const query = aiQuestion(target);
-  const r = await search({ engine: 'google_ai_mode', q: query, gl: 'us', hl: 'en' });
+  const r = await search({ engine: 'google_ai_mode', q: query, ...googleFor(target.state) });
   const base = { surface: 'Google AI Mode', model: 'google-ai-mode', intent: 'class-discovery', query, fetched_at: new Date().toISOString() };
   if (!r.ok) return { ok: false, error: r.error, searches: 0, records: [{ ...base, ok: false, response_text: '', sources: [] }] };
   const d = r.data;

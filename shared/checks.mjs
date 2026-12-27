@@ -37,7 +37,7 @@ export const CHECKS = {
   'rates.bookable': c('Rates show for the sampled night', 15, 'revenue', 'sampled', 'A hotel with no rate showing isn’t in the running for that night.'),
   'rates.direct-listed': c('Your own rate appears next to the OTAs on Google', 30, 'engine', 'sampled', 'When your own rate is missing, a guest on Google can only click through to an OTA.'),
   'rates.free-cancel': c('A free-cancellation rate is on offer', 10, 'revenue', 'sampled', 'Many guests filter for it before they compare anything else.'),
-  'rates.parity': c('Rate parity with Booking.com, Expedia and Priceline', 45, 'revenue', 'sampled', 'A guest comparing prices sees the cheaper OTA rate next to yours.'),
+  'rates.parity': c('Rate parity with Booking.com, Expedia and Priceline (Agoda outside North America)', 45, 'revenue', 'sampled', 'A guest comparing prices sees the cheaper OTA rate next to yours.'),
   'rates.terms': c('Same fees and cancellation terms across channels', 0, 'revenue', 'sampled', 'Two equal rates can still differ once fees and terms are added.', { notBuilt: true }),
 
   // Reputation

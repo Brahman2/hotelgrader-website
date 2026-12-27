@@ -7,6 +7,7 @@
 
 import { search } from './serpapi.mjs';
 import { pickSet } from '../shared/compset.mjs';
+import { googleFor, isHoliday, localeOf, placeOf, withCountry } from '../shared/locale.mjs';
 
 const iso = (d) => d.toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(d.getTime() + n * 86400000);
@@ -29,29 +30,18 @@ export function sameHotel(found, asked) {
   return true;
 }
 
-/** Rough US holiday periods, by month and day, when rates aren't typical. */
-function isHoliday(d) {
-  const md = (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
-  return md >= 1218 || md <= 104 // Christmas and New Year
-    || (md >= 1121 && md <= 1130) // Thanksgiving week
-    || (md >= 701 && md <= 706) // Independence Day
-    || (md >= 522 && md <= 531 && [5, 6, 0, 1].includes(d.getUTCDay())) // Memorial Day weekend
-    || (md >= 830 && md <= 907 && [5, 6, 0, 1].includes(d.getUTCDay())) // Labor Day weekend
-    || (md >= 212 && md <= 217 && [5, 6, 0, 1].includes(d.getUTCDay())); // Presidents' Day weekend
-}
-
 /**
  * The two stays we price: one night on the first Tuesday three weeks out, and two nights,
  * Friday to Sunday, on the first weekend five weeks out. A real weekend guest books both nights,
  * and some hotels only sell a weekend with a two-night minimum, so a lone Saturday can read as sold out.
  */
-export function sampleNights(today = new Date()) {
+export function sampleNights(today = new Date(), country = 'US') {
   const base = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
   const next = (from, weekday) => { let d = from; while (d.getUTCDay() !== weekday) d = addDays(d, 1); return d; };
   // Step past holiday periods a week at a time: a holiday rate says little about an ordinary week.
   // Every night of the stay has to be clear, not just the first.
   const clear = (d, nights) => {
-    const hit = (x) => Array.from({ length: nights }, (_, i) => addDays(x, i)).some(isHoliday);
+    const hit = (x) => Array.from({ length: nights }, (_, i) => addDays(x, i)).some((n) => isHoliday(n, country));
     let x = d; for (let i = 0; i < 6 && hit(x); i++) x = addDays(x, 7); return x;
   };
   const tue = clear(next(addDays(base, 21), 2), 1);
@@ -133,11 +123,12 @@ const listRow = (p) => ({
   description: String(p.description ?? '').slice(0, 200),
 });
 
-const common = { engine: 'google_hotels', adults: '2', currency: 'USD', gl: 'us', hl: 'en' };
+/** Google's hotel search as a guest in the hotel's own country sees it, in that country's money. */
+const common = (state) => ({ engine: 'google_hotels', adults: '2', currency: localeOf(state).currency, ...googleFor(state) });
 
 /** Rates for one hotel on one stay (one night or more; the stay says how many). Pass the property token when known; otherwise it searches by name. */
 export async function nightQuote({ token, hotel, city, state }, night) {
-  const params = { ...common, check_in_date: night.checkIn, check_out_date: night.checkOut };
+  const params = { ...common(state), check_in_date: night.checkIn, check_out_date: night.checkOut };
   let r = await search(token ? { ...params, property_token: token } : { ...params, q: [hotel, city, state].filter(Boolean).join(', ') });
   let searches = r.ok ? 1 : 0;
   // A name search can come back as a list. Take the closest name and read its details.
@@ -159,7 +150,7 @@ export async function areaQuotes({ hotel, city, state, address = '' }, night, ho
   // "hotels near Hotel Emma" without a city once returned a lodge and a budget inn hundreds of miles away.
   const q = `hotels near ${address || [hotel, city, state].filter(Boolean).join(', ')}`;
   const cls = hotelClass != null ? Math.round(hotelClass) : null;
-  const r = await search({ ...common, check_in_date: night.checkIn, check_out_date: night.checkOut, q, ...(cls >= 2 && cls <= 5 ? { hotel_class: String(cls) } : {}) });
+  const r = await search({ ...common(state), check_in_date: night.checkIn, check_out_date: night.checkOut, q, ...(cls >= 2 && cls <= 5 ? { hotel_class: String(cls) } : {}) });
   if (!r.ok) return { ...night, ok: false, error: r.error, hotels: [], searches: 0 };
   const hotels = (r.data.properties ?? []).map(listRow).filter((h) => h.name && h.type !== 'vacation rental');
   return { ...night, ok: true, error: '', hotels, searches: 1 };
@@ -168,6 +159,8 @@ export async function areaQuotes({ hotel, city, state, address = '' }, night, ho
 /** The town a hotel is in: as typed, or read from its street address ("136 E Grayson St, San Antonio, TX 78215"). */
 export function townOf({ city, state }, address = '') {
   if (city) return [city, state].filter(Boolean).join(', ');
+  if (state) address = withCountry(address, localeOf(state));
+  if (localeOf(placeOf(address).state).code !== 'US') { const p = placeOf(address); return [p.city, p.state].filter(Boolean).join(', '); }
   const parts = String(address).split(',').map((p) => p.trim()).filter(Boolean);
   if (parts.length < 3) return '';
   const st = parts[parts.length - 1].replace(/\s*\d{5}(-\d{4})?$/, '').trim();
@@ -180,10 +173,10 @@ export function townOf({ city, state }, address = '') {
  * aren't its peers. The class below is included because Google rates many true luxury peers a star lower
  * (Hotel Emma is 5-star; Hotel Valencia and Omni La Mansión are 4), and the comp set accepts a star either way.
  */
-export async function classInTown(town, night, hotelClass) {
+export async function classInTown(town, night, hotelClass, state = '') {
   const cls = Math.round(hotelClass);
   if (!town || !(cls >= 2 && cls <= 5)) return { ok: false, error: 'no-town', hotels: [], searches: 0 };
-  const r = await search({ ...common, check_in_date: night.checkIn, check_out_date: night.checkOut, q: `hotels in ${town}`, hotel_class: [cls - 1, cls].filter((c) => c >= 2).join(',') });
+  const r = await search({ ...common(state), check_in_date: night.checkIn, check_out_date: night.checkOut, q: `hotels in ${town}`, hotel_class: [cls - 1, cls].filter((c) => c >= 2).join(',') });
   if (!r.ok) return { ok: false, error: r.error, hotels: [], searches: 0 };
   return { ok: true, hotels: (r.data.properties ?? []).map(listRow).filter((h) => h.name && h.type !== 'vacation rental'), searches: 1 };
 }
@@ -191,7 +184,7 @@ export async function classInTown(town, night, hotelClass) {
 /** Google's own hotel search for a town, in the order it lists them. One search, shared by every hotel in the town. */
 export async function townRanking({ city, state }, night) {
   const query = `hotels in ${[city, state].filter(Boolean).join(', ')}`;
-  const r = await search({ ...common, check_in_date: night.checkIn, check_out_date: night.checkOut, q: query });
+  const r = await search({ ...common(state), check_in_date: night.checkIn, check_out_date: night.checkOut, q: query });
   if (!r.ok) return { ok: false, error: r.error, query, searches: 0 };
   const list = (r.data.properties ?? []).filter((p) => !p.sponsored).map(listRow).filter((h) => h.name && h.type !== 'vacation rental')
     .map((h, i) => ({ position: i + 1, name: h.name, token: h.token || '', rating: h.rating, reviews: h.reviews, hotelClass: h.hotelClass }));
@@ -200,7 +193,8 @@ export async function townRanking({ city, state }, night) {
 
 /** The full price reading for one hotel. Up to four searches when the token is known (the fourth finds same-class hotels nearby). */
 export async function scanPrices(target, { today = new Date() } = {}) {
-  const [n1, n2] = sampleNights(today);
+  const { code, currency } = localeOf(target.state);
+  const [n1, n2] = sampleNights(today, code);
   let a, b, area;
   if (target.token) {
     [a, b] = await Promise.all([nightQuote(target, n1), nightQuote(target, n2)]);
@@ -244,7 +238,7 @@ export async function scanPrices(target, { today = new Date() } = {}) {
     const ownRate = ownRates.length ? Math.min(...ownRates) : null;
     const peers = () => area.hotels.filter((h) => h.rating != null && h.reviews > 0 && !sameHotel(h.name, first.hotel.name) && !sameHotel(h.name, target.hotel));
     if (!pickSet(first.hotel, ownRate, peers())) {
-      const town = await classInTown(townOf(target, first.hotel.address), n1, cls);
+      const town = await classInTown(townOf(target, first.hotel.address), n1, cls, target.state);
       area.searches += town.searches;
       if (town.ok) {
         const have = new Set(area.hotels.map((h) => h.name.toLowerCase()));
@@ -259,6 +253,8 @@ export async function scanPrices(target, { today = new Date() } = {}) {
     done: !timedOut,
     fetchedAt: new Date().toISOString(),
     source: 'Google hotel search',
+    // Every rate in this reading is in this currency.
+    currency,
     hotel: first?.hotel ?? null,
     nights: [a, b].map(({ hotel: _h, ...n }) => n),
     area: area.ok ? { checkIn: area.checkIn, hotels: area.hotels, townSearch: !!area.townSearch } : null,

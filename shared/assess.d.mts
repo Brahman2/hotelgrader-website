@@ -97,6 +97,9 @@ export interface FieldMetric { value: number; rating: string }
 export interface ListedSite { name: string; listed: boolean; nights: number; low: number | null }
 
 export interface Assessment {
+  /** What the rates in this report are in, and the hotel's country (two letters). */
+  currency: string;
+  country: string;
   version: string;
   scannedAt: string | null;
   siteRead: boolean;

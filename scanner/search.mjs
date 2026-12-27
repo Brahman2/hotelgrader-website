@@ -2,27 +2,33 @@
 // where the hotel's own site ranks, who else ranks for the name, whether a
 // knowledge panel shows, and who is advertising on the name.
 
-import { search } from './serpapi.mjs';
+import { placeNamed, search } from './serpapi.mjs';
+import { googleFor, localeOf, regionOf, searchPlaces } from '../shared/locale.mjs';
 
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 /** Registrable-ish domain: the last two labels, or three for co.uk-style endings. */
 const root = (h) => { const p = h.split('.'); return p.length <= 2 ? h : (/^(co|com|org|net|gov|ac)$/.test(p[p.length - 2]) ? p.slice(-3) : p.slice(-2)).join('.'); };
 
-const OTA = ['booking.com', 'expedia.com', 'hotels.com', 'agoda.com', 'priceline.com', 'kayak.com', 'trivago.com', 'orbitz.com', 'travelocity.com', 'hotwire.com', 'trip.com', 'guestreservations.com', 'reservations.com', 'hoteltonight.com', 'vrbo.com', 'airbnb.com', 'hotelscombined.com', 'momondo.com', 'skyscanner.com', 'snaptravel.com', 'super.com', 'getaroom.com', 'costcotravel.com', 'cheaptickets.com', 'ebookers.com', 'wotif.com', 'lastminute.com', 'hostelworld.com', 'bluepillow.com', 'hotelplanner.com', 'laterooms.com', 'vio.com', 'hrs.com', 'ihg.com', 'marriott.com', 'hilton.com', 'hyatt.com'];
+const OTA = ['booking.com', 'expedia.com', 'hotels.com', 'agoda.com', 'priceline.com', 'kayak.com', 'trivago.com', 'orbitz.com', 'travelocity.com', 'hotwire.com', 'trip.com', 'guestreservations.com', 'reservations.com', 'hoteltonight.com', 'vrbo.com', 'airbnb.com', 'hotelscombined.com', 'momondo.com', 'skyscanner.com', 'snaptravel.com', 'super.com', 'getaroom.com', 'costcotravel.com', 'cheaptickets.com', 'ebookers.com', 'wotif.com', 'webjet.com.au', 'luxuryescapes.com', 'lastminute.com', 'hostelworld.com', 'bluepillow.com', 'hotelplanner.com', 'laterooms.com', 'vio.com', 'hrs.com', 'ihg.com', 'marriott.com', 'hilton.com', 'hyatt.com'];
 const REVIEW = ['tripadvisor.com', 'yelp.com', 'google.com', 'oyster.com', 'usnews.com', 'fodors.com', 'frommers.com', 'lonelyplanet.com', 'cntraveler.com', 'travelandleisure.com'];
 const SOCIAL = ['facebook.com', 'instagram.com', 'tiktok.com', 'youtube.com', 'x.com', 'twitter.com', 'linkedin.com', 'pinterest.com'];
-const REFERENCE = ['wikipedia.org', 'wikitravel.org', 'mapquest.com', 'yellowpages.com'];
+const REFERENCE = ['wikipedia.org', 'wikitravel.org', 'mapquest.com', 'yellowpages.com', 'yellowpages.ca', 'yellowpages.com.au', 'yell.com', 'goldenpages.ie', 'visitbritain.com', 'visitscotland.com', 'visitwales.com', 'australia.com', 'newzealand.com', 'ireland.com'];
 // The same companies in other countries: expedia.co.uk, tripadvisor.ca. Only names no hotel would have.
-const ABROAD = /^(expedia|agoda|trivago|kayak|momondo|skyscanner|hotelscombined|lastminute|airbnb|tripadvisor|yelp|google|pinterest)\.[a-z.]{2,6}$/;
+const ABROAD = /^(expedia|wotif|laterooms|agoda|trivago|kayak|momondo|skyscanner|hotelscombined|lastminute|airbnb|tripadvisor|yelp|google|pinterest)\.[a-z.]{2,6}$/;
 const home = (d) => (ABROAD.test(d) ? `${d.split('.')[0]}.com` : d);
 
-const STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' };
-
-/** Where the search is run from: the hotel's own town when it's a US state we know, otherwise the US. */
-export function searchLocation(city, state) {
-  const st = String(state ?? '').trim();
-  const name = STATES[st.toUpperCase()] ?? (Object.values(STATES).find((n) => n.toLowerCase() === st.toLowerCase()) || '');
-  return city && name ? `${city}, ${name}, United States` : 'United States';
+/** A Google search as someone in the hotel's own town would run it. Google's list of places lacks some small towns: those are searched from the country. */
+export async function placedSearch(q, { city, state }) {
+  const c = localeOf(state);
+  // Abroad, Google's name for a town has a part an address leaves out ("Bath, England, United Kingdom"), so it's looked up.
+  const named = c.code === 'US' ? '' : await placeNamed(city, c, c.regions[regionOf(state)]);
+  const places = [named, ...searchPlaces({ city, state })].filter((x, i, all) => x && all.indexOf(x) === i);
+  let r, location;
+  for (location of places) {
+    r = await search({ engine: 'google', q, ...googleFor(state), google_domain: c.domain, location, num: '10' });
+    if (r.ok || !/unsupported.*location/i.test(r.error)) break;
+  }
+  return { ...r, location };
 }
 
 /** Google wraps some result links in its own redirect. The address it displays under the title is the real site. */
@@ -61,7 +67,7 @@ export function alsoMine(s, url) {
 export async function brandSearch({ hotel, city, state, site }) {
   const siteHost = host(/^https?:/.test(site || '') ? site : `https://${site || ''}`);
   const query = [hotel, city].filter(Boolean).join(' ');
-  const r = await search({ engine: 'google', q: query, gl: 'us', hl: 'en', google_domain: 'google.com', location: searchLocation(city, state), num: '10' });
+  const r = await placedSearch(query, { city, state });
   if (!r.ok) return { ok: false, error: r.error, query, searches: 0 };
   const d = r.data;
   const row = (x, i) => ({
@@ -83,7 +89,7 @@ export async function brandSearch({ hotel, city, state, site }) {
     query, checkedAt: new Date().toISOString(), siteHost,
     results,
     found: mine ? true : readable ? false : null,
-    location: searchLocation(city, state),
+    location: r.location,
     brandRank: mine ? mine.position : null,
     hasKnowledgePanel: !!kg?.title,
     panel: kg ? {

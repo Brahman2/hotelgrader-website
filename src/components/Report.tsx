@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useId, useMemo, useRef, useState,
 import { assess, MIN_COVERAGE, ofLow, type Assessment, type Check, type FunctionResult, type OwnerKey, type ParityRow, type Priority } from '../../shared/assess.mjs';
 import { OWNERS } from '../../shared/checks.mjs';
 import { fixKit, type Kit } from '../../shared/fixkit.mjs';
+import { moneyIn, parityChannels } from '../../shared/locale.mjs';
 import { facePhoto } from '../../shared/photos.mjs';
 import { gradeTone, type Audit } from '../lib/hg';
 import { sendCorrection, sendFeedback, type Verdict } from '../lib/verify';
@@ -40,7 +41,6 @@ export function shareText(audit: Audit, a: Assessment): string {
     : `I just graded my hotel’s online presence on hotelgrader. It’s free and takes two minutes. What does yours get? ${SITE}`;
 }
 
-const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 // The API stamps scans in UTC without a zone marker; add it so the date is right locally.
 function day(stamp?: string | null): string {
@@ -322,6 +322,7 @@ function Notes({ kits }: { kits: Kit[] }) {
 const pos = (v: number, r: { low: number; high: number }) => Math.max(0, Math.min(99, ((v - r.low) / Math.max(1, r.high - r.low)) * 100));
 
 function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: MarketView }) {
+  const money = moneyIn(a.currency);
   const c = a.choice;
   // Best guest rating first, this hotel ahead of any it ties with, as its rank counts them. A hotel's place
   // in this list is also its number on the map and in the chart.
@@ -364,7 +365,7 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
                   <td className={`py-2 text-right num ${r.you ? 'font-semibold' : ''}`}>{r.rating != null ? r.rating.toFixed(1) : 'n/a'}</td>
                   <td className="py-2 text-right num text-ink-60 hidden sm:table-cell">{r.reviews != null ? r.reviews.toLocaleString('en-US') : 'n/a'}</td>
                   <td className="py-2 pl-2 pr-1 text-right num">
-                    {r.rate != null ? usd(r.rate) : <span className="text-ink-40">not read</span>}
+                    {r.rate != null ? money(r.rate) : <span className="text-ink-40">not read</span>}
                     {r.rate != null && r.rateNote && r.rateNote !== 'lowest shown' && <span className="block text-[11.5px] text-ink-40 font-normal">{r.rateNote}</span>}
                   </td>
                 </tr>
@@ -382,9 +383,9 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
                 <span className="absolute top-[-4px] h-[18px] w-[4px]" style={{ left: `${pos(c.area.own, c.area)}%`, background: 'var(--accent)' }} />
               </div>
               <div className="flex justify-between text-[12px] text-ink-60 mt-1.5 num">
-                <span>{usd(c.area.low)}</span>
-                <span>you {usd(c.area.own)} · middle of the range {usd(c.area.median)}</span>
-                <span>{usd(c.area.high)}</span>
+                <span>{money(c.area.low)}</span>
+                <span>you {money(c.area.own)} · middle of the range {money(c.area.median)}</span>
+                <span>{money(c.area.high)}</span>
               </div>
             </div>
           )}
@@ -422,10 +423,12 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
 }
 
 function Prices({ a }: { a: Assessment }) {
+  const money = moneyIn(a.currency);
   const p = a.prices;
   if (!p) return null;
   const max = Math.max(...p.rows.map((r) => r.rate));
   const par = p.parity;
+  const sites = par?.channels ?? parityChannels(a.country);
   const pn = (par?.nights ?? []).slice(0, 2);
   const pct = (d?: number) => `${Math.round(Math.abs(d ?? 0) * 100)}%`;
   const broken = (par?.nights ?? []).flatMap((n) => n.channels.filter((c) => c.status === 'ota-cheaper'));
@@ -434,25 +437,25 @@ function Prices({ a }: { a: Assessment }) {
   const leaks = p.leakage ?? [];
   const stay = (n: (typeof pn)[number]) => <>{n.night ? day(n.night) : ''}{n.kind ? ` · ${n.kind}` : ''}{n.nights && n.nights > 1 ? <span className="block font-normal text-[12px] text-ink-40">{n.nights} nights{n.per === 'stay' ? ', whole stay' : ', a night'}</span> : null}</>;
   const own = (n: (typeof pn)[number]) => (n.direct == null ? <span className="text-ink-40">not listed</span>
-    : <>{usd(n.direct)}{n.beforeTax && n.beforeTax < n.direct ? <span className="block text-[12px] text-ink-40">{usd(n.beforeTax)} before taxes and fees</span> : null}</>);
+    : <>{money(n.direct)}{n.beforeTax && n.beforeTax < n.direct ? <span className="block text-[12px] text-ink-40">{money(n.beforeTax)} before taxes and fees</span> : null}</>);
   const cell = (c: ParityRow) => {
     if (c.status === 'ota-unavailable') return <span className="text-ink-40">no rate shown</span>;
-    if (c.status === 'direct-unavailable') return <span className="text-ink-60 num">{c.rate != null ? usd(c.rate) : ''}</span>;
+    if (c.status === 'direct-unavailable') return <span className="text-ink-60 num">{c.rate != null ? money(c.rate) : ''}</span>;
     return (
       <>
-        <span className="num text-ink">{usd(c.rate!)}</span>{c.nights && c.nights > 1 && c.per === 'night' ? <span className="text-ink-40"> a night</span> : null}{' '}
+        <span className="num text-ink">{money(c.rate!)}</span>{c.nights && c.nights > 1 && c.per === 'night' ? <span className="text-ink-40"> a night</span> : null}{' '}
         {c.status === 'in' ? <span className="grade--a">in parity</span>
           : c.status === 'ota-cheaper' ? <span className="grade--f">parity loss: {pct(c.diff)} below you</span>
             : c.status === 'direct-cheaper' ? <span className="text-ink-60">parity win: you’re {pct(c.diff)} lower</span>
               : <span className="text-ink-40">{c.why === 'tax' ? 'not comparable: taxes shown on one side only' : c.why === 'member' ? 'not scored: likely Expedia’s member price, 10% off' : 'not comparable: likely a different room'}</span>}
         {c.basis === 'room' && c.room ? <span className="block text-[12px] text-ink-40 truncate">{c.room}</span> : null}
-        {c.taxBasis === 'before-tax' && c.direct != null ? <span className="block text-[12px] text-ink-40">before taxes and fees, against your {usd(c.direct)}</span> : null}
+        {c.taxBasis === 'before-tax' && c.direct != null ? <span className="block text-[12px] text-ink-40">before taxes and fees, against your {money(c.direct)}</span> : null}
       </>
     );
   };
   return (
     <Section fold id="rates" title={pn.length >= 2 ? 'Rate parity on two stays' : 'Rate parity'}
-      kicker="Your own site against Booking.com, Expedia and Priceline for the same dates, read from Google’s hotel search: a midweek night, and a Friday-to-Sunday weekend priced as the whole two-night stay. Within 1% is parity; an OTA below your rate is a parity loss (up to 18% below counts at half weight; beyond that in full), your site below theirs a parity win. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.">
+      kicker={`Your own site against ${sites.slice(0, -1).join(', ')} and ${sites.slice(-1)[0]} for the same dates, read from Google’s hotel search: a midweek night, and a Friday-to-Sunday weekend priced as the whole two-night stay. Within 1% is parity; an OTA below your rate is a parity loss (up to 18% below counts at half weight; beyond that in full), your site below theirs a parity win. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.`}>
       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] gap-8 items-start">
         <div>
           {par && par.compared === 0 && (par.notComparable ?? 0) > 0 ? (
@@ -460,7 +463,7 @@ function Prices({ a }: { a: Assessment }) {
           ) : !p.direct && !(par?.nights ?? []).some((n) => n.direct != null) ? (
             <p className="text-ink-60 text-[14px]">{p.others === 1 ? 'One booking site' : `${p.others} booking sites`} showed a rate for that night and your own site wasn’t among them, so there was no rate of yours to check them against.</p>
           ) : !par || par.compared === 0 ? (
-            <p className="headline text-[21px] sm:text-[25px]">No stay showed both your own rate and one from Booking.com, Expedia or Priceline, so parity couldn’t be checked.</p>
+            <p className="headline text-[21px] sm:text-[25px]">No stay showed both your own rate and one from {sites.slice(0, -1).join(', ')} or {sites.slice(-1)[0]}, so parity couldn’t be checked.</p>
           ) : broken.length === 0 && cheaper.length ? (
             <>
               <p className="headline text-[21px] sm:text-[25px]">No parity losses. <span className="grade--a">Parity wins</span> on {cheaper.length} of {par.compared} checks: your own site was lower.</p>
@@ -517,7 +520,7 @@ function Prices({ a }: { a: Assessment }) {
               <div className="meta mb-2">Rate leakage, not graded</div>
               <p className="text-ink-60 text-[13.5px]">
                 {leaks.length === 1 ? 'One site' : `${leaks.length} sites`} outside the major OTAs sold below your own rate:{' '}
-                {leaks.slice(0, 6).map((l, i) => <span key={l.source}>{i ? ', ' : ''}<span className="text-ink">{l.source}</span> <span className="num">{usd(l.rate)}</span> ({pct(l.diff)} less)</span>)}
+                {leaks.slice(0, 6).map((l, i) => <span key={l.source}>{i ? ', ' : ''}<span className="text-ink">{l.source}</span> <span className="num">{money(l.rate)}</span> ({pct(l.diff)} less)</span>)}
                 {leaks.length > 6 ? `, and ${leaks.length - 6} more` : ''}. Rates like these usually come from wholesale or opaque contracts reaching public sites. It’s a common problem, so it’s shown here and left out of your grade.
               </p>
             </div>
@@ -533,7 +536,7 @@ function Prices({ a }: { a: Assessment }) {
                 <span className="h-[10px] bg-edge" aria-hidden="true">
                   <span className="block h-full" style={{ width: `${(r.rate / max) * 100}%`, background: r.mine ? 'var(--accent)' : 'var(--ink-40)' }} />
                 </span>
-                <span className={`num w-[52px] text-right ${r.mine ? 'font-semibold' : ''}`}>{usd(r.rate)}</span>
+                <span className={`num w-[52px] text-right ${r.mine ? 'font-semibold' : ''}`}>{money(r.rate)}</span>
               </li>
             ))}
           </ul>
@@ -872,32 +875,33 @@ function Access({ a }: { a: Assessment }) {
                   {page.link && page.pageRead && page.missing.map((n) => <li key={n} className="text-[13.5px] border-t border-edge pt-2 text-ink-60"><span className="text-ink-40" aria-hidden="true">? </span>{n} <span className="text-ink-40">not mentioned</span></li>)}
                 </ul>
               )}
-              {!page.link && <p className="text-ink-60 text-[13.5px] mt-3">We looked for a link named “Accessibility” or “ADA” on your home page. The details may sit on your room pages or in your booking engine, which this scan doesn’t open.</p>}
+              {!page.link && <p className="text-ink-60 text-[13.5px] mt-3">We looked for a link named “Accessibility”{a.country === 'US' ? ' or “ADA”' : ' or “Access statement”'} on your home page. The details may sit on your room pages or in your booking engine, which this scan doesn’t open.</p>}
               {page.widget && <p className="meta mt-3">An accessibility widget from {page.widget} is installed. A widget doesn’t change what the checks on the left find in the page itself.</p>}
             </>
           ) : <p className="text-ink-60 text-[13.5px]">We couldn’t read your home page well enough to look.</p>}
         </div>
       </div>
-      <p className="meta mt-5 max-w-[88ch]">US rules for hotel reservations ask that accessible rooms be described in enough detail for a guest to judge whether a room meets their needs (28 CFR 36.302(e)). We only read the home page and the accessibility page it links to. Ask your web provider for a manual audit against WCAG 2.1 AA, and your counsel about what applies to you.</p>
+      <p className="meta mt-5 max-w-[88ch]">{a.country === 'US' ? 'US rules for hotel reservations ask that accessible rooms be described in enough detail for a guest to judge whether a room meets their needs (28 CFR 36.302(e)).' : 'Guests need enough detail to judge whether an accessible room meets their needs. The rules differ by country.'} We only read the home page and the accessibility page it links to. Ask your web provider for a manual audit against WCAG 2.1 AA, and your counsel about what applies to you.</p>
     </Section>
   );
 }
 
 type Listed = NonNullable<Assessment['listings']>['majors'][number];
 
-function ListedSite({ m }: { m: Listed }) {
+function ListedSite({ m, money }: { m: Listed; money: (n: number) => string }) {
   return (
     <li className="flex items-center justify-between gap-3 border border-edge px-3 py-2 text-[13px]">
       <span className="flex items-center gap-2 min-w-0">
         <span className="inline-block w-2 h-2 rounded-full flex-none" style={{ background: m.listed ? 'var(--grade-a)' : 'var(--grade-f)' }} aria-hidden="true" />
         <span className={`truncate ${m.listed ? '' : 'text-ink-60'}`}>{m.name}</span>
       </span>
-      <span className="num text-ink-60 whitespace-nowrap">{m.listed ? (m.low != null ? `from $${Math.round(m.low).toLocaleString('en-US')}` : 'rate shown') : 'no rate shown'}</span>
+      <span className="num text-ink-60 whitespace-nowrap">{m.listed ? (m.low != null ? `from ${money(m.low)}` : 'rate shown') : 'no rate shown'}</span>
     </li>
   );
 }
 
 function Listings({ a }: { a: Assessment }) {
+  const money = moneyIn(a.currency);
   const l = a.listings;
   if (!l || l.total < 1) return null;
   const missing = l.majors.filter((m) => !m.listed);
@@ -911,11 +915,11 @@ function Listings({ a }: { a: Assessment }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
         <div>
           <div className="meta mb-2">The major booking sites</div>
-          <ul className="list-none m-0 p-0 grid grid-cols-1 gap-1.5">{l.majors.map((m) => <ListedSite key={m.name} m={m} />)}</ul>
+          <ul className="list-none m-0 p-0 grid grid-cols-1 gap-1.5">{l.majors.map((m) => <ListedSite key={m.name} m={m} money={money} />)}</ul>
         </div>
         <div>
           <div className="meta mb-2">Price-comparison sites</div>
-          <ul className="list-none m-0 p-0 grid grid-cols-1 gap-1.5">{l.metas.map((m) => <ListedSite key={m.name} m={m} />)}</ul>
+          <ul className="list-none m-0 p-0 grid grid-cols-1 gap-1.5">{l.metas.map((m) => <ListedSite key={m.name} m={m} money={money} />)}</ul>
         </div>
       </div>
       {l.others.length > 0 && (

@@ -4,6 +4,7 @@
 // never budget, targeting or return. Observed for the report, not graded.
 
 import { search } from './serpapi.mjs';
+import { localeOf } from '../shared/locale.mjs';
 
 const host = (u) => { try { return new URL(/^https?:/.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 const none = (error) => /hasn.t returned any results|no results/i.test(String(error ?? ''));
@@ -30,10 +31,10 @@ export async function googleAds({ site }) {
 }
 
 /** Active Meta ads that mention the hotel by name. The report keeps only the ones run by a page that carries the hotel's name. */
-export async function metaAds({ hotel }) {
+export async function metaAds({ hotel, state }) {
   const q = String(hotel ?? '').trim();
   if (q.length < 3) return { ok: false, error: 'no-name', searches: 0 };
-  const r = await search({ engine: 'meta_ad_library', q, country: 'US', active_status: 'active', search_type: 'keyword_exact_phrase', ad_type: 'all' });
+  const r = await search({ engine: 'meta_ad_library', q, country: localeOf(state).code, active_status: 'active', search_type: 'keyword_exact_phrase', ad_type: 'all' });
   const checkedAt = new Date().toISOString();
   if (!r.ok) return none(r.error) ? { ok: true, error: '', searches: 1, checkedAt, query: q, ads: [] } : { ok: false, error: r.error, searches: 0 };
   // The list has carried more than one name; take the first array of ads we find.
@@ -46,7 +47,7 @@ export async function metaAds({ hotel }) {
 }
 
 /** Both libraries. Up to two searches. */
-export async function scanAds({ hotel, site }) {
-  const [google, meta] = await Promise.all([googleAds({ site }), metaAds({ hotel })]);
+export async function scanAds({ hotel, state, site }) {
+  const [google, meta] = await Promise.all([googleAds({ site }), metaAds({ hotel, state })]);
   return { ok: google.ok || meta.ok, checkedAt: new Date().toISOString(), google: google.ok ? google : null, meta: meta.ok ? meta : null, errors: [google, meta].filter((x) => !x.ok).map((x) => x.error), searches: google.searches + meta.searches };
 }

@@ -202,6 +202,8 @@ const typesOf = (o) => [].concat(o['@type'] ?? []).map((t) => String(t).trim().r
 const GAP = '[\\s.\\-\\u2010-\\u2015/]';
 // 505-555-0142, (505)555-0142, 505.555.0142
 const US_NUMBER = new RegExp(`(?:^|[^\\d])\\(?\\d{3}\\)?${GAP}{0,3}\\d{3}${GAP}{1,3}\\d{4}(?!\\d)`);
+// Australian business numbers, by the word that calls for one: "Call 1300 555 123", "Phone: 13 12 34"
+const AU_NUMBER = /\b(?:call|phone|ph|tel|telephone|reservations|bookings?|freecall)\b[\s:.]{1,3}(?:us on |on )?1(?:[38]00[ -]?\d{3}[ -]?\d{3}|3[ -]?\d{2}[ -]?\d{2})(?!\d)/i;
 // 800-GO-HOTEL, (888) 555-STAY
 const WORD_NUMBER = new RegExp(`\\b8(?:00|33|44|55|66|77|88)\\)?${GAP}{1,3}(?=[\\dA-Z-]*[A-Z]{3})[\\dA-Z][\\dA-Z-]{5,9}\\b`);
 
@@ -209,7 +211,7 @@ const BLOCK_TAG = /<(?=\/?(?:address|article|aside|blockquote|br|button|dd|div|d
 
 /** Whether the page's words include a phone number: US and Canadian forms, or one that starts with + or 0, as most of the world writes them. */
 export function showsPhone(text) {
-  if (US_NUMBER.test(text) || WORD_NUMBER.test(text)) return true;
+  if (US_NUMBER.test(text) || WORD_NUMBER.test(text) || AU_NUMBER.test(text)) return true;
   return [...text.matchAll(/(?:^|[^\d.,])((?:\+|\(?0)[\d\s().\-\u2010-\u2015/]{7,20}\d)(?!\d)/g)].some(([, m]) => {
     const digits = m.replace(/\D/g, '').length;
     return m[0] === '+' ? digits >= 8 && digits <= 15 : digits >= 9 && digits <= 12;
@@ -462,7 +464,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
 
   // ---- accessibility: the page a guest with a disability would look for, and what it says about rooms ----
   // The link is usually in the footer: "Accessibility", "Accessibility statement", "ADA".
-  const accessLink = anchors.find((a) => /accessib|\bada\b/i.test(a.text) && hostOf(a.href) === siteHost)
+  const accessLink = anchors.find((a) => /accessib|\bada\b|\baccess (statement|guide)\b|\bdisabled access\b/i.test(a.text) && hostOf(a.href) === siteHost)
     ?? anchors.find((a) => /\/(accessib|ada)[a-z-]*\/?($|[?#])/i.test(a.href) && hostOf(a.href) === siteHost) ?? null;
   let accessText = '';
   if (accessLink && publicUrl(accessLink.href) && accessLink.href.split('#')[0] !== home.url.split('#')[0]) {
@@ -475,16 +477,16 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   }
   // Features a guest needs named before booking. Each is a plain phrase we can look for.
   const ACCESS_TERMS = [
-    ['accessible rooms', /\b(accessible|ada)\s+(guest\s*)?(room|suite|king|queen|double)s?\b|\bmobility[- ]accessible\b/i],
-    ['roll-in shower', /\broll[- ]in shower/i],
+    ['accessible rooms', /\b(accessible|ada)\s+(guest\s*|bed)?(room|suite|king|queen|double)s?\b|\bmobility[- ]accessible\b/i],
+    ['roll-in shower', /\b(roll|wheel)[- ]in shower|\bwet ?room|\blevel[- ]access shower/i],
     ['grab bars', /\bgrab (bar|rail)s?\b/i],
     ['accessible tub or shower seat', /\b(accessible|transfer) (tub|bath)|\bshower (seat|bench|chair)/i],
-    ['hearing or visual alarms', /\b(hearing[- ](accessible|impaired)|visual (alarm|alert|notification)|strobe|tty\b|tdd\b|closed caption)/i],
-    ['door or bed measurements', /\b(\d{2})\s?(["”]|in\b|inch(es)?)\s*(wide|clear|doorway|door)|\bdoor(way)? width|\bbed height/i],
+    ['hearing or visual alarms', /\b(hearing[- ](accessible|impaired)|visual (alarm|alert|notification)|strobe|tty\b|tdd\b|closed caption|(hearing|induction) loop|vibrating (pillow|alarm))/i],
+    ['door or bed measurements', /\b(\d{2})\s?(["”]|in\b|inch(es)?)\s*(wide|clear|doorway|door)|\bdoor(way)?s? widths?|\b\d{2,3}\s?cm\s*(wide|clear|door)|\bbed height/i],
     ['wheelchair access', /\bwheelchair/i],
-    ['accessible parking', /\b(accessible|van[- ]accessible|handicap(ped)?) parking/i],
+    ['accessible parking', /\b(accessible|van[- ]accessible|handicap(ped)?|disabled) (parking|car park)|\bblue badge/i],
     ['elevator', /\b(elevator|lift) /i],
-    ['service animals', /\bservice (animal|dog)s?\b/i],
+    ['service animals', /\bservice (animal|dog)s?\b|\b(assistance|guide) dogs?\b/i],
   ];
   const accessSource = accessText || bodyText;
   const WIDGETS = [['accessiBe', /acsbapp|accessibe/i], ['UserWay', /userway/i], ['AudioEye', /audioeye/i], ['EqualWeb', /equalweb/i], ['Level Access', /levelaccess|essentialaccessibility/i]];

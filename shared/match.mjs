@@ -23,11 +23,13 @@ const LINK_PAGES = new Set(['linktr.ee', 'linkin.bio', 'lnk.bio', 'beacons.ai', 
 
 // Addresses some hotels give Google in place of a website: a social page, or their page on a booking or review site.
 const ELSEWHERE = new Set(['facebook.com', 'fb.com', 'fb.me', 'instagram.com', 'twitter.com', 'x.com', 'tiktok.com', 'youtube.com', 'linkedin.com', 'wa.me', 'whatsapp.com', 'booking.com', 'expedia.com', 'hotels.com', 'agoda.com', 'priceline.com', 'trip.com', 'airbnb.com', 'vrbo.com', 'hostelworld.com', 'tripadvisor.com', 'yelp.com', 'google.com', 'goo.gl']);
+// The same sites under a country's own ending: expedia.co.uk, tripadvisor.com.au.
+const ELSEWHERE_ABROAD = /^(expedia|agoda|airbnb|tripadvisor|yelp|google|wotif|laterooms|lastminute)\.(ca|ie|co\.uk|com\.au|co\.nz)$/;
 /** A web address, if it can be the hotel's own site. '' for a page on someone else's: a social network, a booking site, a page of links. */
 export function ownSite(url) {
   const at = siteOf(url);
   if (/^(https?:\/\/)?sites\.google\.com\//i.test(String(url ?? '').trim())) return String(url).trim();
-  return !at.includes('.') || ELSEWHERE.has(at) || LINK_PAGES.has(at) ? '' : String(url).trim();
+  return !at.includes('.') || ELSEWHERE.has(at) || ELSEWHERE_ABROAD.test(at) || LINK_PAGES.has(at) ? '' : String(url).trim();
 }
 
 /**
