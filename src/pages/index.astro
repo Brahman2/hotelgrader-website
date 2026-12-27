@@ -4,9 +4,11 @@ import ThemeToggle from '../components/ThemeToggle.astro';
 import Contours from '../components/Contours.astro';
 import HeroForm from '../components/HeroForm.tsx';
 import { gradeUrl } from '../lib/hg';
+import { FUNCTIONS } from '../../shared/assess.mjs';
+import { GUIDES } from '../data/guides.mjs';
 
-// The whole homepage: a name, a search box, one example, and a contour field
-// behind it that rises under the cursor.
+// The first screen is a name, a search box, one example, and a contour field behind it that rises under
+// the cursor. Below it, in plain words: what gets graded, how, and the guides.
 // Ten independent hotels (7 US, 2 Europe, 1 Asia). One is picked at random per visit.
 const examples = [
   ['Chateau Marmont', 'Los Angeles', 'CA'],
@@ -20,6 +22,17 @@ const examples = [
   ['Hotel Il Pellicano', 'Porto Ercole', 'Italy'],
   ['The Siam', 'Bangkok', 'Thailand'],
 ].map(([hotel, city, region]) => ({ label: `${hotel}, ${city}`, href: gradeUrl(hotel, city, region) }));
+
+// The guide that explains each part, where there is one.
+const guideFor = {
+  rates: 'hotel-rate-parity', booking: 'hotel-website-audit', reputation: 'hotel-reputation',
+  discovery: 'hotel-seo-audit', profiles: 'google-business-profile-for-hotels',
+};
+const about = [
+  ['Read from public pages', 'We look at what a guest can see: Google’s listing, prices and reviews, social profiles and the hotel’s own website. No login to your systems, and no booking made.'],
+  ['Compared with the hotels nearby', 'Your rating, review count and rate sit next to a set of similar hotels, and the report says why the closest ones were picked.'],
+  ['Clear about what it couldn’t see', 'Anything we couldn’t read is left out of the score and listed. If too much is missing, there is no letter.'],
+];
 ---
 
 <BaseLayout showHeader={false}>
@@ -27,19 +40,19 @@ const examples = [
   <!-- z-10: the hero section below is positioned and would otherwise sit on top of this button. -->
   <div class="absolute top-4 right-5 z-10"><ThemeToggle /></div>
   <section class="relative min-h-[calc(100dvh-70px)] flex flex-col items-center justify-center px-5 pb-[12vh] text-center">
-    <h1 class="headline text-[40px] sm:text-[64px] flex items-center justify-center gap-3 sm:gap-4">
+    <p class="headline text-[40px] sm:text-[64px] flex items-center justify-center gap-3 sm:gap-4">
       <img src="/assets/favicon.svg" alt="" width="52" height="52" class="light-only w-[34px] h-[34px] sm:w-[52px] sm:h-[52px] rounded-[8px] sm:rounded-[12px]" />
       <span>hotelgrader<span class="caret dark-only" aria-hidden="true"></span></span>
       <span class="chip self-start mt-2 sm:mt-3">beta</span>
-    </h1>
+    </p>
 
     <div class="w-full max-w-[600px] mt-10">
       <HeroForm client:load autoFocus />
     </div>
 
-    <p class="text-ink-60 mt-6 max-w-[520px]">
+    <h1 class="text-ink-60 font-normal text-[1rem] leading-[1.6] mt-6 max-w-[520px]">
       Type a hotel. Get a free report card on its online presence: how guests find it, judge it and book it.
-    </p>
+    </h1>
     <p class="meta mt-3">
       Try it with <a id="example" href={examples[0].href}>{examples[0].label}</a>
     </p>
@@ -50,5 +63,48 @@ const examples = [
         if (a && pick) { a.href = pick.href; a.textContent = pick.label; }
       })();
     </script>
+  </section>
+
+  <section id="what-we-grade" class="relative border-t border-edge bg-paper">
+    <div class="max-w-content mx-auto px-5 sm:px-8 py-14 sm:py-20">
+      <h2 class="headline text-[26px] sm:text-[34px] max-w-[620px]">What the hotel online presence grade covers</h2>
+      <p class="text-ink-60 leading-relaxed mt-4 max-w-[600px]">
+        One letter, from {FUNCTIONS.length} parts worth 100 points between them. The parts closest to a booking count for most.
+      </p>
+      <ul class="list-none m-0 p-0 mt-8 border-t border-edge">
+        {FUNCTIONS.map((f) => (
+          <li class="grid grid-cols-[1fr_auto] gap-5 py-4 border-b border-edge">
+            <div>
+              <h3 class="text-[16px] font-semibold tracking-tight">
+                {guideFor[f.key] ? <a href={`/${guideFor[f.key]}/`}>{f.name}</a> : f.name}
+              </h3>
+              <p class="text-[14px] text-ink-60 leading-relaxed mt-1 max-w-[600px]">{f.covers}</p>
+            </div>
+            <span class="num text-[20px] text-ink">{f.weight}<span class="sr-only"> points</span></span>
+          </li>
+        ))}
+      </ul>
+      <p class="text-[14px] text-ink-60 mt-4">
+        Every check and its share is in the <a href="/methodology/">methodology</a>. Or read a <a href="/sample/">sample report</a> for a made-up hotel first.
+      </p>
+
+      <h2 class="headline text-[22px] sm:text-[28px] mt-16">How it works</h2>
+      <div class="grid sm:grid-cols-3 gap-x-8 gap-y-6 mt-6">
+        {about.map(([head, body]) => (
+          <div>
+            <h3 class="text-[16px] font-semibold tracking-tight">{head}</h3>
+            <p class="text-[14px] text-ink-60 leading-relaxed mt-1.5">{body}</p>
+          </div>
+        ))}
+      </div>
+      <p class="text-[14px] text-ink-60 leading-relaxed mt-6 max-w-[600px]">
+        The report is free. We ask for your name and an email address, and send a 6-digit code to open it.
+      </p>
+
+      <h2 class="headline text-[22px] sm:text-[28px] mt-16">Guides for doing it yourself</h2>
+      <ul class="list-none m-0 p-0 mt-5 grid sm:grid-cols-2 gap-x-8">
+        {GUIDES.map((g) => <li class="py-2.5 border-b border-edge"><a href={`/${g.slug}/`}>{g.nav}</a></li>)}
+      </ul>
+    </div>
   </section>
 </BaseLayout>
