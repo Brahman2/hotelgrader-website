@@ -76,6 +76,11 @@ Set these in Netlify under Site configuration > Environment variables:
 | `LEADS_TO` | no | An address that gets an email each time someone verifies. Replies to our emails also go here. |
 | `REPLY_TO` | no | Overrides where replies go, if different from `LEADS_TO`. |
 | `COST_PER_SEARCH`, `COST_PER_PHOTO_READ`, `COST_PER_THEMES_READ` | no | Dollars, for the cost figures in `/admin`. Defaults: 0.015, 0.08 and 0.01. Only the first is a price on our plan; the other two are estimates. |
+| `ADMIN_EMAILS` | for `/admin` | Comma-separated addresses that can sign in there. |
+| `MONTHLY_TEST_TO` | for test sends | The only address that gets the monthly and Pro emails until each is switched on. |
+| `MAIL_POSTAL_ADDRESS` | for Pro | The postal address in the footer of our emails. A PO box or virtual mailbox works. |
+| `STRIPE_SECRET_KEY` | for Pro | Start with the test-mode key. Steps are in `docs/pro.md`. |
+| `STRIPE_WEBHOOK_SECRET` | for Pro | Signing secret of the webhook endpoint at `/api/stripe-webhook`. |
 | `LEADS_WEBHOOK` | no | Web-app URL of the Apps Script on the leads Google Sheet. Each verified lead becomes a row, and the grade is filled in when the report is emailed. The script is in `brand-kit/leads-sheet.gs`. |
 
 Verified leads are also saved to the Netlify form named `report-card`.

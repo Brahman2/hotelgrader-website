@@ -15,6 +15,8 @@ None of this reaches a grade. Scoring reads only what was observed about the hot
 | `contacts` | A hash of the email address | Name, email, country, up to 5 hotels, consent, unsubscribed | Until deleted |
 | `monthly` | `settings`, `rescan-<YYYY-MM>`, `send-<YYYY-MM>` | The monthly program's settings, each re-scan's cost, and who each issue went to | Until deleted |
 | `monthly-snapshots` | `<scan key>/<YYYY-MM>` or `<scan key>/unlock-<YYYY-MM-DD>` | A hotel's grade, its fixes and a few figures, for "what's changed" in the monthly email | Until deleted |
+| `pro-v1` | `sub/`, `billing/`, `fixes/`, `note/`, `checkout/` then `<person>/<hotel>` | HotelGrader Pro subscribers: name, email, hotel, trial dates, what Stripe says about the subscription, their fix list and the notices sent (see `pro.md`). `<person>` is a hash of the email address | Until deleted |
+| `pro-v1` | `check/<scan key>/<YYYY-MM-DD>`, `sent/<person>/<hotel>/<YYYY-MM-DD>` | One weekly check of a hotel, and what it led us to send | 24 months |
 | `outreach` | `index`, `batch/<id>` | Uploaded batches and their results (see `outreach.md`) | Until deleted |
 
 `<scan key>` is `<hotel>_<city>_<state>` in lower case with hyphens. `<hotel>` is Google's listing id when the scan found one, so a hotel is one hotel however its name was typed. When it found none, it's the scan key.
@@ -54,8 +56,8 @@ A daily cron (`search-budget-cron.mjs`, `netlify/lib/retention.mjs`) deletes wha
 ## Deleting a person
 
 1. In `/admin`, go to Contacts, then Delete a contact. Type the address twice. It can't be undone.
-2. This removes their contact record with its hotels and consent, any feedback that carries the address, and their line in the monthly send records. The admin shows what was deleted.
-3. Clear by hand the places the admin then lists: the leads sheet, the `report-card` form in Netlify, the team's inbox, and any outreach batch uploaded with that address.
+2. This removes their contact record with its hotels and consent, any feedback that carries the address, their line in the monthly send records, and any ended Pro subscription. It refuses while a Pro subscription has a card on it: cancel that in Stripe first. The admin shows what was deleted.
+3. Clear by hand the places the admin then lists: the leads sheet, the `report-card` form in Netlify, the team's inbox, their customer record in Stripe, and any outreach batch uploaded with that address.
 
 Readings about hotels stay. They aren't about the person.
 

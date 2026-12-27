@@ -4,7 +4,7 @@ The site uses one Google Analytics 4 property. Events go through `track()` in `s
 
 ## What counts, and what doesn't
 
-- **Only the live site counts.** The tag loads on hotelgrader.com and its subdomains. It doesn't load on a deploy preview, on a local build, on `/admin`, or in a tester's browser (`?test=on`).
+- **Only the live site counts.** The tag loads on hotelgrader.com and its subdomains. It doesn't load on a deploy preview, on a local build, on `/admin` or `/pro/account`, or in a tester's browser (`?test=on`).
 - **Never sent:** a visitor's name, their email address, or what they typed in the search box.
 - **Sent:** the hotel being graded, and what happened.
 - **A shared link's key is removed** from the page address and the referrer before Google sees either one.
@@ -53,6 +53,8 @@ The site uses one Google Analytics 4 property. Events go through `track()` in `s
 | `outreach_monthly_click` | "Get this every month" is pressed there | `hotel` |
 | `for_view` | A link to one person's list opens | `id` of that person's role |
 | `sample_view` | The sample report opens | none |
+| `pro_click` | "Watch this hotel" is pressed under a report. Only shown while Pro is open | hotel details |
+| `pro_trial_start` | A free trial of Pro starts | hotel details |
 | `grade_another` | "Grade another hotel" is pressed | `from`: `report`, `shared` or `for_view` |
 
 ## Questions these answer

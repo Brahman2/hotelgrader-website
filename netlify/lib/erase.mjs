@@ -8,7 +8,7 @@ import { blobStore } from './blobs.mjs';
 import { STORE as FEEDBACK } from './feedback.mjs';
 
 /** Where else an address can be. The admin shows this after a deletion. */
-export const ELSEWHERE = 'the leads sheet, the “report-card” form in Netlify, the team’s inbox, and any outreach batch you uploaded with that address';
+export const ELSEWHERE = 'the leads sheet, the “report-card” form in Netlify, the team’s inbox, their customer record in Stripe if they paid for Pro, and any outreach batch you uploaded with that address';
 
 const tidy = (email) => String(email ?? '').trim().toLowerCase();
 

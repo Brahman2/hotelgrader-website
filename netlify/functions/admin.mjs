@@ -20,6 +20,8 @@ import { allow } from '../lib/limits.mjs';
 import { flush, later, usage } from '../lib/meter.mjs';
 import { listFeedback } from '../lib/feedback.mjs';
 import { ELSEWHERE, eraseContact } from '../lib/erase.mjs';
+import { proAdmin } from '../lib/pro-admin.mjs';
+import { erasePro, openStore as openPro } from '../lib/pro.mjs';
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const MAX_TRIES = 5;
@@ -179,8 +181,17 @@ const handle = async (req) => {
     // Typed twice, because it can't be undone.
     if (clean(body.confirm).toLowerCase() !== email) return json(400, { error: 'The two addresses don’t match. Nothing was deleted.' });
     try {
-      return json(200, { email, deleted: await eraseContact(email, idOf(email)), elsewhere: ELSEWHERE });
+      const pro = await openPro();
+      const gone = pro ? await erasePro(pro, email) : { subs: 0 };
+      if (gone.blocked) return json(409, { error: 'They have a running Pro subscription with a card. Cancel it in Stripe first. Nothing was deleted.' });
+      return json(200, { email, deleted: { ...(await eraseContact(email, idOf(email))), pro: gone.subs }, elsewhere: ELSEWHERE });
     } catch { return json(502, { error: 'That stopped part-way, so some of it may still be there. Run it again.' }); }
+  }
+
+  // ----- HotelGrader Pro (see docs/pro.md) -----
+  if (action.startsWith('pro-')) {
+    const res = await proAdmin(action, body, who, new URL(req.url).origin);
+    if (res) return res;
   }
 
   // ----- outreach batches (see docs/outreach.md). Scans only; nothing here sends email. -----

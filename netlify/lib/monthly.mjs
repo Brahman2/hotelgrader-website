@@ -227,7 +227,7 @@ export function buildEmail({ contact, snap, prev, since, sendDate, test = false,
   return { mail, unsubscribe };
 }
 
-const mailbox = (v) => { const m = String(v || '').match(/<([^>]+)>/); return (m ? m[1] : String(v || '')).trim() || 'hello@hotelgrader.com'; };
+export const mailbox = (v) => { const m = String(v || '').match(/<([^>]+)>/); return (m ? m[1] : String(v || '')).trim() || 'hello@hotelgrader.com'; };
 
 /** Sends one monthly email with one-click unsubscribe headers (RFC 8058). */
 export async function sendMonthlyMail({ to, mail, unsubscribe, once = '' }) {
@@ -243,7 +243,7 @@ export async function sendMonthlyMail({ to, mail, unsubscribe, once = '' }) {
 // ---------- the re-scan ----------
 
 /** Searches a scan actually spent since `sinceIso`: each reading that was fetched fresh carries its own count. */
-function spentSince(scan, sinceIso) {
+export function spentSince(scan, sinceIso) {
   if (!scan) return 0;
   const fresh = (x) => !!x && (x.fetchedAt ?? x.checkedAt ?? '') >= sinceIso;
   const live = scan.live ?? {};

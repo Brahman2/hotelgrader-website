@@ -1,10 +1,20 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { PRICE_USD } from '../../netlify/lib/stripe.mjs';
+import { TRIAL_DAYS } from '../../netlify/lib/pro.mjs';
 
 const sections = [
   {
     head: 'The service',
-    body: 'hotelgrader grades the online presence of hotel properties (how guests find, judge and book them) from publicly available data. The audit is free. Paid plans add recurring tracking and an action queue.',
+    body: 'hotelgrader grades the online presence of hotel properties (how guests find, judge and book them) from publicly available data. The audit is free. HotelGrader Pro is paid, and adds weekly checks, alerts and a fix list.',
+  },
+  {
+    head: 'HotelGrader Pro',
+    body: `Pro is free for the first ${TRIAL_DAYS} days, once for each hotel, and needs no card to start. Without a card it stops when the trial ends and nothing is charged. If you add a card, Pro renews at $${PRICE_USD} a month for each hotel, plus any tax that applies, from the end of the trial until you cancel. If your trial is already over, the first charge is the day you add the card. We email you at least 3 and at most 21 days before a trial ends. Cancel online at any time on your Pro page: before the trial ends and you’re not charged, after that and Pro runs to the end of the month you’ve paid for. We don’t refund part months unless the law says we must. If the price changes, we’ll email you at least 30 days before it applies to you.`,
+  },
+  {
+    head: 'What the checks can miss',
+    body: 'Pro reads public rates and Google listings about once a week, so it can miss a change between two checks, and a rate can move after we read it. It doesn’t see member prices, packages or phone rates. Compare the stay yourself before you act on an alert.',
   },
   {
     head: 'Grades are opinions, built honestly',
@@ -32,7 +42,7 @@ const sections = [
 <BaseLayout title="Terms · hotelgrader" description="The terms of using hotelgrader, in plain language.">
   <article class="max-w-[720px] mx-auto px-8 py-14 sm:py-16">
 
-    <span class="label block mb-4">Terms, effective July 2026</span>
+    <span class="label block mb-4">Terms, effective December 2026</span>
     <h1 class="headline text-[36px] sm:text-[46px]">Terms, in plain language.</h1>
 
     <div class="mt-10 border-t border-edge">

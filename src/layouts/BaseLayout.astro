@@ -52,8 +52,8 @@ const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
       <script is:inline define:vars={{ GA_ID }}>
         // Skipped for the team's tester browsers (?test=on) so our own runs stay out of the numbers.
         (function () {
-          // Only the live site counts: not a preview, and not the team's own admin page.
-          if (!/(^|\.)hotelgrader\.com$/.test(location.hostname) || location.pathname.indexOf('/admin') === 0) return;
+          // Only the live site counts: not a preview, and not the admin or a subscriber's own page.
+          if (!/(^|\.)hotelgrader\.com$/.test(location.hostname) || /^\/(admin|pro\/account)/.test(location.pathname)) return;
           try {
             if (new URLSearchParams(location.search).get('test')) return;
             var u = JSON.parse(localStorage.getItem('hg-user') || 'null');
