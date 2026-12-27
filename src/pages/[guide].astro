@@ -1,0 +1,189 @@
+---
+import { readFileSync } from 'node:fs';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import HeroForm from '../components/HeroForm.tsx';
+import { FUNCTIONS, assess } from '../../shared/assess.mjs';
+import { OWNERS, checksIn } from '../../shared/checks.mjs';
+import { freshSample } from '../data/sample.mjs';
+import { CHECKED, GUIDES, guideBySlug } from '../data/guides.mjs';
+
+// The search guides. The words are in src/data/guides.mjs. The checks and weights come from the scoring
+// files, and the example is the sample hotel scored at build time, so none of the three can drift.
+export function getStaticPaths() {
+  return GUIDES.map((g) => ({ params: { guide: g.slug }, props: { g } }));
+}
+
+const { g } = Astro.props;
+const parts = FUNCTIONS.filter((f) => g.parts.includes(f.key));
+
+const sample = freshSample(JSON.parse(readFileSync('src/data/sample-hotel.json', 'utf8')));
+const scored = assess(sample.audit, sample.crawl, sample.live);
+const shown = g.example.map((key) => {
+  const [part, id] = key.split('.');
+  const c = scored.functions.find((f) => f.key === part)?.checks.find((x) => x.id === id);
+  if (!c) throw new Error(`${g.slug}: the sample report has no check called ${key}`);
+  return c;
+});
+const setRows = scored.choice.rows;
+const RESULT = { pass: 'Good', partial: 'Could be better', fail: 'Needs work', unknown: 'Not scored', na: 'Not scored' };
+
+const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const html = (s) => escape(s).replace(/\[([^\]]+)\]\((\/[^)\s]*)\)/g, '<a href="$2">$1</a>');
+
+const url = `https://hotelgrader.com/${g.slug}/`;
+const day = new Date(`${CHECKED}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'Article', headline: g.h1, description: g.description, url, mainEntityOfPage: url, image: 'https://hotelgrader.com/og.png', datePublished: CHECKED, dateModified: CHECKED, inLanguage: 'en', author: { '@id': 'https://hotelgrader.com/#org' }, publisher: { '@id': 'https://hotelgrader.com/#org' } },
+    { '@type': 'BreadcrumbList', itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'hotelgrader', item: 'https://hotelgrader.com/' },
+      { '@type': 'ListItem', position: 2, name: g.nav, item: url },
+    ] },
+  ],
+};
+---
+
+<BaseLayout title={g.title} description={g.description}>
+  <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+  <article class="max-w-[760px] mx-auto px-5 sm:px-8 py-12 sm:py-16">
+    <h1 class="headline text-[34px] sm:text-[48px]">{g.h1}</h1>
+    <p class="text-[17px] text-ink-60 leading-relaxed mt-5 max-w-[640px]">{g.intro}</p>
+
+    <div class="mt-9 max-w-[600px]">
+      <h2 class="text-[15px] font-semibold tracking-tight mb-3">Check a hotel now</h2>
+      <HeroForm client:visible inputId={`${g.slug}-hotel`} />
+      <p class="meta mt-3">Free. Takes a minute or two. We email a 6-digit code to open the report. <a href="/sample/">See a sample first</a>.</p>
+    </div>
+
+    {g.sections.map((s) => (
+      <section class="mt-14">
+        <h2 class="headline text-[24px] sm:text-[28px]">{s.head}</h2>
+        {s.body?.map((p) => <p class="text-[15px] leading-relaxed mt-4 max-w-[640px]" set:html={html(p)} />)}
+        {s.list && (
+          <dl class="mt-5 border-t border-edge">
+            {s.list.map(([head, body]) => (
+              <div class="grid grid-cols-1 sm:grid-cols-[220px_1fr] gap-1 sm:gap-6 py-4 border-b border-edge">
+                <dt class="text-[15px] font-semibold tracking-tight">{head}</dt>
+                <dd class="m-0 text-[15px] text-ink-60 leading-relaxed" set:html={html(body)} />
+              </div>
+            ))}
+          </dl>
+        )}
+        {s.steps && (
+          <ol class="list-none m-0 p-0 mt-5 border-t border-edge">
+            {s.steps.map(([head, body], i) => (
+              <li class="grid grid-cols-[28px_1fr] gap-3 py-4 border-b border-edge">
+                <span class="num text-[14px] text-accent pt-[2px]">{i + 1}</span>
+                <p class="text-[15px] leading-relaxed"><span class="font-semibold">{head}</span> <span class="text-ink-60" set:html={html(body)} /></p>
+              </li>
+            ))}
+          </ol>
+        )}
+        {s.code && <pre class="code mt-5" tabindex="0" role="region" aria-label="Structured data example"><code>{s.code}</code></pre>}
+      </section>
+    ))}
+
+    <section class="mt-14">
+      <h2 class="headline text-[24px] sm:text-[28px]">What the report says</h2>
+      <p class="text-[15px] text-ink-60 leading-relaxed mt-4 max-w-[640px]">
+        These lines are from the <a href="/sample/">sample report</a>. The Marlow Hotel is made up, and so are its numbers.
+      </p>
+      <div class="panel mt-5 overflow-hidden">
+        {shown.map((c, i) => (
+          <div class={`px-5 sm:px-6 py-4 ${i > 0 ? 'border-t border-edge' : ''}`}>
+            <div class="flex items-baseline justify-between gap-4">
+              <h3 class="text-[15px] font-semibold tracking-tight">{c.label}</h3>
+              <span class="meta whitespace-nowrap">{RESULT[c.status]}</span>
+            </div>
+            <p class="text-[14px] text-ink-60 leading-relaxed mt-1">{c.observed}</p>
+          </div>
+        ))}
+      </div>
+      {g.showSet && (
+        <div class="mt-6 overflow-x-auto" tabindex="0" role="region" aria-label="Sample comp set">
+          <table class="w-full text-[14px] text-left border-collapse">
+            <caption class="text-left text-ink-60 pb-3">The Marlow and the closest {setRows.length - 1} of the {scored.choice.setSize - 1} hotels in its made-up comp set</caption>
+            <thead>
+              <tr class="border-b border-edge-strong"><th class="py-2 pr-4 font-semibold">Hotel</th><th class="py-2 pr-4 font-semibold">Rating</th><th class="py-2 pr-4 font-semibold">Reviews</th><th class="py-2 pr-4 font-semibold">Rate</th><th class="py-2 font-semibold">Why it’s in</th></tr>
+            </thead>
+            <tbody>
+              {setRows.map((r) => (
+                <tr class="border-b border-edge">
+                  <th scope="row" class="py-2.5 pr-4 font-medium">{r.name}</th>
+                  <td class="num py-2.5 pr-4">{r.rating?.toFixed(1)}</td>
+                  <td class="num py-2.5 pr-4">{r.reviews?.toLocaleString('en-US')}</td>
+                  <td class="num py-2.5 pr-4">{r.rate != null ? `$${r.rate}` : 'none shown'}</td>
+                  <td class="py-2.5 text-ink-60">{r.you ? 'The hotel being graded' : r.why}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+
+    {parts.length > 0 && (
+      <section class="mt-14">
+        <h2 class="headline text-[24px] sm:text-[28px]">What we check, and what it’s worth</h2>
+        {g.summaryOnly ? (
+          <ul class="list-none m-0 p-0 mt-5 border-t border-edge">
+            {parts.map((f) => (
+              <li class="grid grid-cols-[1fr_auto] gap-5 py-4 border-b border-edge">
+                <div>
+                  <h3 class="text-[15px] font-semibold tracking-tight">{f.name}</h3>
+                  <p class="text-[14px] text-ink-60 leading-relaxed mt-1">{f.covers}</p>
+                </div>
+                <span class="num text-[18px]">{f.weight}<span class="sr-only"> points</span></span>
+              </li>
+            ))}
+          </ul>
+        ) : parts.map((f) => (
+          <div class="mt-7">
+            <h3 class="text-[17px] font-semibold tracking-tight">{f.name}: {f.weight} of the grade’s 100 points</h3>
+            <ul class="list-none m-0 p-0 mt-3 border-t border-edge">
+              {checksIn(f.key).filter((c) => !c.notBuilt).map((c) => (
+                <li class="py-3 border-b border-edge">
+                  <span class="text-[15px]">{c.label}</span>
+                  <p class="text-[14px] text-ink-60 leading-relaxed mt-0.5">{c.why} <span class="meta">Who fixes it: {OWNERS[c.owner].toLowerCase()}.</span></p>
+                </li>
+              ))}
+            </ul>
+            <p class="meta mt-3 leading-relaxed"><span class="text-ink">Not assessed yet:</span> {f.notYet}</p>
+          </div>
+        ))}
+        <p class="text-[14px] text-ink-60 mt-5">How much each check counts is in the <a href="/methodology/">methodology</a>.</p>
+      </section>
+    )}
+
+    <section class="mt-14">
+      <h2 class="headline text-[24px] sm:text-[28px]">Questions</h2>
+      <div class="mt-5 border-t border-edge">
+        {g.faqs.map(([q, a]) => (
+          <div class="py-5 border-b border-edge">
+            <h3 class="text-[16px] font-semibold tracking-tight">{q}</h3>
+            <p class="text-[15px] text-ink-60 leading-relaxed mt-1.5 max-w-[640px]" set:html={html(a)} />
+          </div>
+        ))}
+      </div>
+    </section>
+
+    {g.sources && (
+      <section class="mt-10">
+        <h2 class="text-[14px] font-semibold">Sources, read {day}</h2>
+        <ul class="list-none m-0 p-0 mt-2 text-[14px]">
+          {g.sources.map(([name, href]) => <li class="py-1"><a href={href}>{name}</a></li>)}
+        </ul>
+      </section>
+    )}
+
+    <nav class="mt-14" aria-labelledby="more-guides">
+      <h2 id="more-guides" class="headline text-[22px]">Read next</h2>
+      <ul class="list-none m-0 p-0 mt-4 border-t border-edge">
+        {(g.summaryOnly ? GUIDES.filter((x) => x !== g) : g.related.map((slug) => guideBySlug[slug])).map((x) => (
+          <li class="py-3 border-b border-edge"><a href={`/${x.slug}/`}>{x.nav}</a></li>
+        ))}
+      </ul>
+    </nav>
+  </article>
+</BaseLayout>

@@ -21,6 +21,17 @@ Who it's for: independent hotel owners, general managers, revenue and marketing 
 - [Privacy](https://hotelgrader.com/privacy/)
 - [Terms](https://hotelgrader.com/terms/)
 
+## Guides
+
+- [Hotel online presence](https://hotelgrader.com/hotel-online-presence/): what guests see before they book, and how to audit it.
+- [Hotel rate parity](https://hotelgrader.com/hotel-rate-parity/): how to check prices against the OTAs fairly, and what a gap means.
+- [Hotel SEO audit](https://hotelgrader.com/hotel-seo-audit/): the checks that matter for a hotel, with structured data to copy.
+- [Hotel website audit](https://hotelgrader.com/hotel-website-audit/): walking the booking path on a phone.
+- [Hotel online reputation](https://hotelgrader.com/hotel-reputation/): rating, review count, replies and repeat complaints against nearby hotels.
+- [Google Business Profile for hotels](https://hotelgrader.com/google-business-profile-for-hotels/): what a hotel can and can't change.
+- [Hotel comp set](https://hotelgrader.com/hotel-comp-set/): how to choose one, and how hotelgrader picks one.
+- [Hotel marketing audit](https://hotelgrader.com/hotel-marketing-audit/): the public half, the private half, and questions for an agency.
+
 ## Contact
 
 - hello@hotelgrader.com
