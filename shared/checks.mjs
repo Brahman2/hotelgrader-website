@@ -103,7 +103,6 @@ export const CHECKS = {
   'social.current': c('Instagram is posted to regularly', 30, 'marketing', 'direct', 'Guests check it for recent photos, and an old last post tells them little about the hotel today.'),
   'social.links-home': c('Your profiles send guests to your own site', 15, 'marketing', 'direct', 'The bio link is the one place a follower can start a direct booking.'),
   'social.followers': c('Instagram following against your comp set', 15, 'marketing', 'direct', 'It shows how many people your posts can reach next to the hotels guests compare you with.'),
-  'social.tiktok': c('A TikTok account for this hotel', 0, 'marketing', 'direct', 'Some leisure guests look for places to stay there. Plenty of hotels do well without it, so it isn’t graded.', { shownOnly: true }),
 
   // Guest communication
   'contact.phone': c('A phone number on your home page', 40, 'web', 'direct', 'A guest with a question calls, or books somewhere that answers it.'),

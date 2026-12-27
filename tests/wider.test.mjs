@@ -1,15 +1,14 @@
 // The checks added in method 2.9: a third stay, terms and fees by channel, the booking engine's first page, details
-// across listings, TikTok, and followers against the comp set. Each says only what the readings hold.
+// across listings, and followers against the comp set. Each says only what the readings hold.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assess } from '../shared/assess.mjs';
 import { CHECKS } from '../shared/checks.mjs';
 import { clock, compareListings, sameAddress } from '../shared/listing.mjs';
-import { profileIn } from '../shared/match.mjs';
 import { rateRows, sampleNights, scanPrices } from '../scanner/prices.mjs';
 import { scanSite, socialLinks } from '../scanner/site.mjs';
-import { peerFollowing, tiktokProfile } from '../scanner/social.mjs';
+import { peerFollowing } from '../scanner/social.mjs';
 import { tripadvisorPage } from '../scanner/tripadvisor.mjs';
 import { freshSample } from '../src/data/sample.mjs';
 
@@ -195,24 +194,6 @@ test('the engine’s first page is described by what it shows, and a script-draw
   assert.equal(blank.seen, false);
 });
 
-// ---------- TikTok ----------
-
-test('TikTok: the handle comes from the hotel’s own link or a result in its name, and the newest video isn’t the pinned one', async () => {
-  const about = { hotel: 'The Marlow Hotel', city: 'Portland', state: 'ME' };
-  assert.equal(profileIn([{ domain: 'tiktok.com', title: 'The Marlow Hotel (@marlowhotel) | TikTok', link: 'https://www.tiktok.com/@marlowhotel?lang=en' }], 'tiktok.com', about).handle, 'marlowhotel');
-  assert.equal(profileIn([{ domain: 'tiktok.com', title: 'Best hotels in Portland | TikTok', link: 'https://www.tiktok.com/@travelgal/video/1' }], 'tiktok.com', about), null);
-  assert.equal(profileIn([{ domain: 'tiktok.com', title: 'The Marlow Hotel room tour', link: 'https://www.tiktok.com/@travelgal/video/1' }], 'tiktok.com', about), null, 'a guest’s video about the hotel');
-  const { got, asked } = await online({ engines: { tiktok_profile_videos: () => ({ profile: { username: 'marlowhotel', followers: '1.2K', videos: 40 }, video_results: [{ is_pinned: true, published_date: '2024-05-01T00:00:00Z' }, { published_date: '2026-11-30T10:00:00Z' }] }) } }, () => tiktokProfile('@marlowhotel'));
-  assert.equal(asked[0].username, 'marlowhotel');
-  assert.deepEqual([got.ok, got.followers, got.lastPost], [true, 1200, '2026-11-30']);
-  const s = sample();
-  const none = grade(s);
-  s.live.social.tiktok = { ...got, checkedAt: '2026-12-21T14:10:14.000Z' };
-  const some = grade(s);
-  assert.equal(some.score, none.score);
-  assert.match(find(some, 'social.tiktok').observed, /1,200 followers and 40 videos/);
-});
-
 // ---------- followers against the comp set ----------
 
 test('a comp-set hotel’s account is the one its own website links to', async () => {
@@ -252,7 +233,7 @@ test('a check that is only shown carries no points, on the page and in the regis
   const a = grade(sample());
   const shown = a.functions.flatMap((f) => f.checks).filter((c) => c.shownOnly);
   assert.equal(shown.length, a.counts.shownOnly);
-  assert.deepEqual(Object.keys(CHECKS).filter((k) => CHECKS[k].shownOnly).sort(), ['booking.journey', 'profiles.accuracy', 'rates.terms', 'social.tiktok']);
+  assert.deepEqual(Object.keys(CHECKS).filter((k) => CHECKS[k].shownOnly).sort(), ['booking.journey', 'profiles.accuracy', 'rates.terms']);
   for (const c of shown) assert.deepEqual([c.max, c.earned, c.status, !!c.notBuilt], [0, null, 'na', false], c.id);
 });
 
