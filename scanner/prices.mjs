@@ -1,5 +1,5 @@
-// Price collector. Reads what Google's hotel search shows for one hotel on two
-// stays (a midweek night and a Friday-to-Sunday weekend), and the lowest rate shown for
+// Price collector. Reads what Google's hotel search shows for one hotel on three
+// stays (a midweek night, a Friday-to-Sunday weekend and a midweek night further out), and the lowest rate shown for
 // the hotels around it on the first night. Read-only: it never opens a booking.
 //
 // What it can't see: whether two sites are selling the same room, and fees a
@@ -31,9 +31,10 @@ export function sameHotel(found, asked) {
 }
 
 /**
- * The two stays we price: one night on the first Tuesday three weeks out, and two nights,
- * Friday to Sunday, on the first weekend five weeks out. A real weekend guest books both nights,
- * and some hotels only sell a weekend with a two-night minimum, so a lone Saturday can read as sold out.
+ * The three stays we price: one night on the first Tuesday three weeks out; two nights, Friday to Sunday, on the
+ * first weekend five weeks out; and one night on the first Wednesday ten weeks out. A real weekend guest books both
+ * nights, and some hotels only sell a weekend with a two-night minimum, so a lone Saturday can read as sold out.
+ * The last one shows whether prices line up for a guest who books well ahead.
  */
 export function sampleNights(today = new Date(), country = 'US') {
   const base = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
@@ -46,9 +47,11 @@ export function sampleNights(today = new Date(), country = 'US') {
   };
   const tue = clear(next(addDays(base, 21), 2), 1);
   const fri = clear(next(addDays(base, 35), 5), 2);
+  const wed = clear(next(addDays(base, 70), 3), 1);
   return [
     { kind: 'midweek', nights: 1, checkIn: iso(tue), checkOut: iso(addDays(tue, 1)) },
     { kind: 'weekend', nights: 2, checkIn: iso(fri), checkOut: iso(addDays(fri, 2)) },
+    { kind: 'later', nights: 1, checkIn: iso(wed), checkOut: iso(addDays(wed, 1)) },
   ];
 }
 
@@ -57,6 +60,9 @@ const preTax = (o) => { const n = o?.extracted_before_taxes_fees; return typeof 
 // The whole stay as Google prices it (total_rate), kept beside the nightly rate. On a two-night stay
 // the total is what a guest pays and what parity is judged on; the nightly figure is an average.
 const stayTotal = (o) => ({ total: money(o?.total_rate), totalBeforeTax: preTax(o?.total_rate) });
+
+/** Until when a seller's own rate can be cancelled free, as Google words it: "Jan 4, 6:00 PM". '' when it gives no date. */
+const cancelBy = (p) => (p.free_cancellation === true && p.free_cancellation_until_date ? [p.free_cancellation_until_date, p.free_cancellation_until_time].map((x) => String(x ?? '').trim().slice(0, 20)).filter(Boolean).join(', ') : '');
 
 export function rateRows(d) {
   const seen = new Map();
@@ -71,6 +77,10 @@ export function rateRows(d) {
       ...stayTotal(p),
       official: p.official === true,
       freeCancel: p.free_cancellation === true || roomCancel ? true : p.free_cancellation === false ? false : null,
+      // What Google says of the rate shown, and only of that one: a dearer room can have other terms. This is what
+      // the report compares between sites. `freeCancel` above asks whether any rate at all can be cancelled.
+      sellerCancel: typeof p.free_cancellation === 'boolean' ? p.free_cancellation : null,
+      freeCancelBy: cancelBy(p),
       featured,
       // The rooms this site lists, when Google shows them: what lets us compare the same room across sites.
       rooms: (p.rooms ?? []).map((r) => ({ name: String(r.name ?? '').slice(0, 80), rate: money(r.rate_per_night), beforeTax: r.rate_per_night?.extracted_before_taxes_fees ?? null, ...stayTotal(r) })).filter((r) => r.name && r.rate != null).slice(0, 10),
@@ -191,30 +201,30 @@ export async function townRanking({ city, state }, night) {
   return { ok: list.length >= 5, error: list.length >= 5 ? '' : 'thin', searches: 1, kind: 'hotels', query, checkedAt: new Date().toISOString(), night: night.checkIn, list };
 }
 
-/** The full price reading for one hotel. Up to four searches when the token is known (the fourth finds same-class hotels nearby). */
+/** The full price reading for one hotel. Up to six searches when the token is known: three stays, the hotels nearby, and up to two more for hotels of its class. */
 export async function scanPrices(target, { today = new Date() } = {}) {
   const { code, currency } = localeOf(target.state);
-  const [n1, n2] = sampleNights(today, code);
-  let a, b, area;
+  const [n1, n2, n3] = sampleNights(today, code);
+  let a, b, c, area;
   if (target.token) {
-    [a, b] = await Promise.all([nightQuote(target, n1), nightQuote(target, n2)]);
+    [a, b, c] = await Promise.all([n1, n2, n3].map((n) => nightQuote(target, n)));
     // A stored listing id can point at the wrong hotel (a sister property, say). If Google's name for it
     // isn't the hotel asked for, drop the id and find the hotel by name instead.
-    const got = [a, b].find((n) => n.ok)?.hotel?.name;
+    const got = [a, b, c].find((n) => n.ok)?.hotel?.name;
     if (got && !sameHotel(got, target.hotel)) {
       const retry = await scanPrices({ ...target, token: '' }, { today });
-      return { ...retry, searches: retry.searches + a.searches + b.searches, ignoredToken: got };
+      return { ...retry, searches: retry.searches + a.searches + b.searches + c.searches, ignoredToken: got };
     }
-    area = await areaQuotes({ ...target, address: [a, b].find((n) => n.ok)?.hotel?.address ?? '' }, n1);
+    area = await areaQuotes({ ...target, address: [a, b, c].find((n) => n.ok)?.hotel?.address ?? '' }, n1);
   } else {
     // No listing id yet: find the hotel by name first, and spend nothing more unless Google's match is this hotel.
     a = await nightQuote(target, n1);
     if (!a.ok || !a.hotel?.token || !sameHotel(a.hotel.name, target.hotel)) {
       return { ok: false, done: true, fetchedAt: new Date().toISOString(), hotel: null, nights: [], area: null, errors: [a.ok ? 'name-mismatch' : a.error], matched: a.hotel?.name ?? '', searches: a.searches };
     }
-    [b, area] = await Promise.all([nightQuote({ ...target, token: a.hotel.token }, n2), areaQuotes({ ...target, address: a.hotel.address }, n1)]);
+    [b, c, area] = await Promise.all([nightQuote({ ...target, token: a.hotel.token }, n2), nightQuote({ ...target, token: a.hotel.token }, n3), areaQuotes({ ...target, address: a.hotel.address }, n1)]);
   }
-  const first = [a, b].find((n) => n.ok);
+  const first = [a, b, c].find((n) => n.ok);
   // A comp set compares like with like, so it needs hotels in this hotel's star class. The plain
   // "hotels near" search mixes classes; when it returns fewer than four in this class, ask Google
   // for this class only (one more search) and add those hotels to the list.
@@ -247,6 +257,8 @@ export async function scanPrices(target, { today = new Date() } = {}) {
       }
     }
   }
+  // The third stay adds to the sample. If only that one times out, the reading stands without it: reading
+  // everything again would cost five searches to win back one.
   const timedOut = [a, b, area].some((x) => !x.ok && x.error === 'timeout');
   return {
     ok: !!first,
@@ -256,9 +268,9 @@ export async function scanPrices(target, { today = new Date() } = {}) {
     // Every rate in this reading is in this currency.
     currency,
     hotel: first?.hotel ?? null,
-    nights: [a, b].map(({ hotel: _h, ...n }) => n),
+    nights: [a, b, c].map(({ hotel: _h, ...n }) => n),
     area: area.ok ? { checkIn: area.checkIn, hotels: area.hotels, townSearch: !!area.townSearch } : null,
-    errors: [a, b, area].filter((x) => !x.ok).map((x) => x.error),
-    searches: a.searches + b.searches + area.searches,
+    errors: [a, b, c, area].filter((x) => !x.ok).map((x) => x.error),
+    searches: a.searches + b.searches + c.searches + area.searches,
   };
 }

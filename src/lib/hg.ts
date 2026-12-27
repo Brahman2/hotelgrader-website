@@ -164,7 +164,7 @@ export interface OwnScan {
  */
 export async function fetchScan(hotel: string, city: string, state: string, signal?: AbortSignal, onProgress?: (scan: OwnScan) => void, pid = ''): Promise<OwnScan | null> {
   let last: OwnScan | null = null;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const res = await fetch('/api/scan', {
         method: 'POST',

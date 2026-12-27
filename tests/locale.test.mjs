@@ -1,14 +1,18 @@
 // Hotels outside the US: which country a hotel is in, what Google is asked, and what the money is called.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parse } from 'node-html-parser';
 import { countryOf, isHoliday, localeOf, moneyIn, placeOf, regionOf, searchPlaces, stateFor, withCountry, COUNTRIES, saidIn } from '../shared/locale.mjs';
 import { assess, parityRow } from '../shared/assess.mjs';
 import { ownSite } from '../shared/match.mjs';
+import { sameAddress } from '../shared/listing.mjs';
+import { freshSample } from '../src/data/sample.mjs';
 import { matchIdentity, stripPlace } from '../scanner/identity.mjs';
 import { nightQuote, sampleNights, scanPrices, townOf } from '../scanner/prices.mjs';
 import { brandSearch } from '../scanner/search.mjs';
 import { changesBetween } from '../netlify/lib/monthly.mjs';
-import { showsPhone } from '../scanner/site.mjs';
+import { engineShows, showsPhone } from '../scanner/site.mjs';
 import { queueRow } from '../netlify/lib/outreach.mjs';
 import { metaAds } from '../scanner/ads.mjs';
 import { rivalRates } from '../netlify/lib/scan.mjs';
@@ -228,4 +232,65 @@ test('the free search box lookup leans toward the visitor’s country', async ()
   assert.deepEqual(await ask('CA'), ['Toronto, ON, Canada', 'Austin, TX, USA', 'Bath, UK']);
   assert.equal(url.searchParams.get('lat'), '56');
   assert.equal((await ask('FR'))[0], 'Austin, TX, USA');
+});
+
+// ---------- the checks added in method 2.9, abroad ----------
+
+test('addresses abroad: a postcode is not a house number, and a British one places a hotel with no number', () => {
+  const same = [
+    ['Strand, London WC2R 0EZ, UK', 'The Strand, London, WC2R0EZ, GB'],
+    ['27 St Stephen’s Green, Dublin 2, D02 X8N2, Ireland', '27 St Stephens Green, Dublin'],
+    ['100 Front St W, Toronto, ON M5J 1E3, Canada', '100 Front Street West, Toronto'],
+    ['93 Macquarie St, Sydney NSW 2000, Australia', '93 Macquarie Street, Sydney, NSW 2000, AU'],
+    ['85 Beach Rd, Auckland 1010, New Zealand', '85 Beach Road, Auckland 1010'],
+  ];
+  for (const [a, b] of same) assert.equal(sameAddress(a, b), true, a);
+  const other = [
+    ['93 Macquarie St, Sydney NSW 2000, Australia', '61 Phillip St, Sydney NSW 2000, Australia'],
+    ['85 Beach Rd, Auckland 1010', '12 Queen St, Auckland 1010'],
+    ['27 St Stephen’s Green, Dublin 2, Ireland', '10 Dawson St, Dublin 2, Ireland'],
+    ['Strand, London WC2R 0EZ, UK', 'Park Lane, London W1K 7TN, UK'],
+  ];
+  for (const [a, b] of other) assert.equal(sameAddress(a, b), false, a);
+  assert.equal(sameAddress('Circular Quay, Sydney NSW 2000, Australia', '61 Phillip St, Sydney NSW 2000, Australia'), null);
+});
+
+test('all three stays are asked for on the hotel’s own Google, in its own currency', async () => {
+  process.env.SERPAPI_KEY = 'test';
+  const asked = [];
+  globalThis.fetch = async (u) => {
+    const q = Object.fromEntries(new URL(String(u)).searchParams); asked.push(q);
+    return new Response(JSON.stringify(q.property_token ? { name: 'The Savoy', property_token: 't', address: 'Strand, London WC2R 0EZ', prices: [{ source: 'Agoda', rate_per_night: { extracted_lowest: 400 } }] } : { properties: [] }));
+  };
+  const got = await scanPrices({ hotel: 'The Savoy', city: 'London', state: 'UK', token: 't' }, { today: new Date('2027-01-09T00:00:00Z') });
+  assert.equal(got.nights.length, 3);
+  assert.equal(got.currency, 'GBP');
+  const stays = asked.filter((q) => q.property_token);
+  assert.equal(stays.length, 3);
+  for (const q of asked.filter((x) => x.engine === 'google_hotels')) assert.deepEqual([q.gl, q.currency], ['uk', 'GBP']);
+  // Ten weeks on from 14 February 2029 is Anzac Day.
+  const third = (code) => sampleNights(new Date('2029-02-14T00:00:00Z'), code)[2].checkIn;
+  assert.deepEqual([third('US'), third('AU')], ['2029-04-25', '2029-05-02']);
+});
+
+test('terms are compared with Agoda abroad and Priceline at home', () => {
+  const file = JSON.parse(readFileSync(new URL('../src/data/sample-hotel.json', import.meta.url), 'utf8'));
+  const terms = (state, currency) => {
+    const s = freshSample(file, new Date('2026-12-22T00:00:00Z'));
+    s.audit.state = state; s.live.prices.currency = currency;
+    if (state === 'UK') for (const n of s.live.prices.nights) for (const r of n.rates) if (r.source === 'Priceline') r.source = 'Agoda';
+    return assess(s.audit, s.crawl, s.live).prices;
+  };
+  const uk = terms('UK', 'GBP'), us = terms('ME', 'USD');
+  for (const n of uk.terms.nights) assert.deepEqual(n.channels.map((c) => c.channel), uk.parity.channels);
+  assert.equal(uk.terms.nights[0].channels[2].channel, 'Agoda');
+  assert.ok(uk.terms.nights.some((n) => n.channels[2].listed));
+  assert.equal(us.terms.nights[0].channels[2].channel, 'Priceline');
+});
+
+test('a booking page in pounds or Australian dollars shows prices and tax', () => {
+  const see = (t) => { const s = engineShows(parse('<p></p>'), t); return [s.prices, s.fees]; };
+  assert.deepEqual(see('Deluxe room from £240 per night including VAT'), [true, true]);
+  assert.deepEqual(see('Deluxe room AUD 320 per night, incl. GST'), [true, true]);
+  assert.deepEqual(see('Save on spa treatments this winter'), [false, false]);
 });

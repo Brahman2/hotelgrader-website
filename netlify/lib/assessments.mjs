@@ -45,14 +45,14 @@ export const unquoted = (themes) => (themes ? { ...themes, positive: without(the
  *  - The page's opening text, the screenshot and the ad libraries aren't graded, and are left out for size.
  */
 export function evidenceOf({ base, crawl, live }) {
-  const { prices = null, rivals = null, search = null, ai = null, market = null, gbp = null, reviews, social = null, speed, themes = null, look = null } = live ?? {};
+  const { prices = null, rivals = null, search = null, ai = null, market = null, gbp = null, reviews, social = null, peers = null, tripadvisor = null, speed, themes = null, look = null } = live ?? {};
   const { excerpt, ...site } = crawl ?? {};
   const { screenshot, ...run } = speed ?? {};
   return {
     base,
     crawl: crawl ? { ...site, ...(site.contact ? { contact: { ...site.contact, emails: (site.contact.emails ?? []).map(() => 'not kept') } } : {}) } : null,
     live: {
-      prices, rivals, ai, market, gbp, social, look,
+      prices, rivals, ai, market, gbp, social, peers, tripadvisor, look,
       search: search ? { ...search, results: without(search.results, 'snippet') } : null,
       themes: unquoted(themes),
       speed: speed ? run : null,
@@ -92,7 +92,7 @@ function build(identity, evidence, now) {
     counts: a.counts,
     parts: a.functions.map((f) => ({ key: f.key, weight: f.weight, score: f.score, coverage: Math.round(f.coverage * 1000) / 1000, brandRun: f.brandRun })),
     checks: a.functions.flatMap((f) => f.checks.map((c) => ({
-      id: `${f.key}.${c.id}`, max: c.max, earned: c.earned, status: c.status, observed: c.observed, source: c.source, when: c.when, brandRun: c.brandRun, notBuilt: c.notBuilt,
+      id: `${f.key}.${c.id}`, max: c.max, earned: c.earned, status: c.status, observed: c.observed, source: c.source, when: c.when, brandRun: c.brandRun, shownOnly: c.shownOnly, notBuilt: c.notBuilt,
     }))),
     compSet: compSet(evidence.base, evidence.live),
     parity: (a.prices?.parity?.nights ?? []).flatMap((n) => n.channels.map((c) => ({ ...c, night: n.night, kind: n.kind, nights: n.nights }))),

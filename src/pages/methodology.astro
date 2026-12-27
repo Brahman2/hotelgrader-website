@@ -36,15 +36,17 @@ const rules = [
   { head: 'Only what was observed', body: 'A check with no evidence this time is left out. It earns nothing and costs nothing. It lowers how much of the assessment the grade rests on, and the report shows that share next to the grade.' },
   { head: 'One owner per issue', body: 'A problem is scored once, in the part it belongs to. A missing page title counts under brand, not again under search.' },
   { head: 'Hotel rules apply', body: 'Advice that doesn’t apply to hotels is never given. Google doesn’t let hotels edit opening hours, so we don’t check them.' },
-  { head: 'Samples are called samples', body: 'Rates come from two sampled dates, and AI visibility from one question. The report says so beside each. An AI answer that leaves you out isn’t held against you, because the next one might name you.' },
-  { head: 'Never built, never counted', body: 'Some things we don’t check yet, such as the steps inside your booking engine. They are listed as not assessed yet. They carry no points, so they can’t raise or lower a grade.' },
+  { head: 'Samples are called samples', body: 'Rates come from three sampled stays, and AI visibility from one question. The report says so beside each. An AI answer that leaves you out isn’t held against you, because the next one might name you.' },
+  { head: 'Never built, never counted', body: 'Some things we don’t check yet, such as the later steps inside your booking engine. They are listed as not assessed yet. They carry no points, so they can’t raise or lower a grade.' },
+  { head: 'Shown, not graded', body: 'Some things we can only partly read from outside, or a hotel can have a good reason for them: cancellation terms and fees by channel, the first page of your booking engine, whether your details agree across listings, and TikTok. The report shows what we saw. None of it moves the grade.' },
 ];
 
 const sources = [
   { name: 'Google', items: 'Business Profile · hotel price listings · search results for your name' },
   { name: 'Reviews', items: 'Google · Tripadvisor · the most recent reviews on each' },
+  { name: 'Listing details, not graded', items: 'Google’s hotel listing · Google Maps · your website’s structured data · Tripadvisor' },
   { name: 'Your website', items: 'Our own crawl of the home page, photo gallery, accessibility page, robots.txt and sitemap · the first page of your booking engine · Lighthouse lab speed test' },
-  { name: 'Social', items: 'Facebook · Instagram' },
+  { name: 'Social', items: 'Facebook · Instagram, for you and the hotels in your comp set · TikTok, not graded' },
   { name: 'Advertising, not graded', items: 'Google Ads Transparency Center · Meta Ad Library' },
   { name: 'AI assistants', items: 'Google’s AI Mode, one question at present' },
 ];
@@ -120,7 +122,7 @@ const sources = [
                         <p class="text-[13px] text-ink-60 leading-relaxed mt-0.5">{c.why}</p>
                         <span class="meta">{OWNERS[c.owner]} · {HOW[c.reliability]}</span>
                       </div>
-                      <span class="meta tabular text-ink">{c.points}%</span>
+                      <span class="meta tabular text-ink">{c.shownOnly ? 'not graded' : `${c.points}%`}</span>
                     </li>
                   ))}
                 </ul>
@@ -219,6 +221,16 @@ const sources = [
       <h2 class="headline text-[22px] sm:text-[24px] mb-3">Versions</h2>
       <div class="border-t border-edge text-[14px]">
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
+          <span class="meta tabular pt-0.5">2.9</span>
+          <div class="text-ink-60 leading-relaxed space-y-3">
+            <p>December 2026. Two changes move a grade everywhere: a third sampled stay, and Instagram followers. Hotels outside the US are also read differently.</p>
+            <p><span class="text-ink">A third stay.</span> We now also price one midweek night about ten weeks out, next to the midweek night and the two-night weekend. Parity, your own rate and free cancellation are judged on all three. When your own rate is missing on most of the stays, that costs a little more than missing on one.</p>
+            <p><span class="text-ink">Followers against your comp set.</span> We compare your Instagram following with the middle of the hotels in your comp set, using the account each hotel’s own website links to. Brand and group accounts are left out. With fewer than three hotels to compare, it isn’t scored. It carries 15% of Social presence, and the other checks there gave up the room.</p>
+            <p><span class="text-ink">Outside the US.</span> Hotels in the UK, Canada, Australia, New Zealand and Ireland are now read on their own country’s Google, with rates in local currency and sample dates that avoid national holidays there. They used to be read as a US visitor would see them, in dollars. The checks and points are the same everywhere, with one swap: outside North America, rate parity is judged against Agoda in place of Priceline.</p>
+            <p><span class="text-ink">Shown, not graded.</span> The report now sets your cancellation terms and fees beside the same three booking sites, says what the first page of your booking engine tells a guest, compares your name, address, phone and check-in times across Google, your website and Tripadvisor, and reads your TikTok account if you have one.</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
           <span class="meta tabular pt-0.5">2.8</span>
           <div class="text-ink-60 leading-relaxed space-y-3">
             <p>December 2026. A grade from 2.8 isn’t comparable with an earlier one.</p>
@@ -226,7 +238,6 @@ const sources = [
             <p><span class="text-ink">When there is a letter.</span> We now need {floor}% of the assessment, up from 35%, and a grade is marked partial when a part worth ten points or more went mostly unread. In practice a hotel whose website or rates we couldn’t read used to get a plain letter and no longer does.</p>
             <p><span class="text-ink">How we read a website.</span> We read 72 hotel websites, checked the faults we would have reported against the pages themselves, and fixed the misreadings we found. Booking buttons, phone numbers and photos that a page draws by script are no longer called missing. Old dates in a few booking links cost less than an old date on every one. The check for FAQ markup is gone, because Google shows those results only for government and health sites.</p>
             <p><span class="text-ink">Rates and listings.</span> When your own rate is missing on every date we sampled, that check now loses just over half its points instead of all of them, because we can’t see from outside whether your rooms were sold out. A hotel with no rates on either date keeps the rest of its Google listing in the assessment. Whether the listing is live is read again, from Google showing rates for it. A smaller site selling below you is only named when taxes can’t explain the gap.</p>
-            <p><span class="text-ink">Outside the US.</span> Hotels in the UK, Canada, Australia, New Zealand and Ireland are now read on their own country’s Google, with rates in local currency and sample dates that avoid national holidays there. They used to be read as a US visitor would see them, in dollars. The checks and points are the same everywhere, with one swap: outside North America, rate parity is judged against Agoda in place of Priceline.</p>
             <p><span class="text-ink">Photos.</span> Only photos of the hotel’s own spaces are judged, and only for blur, bad light, clutter, tilt and watermarks. Portraits, food, history and the neighborhood aren’t. Moody lighting on your own site is a choice, not a fault. A photo of the view is no longer expected, and a small photo file is no longer a fault, because sites show many photos small on purpose.</p>
             <p><span class="text-ink">Speed, search and AI.</span> When Chrome rates real visits to your page as fast, a slow lab test no longer puts speed on your list. Real-visitor speed is left out when Google has too few visits to report. Your own site in the regular results for a hotel search in your town now earns credit, next to your place in Google’s hotel list. One AI answer that leaves you out is shown and not scored.</p>
             <p>On the three saved readings we have re-scored so far, the score rose by 5, 7 and 11 points. Four changes did most of that. Points we used to set aside for things we never checked now go to the checks we run. A place in the regular results earns part of the credit for a town search. A missing rate of your own, or a matter of taste in a photo, costs less. And when too few photos could be read, they’re left out instead of counted as missing rooms or views.</p>

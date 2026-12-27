@@ -18,7 +18,7 @@ import { flush } from './meter.mjs';
 
 const STORE = 'outreach';
 // Worst case for one new hotel (see PER_SCAN in scan.mjs), used against the batch's dollar cap.
-export const MAX_SEARCHES_PER_HOTEL = 24;
+export const MAX_SEARCHES_PER_HOTEL = 33;
 export const MAX_ROWS = 500;
 
 async function store() {
@@ -258,8 +258,8 @@ function spentSince(scan, sinceIso) {
   if (!scan) return 0;
   const fresh = (x) => !!x && (x.fetchedAt ?? x.checkedAt ?? '') >= sinceIso;
   const live = scan.live ?? {};
-  const readings = [live.prices, live.rivals, live.search, live.ai, live.reviews, live.ads, live.gbp, live.social, ...(live.market?.readings ?? [])];
-  return readings.filter(fresh).reduce((n, x) => n + (Number(x.searches) || 1), 0);
+  const readings = [live.prices, live.rivals, live.search, live.ai, live.reviews, live.ads, live.gbp, live.social, live.tripadvisor, ...(live.peers?.hotels ?? []), ...(live.market?.readings ?? [])];
+  return readings.filter(fresh).reduce((n, x) => n + Number(x.searches ?? 1), 0);
 }
 
 /**
