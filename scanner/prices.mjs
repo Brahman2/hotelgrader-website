@@ -30,6 +30,34 @@ export function sameHotel(found, asked) {
   return true;
 }
 
+/** The words that tell one hotel's name from another's, without the kind of place, the town or a brand's collection. */
+const nameCore = (s, town) => {
+  const w = [...new Set(norm(String(s ?? '').replace(/,.*$|\b\w+ collection\b.*$/i, '')).split(' ').filter((x) => x.length > 1 && !['the', 'hotel', 'hotels', 'boutique', 'and', 'spa'].includes(x)))].sort();
+  const places = norm(town).split(' ');
+  const own = w.filter((x) => !places.includes(x));
+  return (own.length ? own : w).join(' ');
+};
+const metresApart = (a, b) => {
+  if ([a.lat, a.lng, b.lat, b.lng].some((x) => x == null)) return Infinity;
+  const rad = Math.PI / 180;
+  return 6371000 * Math.hypot((b.lat - a.lat) * rad, (b.lng - a.lng) * rad * Math.cos(((a.lat + b.lat) / 2) * rad));
+};
+/** A listing with no star class, rating, reviews or rates: often a hotel's café or restaurant, listed apart from the hotel. */
+const bareListing = (stays) => {
+  const read = stays.filter((n) => n?.ok);
+  const h = read[0]?.hotel;
+  return !!h && h.hotelClass == null && h.rating == null && !h.reviews && read.every((n) => !n.rates.length);
+};
+/**
+ * The hotel's real listing among the hotels nearby, when the one Google matched by name is bare. It has to carry the
+ * same name, sit on the same spot and have reviews, so a neighbour or a sister property is never taken for it.
+ */
+const fullListing = (matched, { hotel, city, state }, nearby) => {
+  const town = [city, state].filter(Boolean).join(' ');
+  const want = nameCore(hotel, town);
+  return nearby.find((h) => want && h.token && h.token !== matched.token && h.reviews > 0 && nameCore(h.name, town) === want && metresApart(h, matched) <= 250) ?? null;
+};
+
 /**
  * The three stays we price: one night on the first Tuesday three weeks out; two nights, Friday to Sunday, on the
  * first weekend five weeks out; and one night on the first Wednesday ten weeks out. A real weekend guest books both
@@ -201,7 +229,10 @@ export async function townRanking({ city, state }, night) {
   return { ok: list.length >= 5, error: list.length >= 5 ? '' : 'thin', searches: 1, kind: 'hotels', query, checkedAt: new Date().toISOString(), night: night.checkIn, list };
 }
 
-/** The full price reading for one hotel. Up to six searches when the token is known: three stays, the hotels nearby, and up to two more for hotels of its class. */
+/**
+ * The full price reading for one hotel. Up to six searches when the token is known: three stays, the hotels nearby,
+ * and up to two more for hotels of its class. Up to three more when Google's match turns out to be a bare listing.
+ */
 export async function scanPrices(target, { today = new Date() } = {}) {
   const { code, currency } = localeOf(target.state);
   const [n1, n2, n3] = sampleNights(today, code);
@@ -222,7 +253,18 @@ export async function scanPrices(target, { today = new Date() } = {}) {
     if (!a.ok || !a.hotel?.token || !sameHotel(a.hotel.name, target.hotel)) {
       return { ok: false, done: true, fetchedAt: new Date().toISOString(), hotel: null, nights: [], area: null, errors: [a.ok ? 'name-mismatch' : a.error], matched: a.hotel?.name ?? '', searches: a.searches };
     }
-    [b, c, area] = await Promise.all([nightQuote({ ...target, token: a.hotel.token }, n2), nightQuote({ ...target, token: a.hotel.token }, n3), areaQuotes({ ...target, address: a.hotel.address }, n1)]);
+    if (bareListing([a])) {
+      // Look around before spending the other stays on a listing that may not be the hotel's own.
+      area = await areaQuotes({ ...target, address: a.hotel.address }, n1);
+      if (!(area.ok && fullListing(a.hotel, target, area.hotels))) [b, c] = await Promise.all([n2, n3].map((n) => nightQuote({ ...target, token: a.hotel.token }, n)));
+    } else [b, c, area] = await Promise.all([nightQuote({ ...target, token: a.hotel.token }, n2), nightQuote({ ...target, token: a.hotel.token }, n3), areaQuotes({ ...target, address: a.hotel.address }, n1)]);
+  }
+  const matched = [a, b, c].find((n) => n?.ok)?.hotel;
+  const better = area.ok && bareListing([a, b, c]) ? fullListing(matched, target, area.hotels) : null;
+  if (better) {
+    const spent = [a, b, c].reduce((n, x) => n + (x?.searches ?? 0), 0);
+    [a, b, c] = await Promise.all([n1, n2, n3].map((n) => nightQuote({ ...target, token: better.token }, n)));
+    a.searches += spent;
   }
   const first = [a, b, c].find((n) => n.ok);
   // A comp set compares like with like, so it needs hotels in this hotel's star class. The plain

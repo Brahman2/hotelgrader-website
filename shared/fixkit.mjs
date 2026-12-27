@@ -14,7 +14,7 @@
 //
 // Runs in the browser and in the tests. Types are in fixkit.d.mts.
 import { FIXES, OWNERS } from './checks.mjs';
-import { digits, leadsHome, markupTypes, sameNumber } from './match.mjs';
+import { digits, leadsHome, markupTypes, ownResults, sameNumber } from './match.mjs';
 import { readPhotos, siteImages } from './photos.mjs';
 import { localeOf, moneyIn, regionOf } from './locale.mjs';
 
@@ -166,9 +166,9 @@ function websiteFindings({ audit, web, live, flag, failed, has, hotel, checks })
       small: { add: 'a viewport tag so the page fits a phone' },
     });
   }
-  const s = live?.search?.ok ? live.search : null;
+  const s = live?.search?.ok ? ownResults(live.search, live.prices?.hotel?.link || live.gbp?.website, audit.hotelName) : null;
   if (s && (has('brand-rank') || failed('discovery.brand-rank'))) {
-    const above = uniq((s.results ?? []).filter((r) => r.owner !== 'you' && (s.brandRank ? r.position < s.brandRank : true)).map((r) => hostOf(r.domain)).filter(Boolean)).slice(0, s.brandRank ? 2 : 1);
+    const above = uniq((s.results ?? []).filter((r) => r.owner !== 'you' && (s.brandRank ? r.position < s.brandRank : true)).map((r) => (r.owner === 'sister' ? `another page on ${hostOf(r.domain)}` : hostOf(r.domain))).filter(Boolean)).slice(0, s.brandRank ? 2 : 1);
     const page = flag ? `our page on ${flag.site}` : 'our site';
     out.push({
       fix: 'brand-rank', sure: false, to: flag ? 'brand' : 'web',
@@ -275,7 +275,7 @@ function rateFindings({ a, flag, has, checks }) {
     const alone = leaks.length === 1;
     out.push({
       fix: 'leakage', check: 'leakage', to: 'revenue', sure: false, // never scored, so it has no check of its own
-      saw: `Outside the major OTAs, ${num(leaks.length)} ${plural(leaks.length, 'site')} showed a lower rate than ${own}. For ${stay(trip)}: ${list(named.map((l) => `${clean(l.source, 30)} ${money(l.rate)}`))}, against our ${money(top.direct)}${trip.nights > 1 ? ' a night' : ''} (lowest rate on each site, as shown on Google). Which contract feeds ${alone ? 'it' : 'these'}?`,
+      saw: `Besides ${list(a.prices.parity?.channels ?? ['Booking.com', 'Expedia', 'Priceline'])}, ${num(leaks.length)} ${plural(leaks.length, 'site')} showed a lower rate than ${own}. For ${stay(trip)}: ${list(named.map((l) => `${clean(l.source, 30)} ${money(l.rate)}`))}, against our ${money(top.direct)}${trip.nights > 1 ? ' a night' : ''} (lowest rate on each site, as shown on Google). Which contract feeds ${alone ? 'it' : 'these'}?`,
       more: 'It may be a wholesale, package or member rate we agreed to.',
       done: `we know who supplies ${alone ? 'it' : 'each one'}, and whether that price was meant to be public.`,
       small: { act: `find out which contract feeds ${clean(top.source, 30)}${alone ? '' : ` and ${num(leaks.length - 1)} other ${plural(leaks.length - 1, 'site')}`}` },
@@ -419,7 +419,6 @@ function marketingFindings({ a, web, live, flag, failed, has, host, checks }) {
       small: { act: 'film a one-minute walk-through for the home page' },
     });
   }
-  if (failed('brand.listing-desc', 0.01)) out.push({ check: 'brand.listing-desc', sure: true, minor: true, saw: 'Our Google hotel listing shows no description.', done: 'a short one is on our Google profile.', small: { add: 'a description to our Google profile' } });
   const count = listing?.photos;
   if (failed('media.gbp-photos', 0.85) && count != null) out.push({ check: 'media.gbp-photos', sure: false, minor: true, saw: `The check saw only ${num(count)} ${plural(count, 'photo')} on our Google listing.`, done: 'it shows at least ten good ones.', small: { add: `more photos to our Google listing (the check saw ${num(count)})` } });
   if (failed('media.site-count') && web?.media) out.push({ check: 'media.site-count', sure: false, minor: true, saw: `The check found only ${num(web.media.count)} ${plural(web.media.count, 'photo')} on our own site.`, done: 'every room type and shared space has photos there.', small: { add: `more photos to our own site (the check found ${num(web.media.count)})` } });

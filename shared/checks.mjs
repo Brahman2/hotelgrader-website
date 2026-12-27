@@ -93,9 +93,9 @@ export const CHECKS = {
   'speed.field': c('Speed for real visitors', 20, 'web', 'direct', 'It is what your actual visitors had to wait, measured by Chrome.'),
 
   // Brand clarity
-  'brand.name-in-title': c('Your page title carries the hotel’s name', 30, 'web', 'direct', 'The title is the blue link guests see in search results.'),
-  'brand.listing-desc': c('Your Google hotel listing has a description', 20, 'marketing', 'direct', 'It is a free paragraph to say who the hotel suits.'),
-  'brand.positioning': c('A guest can tell who the hotel suits and why to choose it', 50, 'marketing', 'ai', 'It tells a guest whether your hotel fits their trip.'),
+  'brand.name-in-title': c('Your page title carries the hotel’s name', 40, 'web', 'direct', 'The title is the blue link guests see in search results.'),
+  'brand.listing-desc': c('Description on your Google hotel listing', 0, 'marketing', 'direct', 'Google writes it, and hotels can’t edit it.'),
+  'brand.positioning': c('A guest can tell who the hotel suits and why to choose it', 60, 'marketing', 'ai', 'It tells a guest whether your hotel fits their trip.'),
 
   // Social presence
   'social.facebook': c('A Facebook page for this hotel', 20, 'marketing', 'direct', 'Guests check it to see that the hotel is real and open.'),
@@ -117,8 +117,10 @@ export const CHECKS = {
 
 /** The registry entry for one check, by part and id. */
 export const checkInfo = (fn, id) => CHECKS[`${fn}.${id}`] ?? null;
+// Google controls these, so they're shown in the report as not applicable and left off the methodology page.
+const GOOGLES_OWN = ['profiles.gbp-hours', 'brand.listing-desc'];
 /** One part's checks, in order, for the methodology page. */
-export const checksIn = (fn) => Object.entries(CHECKS).filter(([k, v]) => k.startsWith(`${fn}.`) && k !== 'profiles.gbp-hours').map(([k, v]) => ({ id: k.split('.')[1], ...v }));
+export const checksIn = (fn) => Object.entries(CHECKS).filter(([k, v]) => k.startsWith(`${fn}.`) && !GOOGLES_OWN.includes(k)).map(([k, v]) => ({ id: k.split('.')[1], ...v }));
 
 /**
  * The recommendations the report can make: the check each one comes from, who can act on it, and its size

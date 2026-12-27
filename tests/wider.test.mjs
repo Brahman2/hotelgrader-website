@@ -243,3 +243,36 @@ test('one phone number written two ways is told once, and numbers abroad keep th
   assert.deepEqual(phone.values.map((v) => v.value), ['+61 2 9906 1234', '0299061234', '02 8000 5555']);
   assert.deepEqual([...new Set(phone.values.map((v) => v.as))], ['+61 2 9906 1234', '02 8000 5555']);
 });
+
+// ---------- a hotel's café listed under the hotel's name ----------
+
+const cafe = { name: 'The Marlow Book Cafe', property_token: 'CAFE', address: '31 Halfmoon Row, Portland, ME', gps_coordinates: { latitude: 43.65, longitude: -70.25 } };
+const around = (over = {}) => ({ name: 'Marlow Hotel', property_token: 'T1', overall_rating: 4.1, reviews: 298, extracted_hotel_class: 4, gps_coordinates: { latitude: 43.6501, longitude: -70.2501 }, ...over });
+const byName = (near) => (q) => (q.property_token === 'CAFE' ? cafe : q.property_token === 'T1' ? { ...listing(q), name: 'Marlow Hotel', overall_rating: 4.1, reviews: 298 } : /near|in /.test(q.q ?? '') ? { properties: [near] } : cafe);
+const readMarlow = (near, token = '') => online({ engines: { google_hotels: byName(near) } }, () => scanPrices({ hotel: 'The Marlow Boutique Hotel', city: 'Portland', state: 'ME', token }, { today: new Date('2027-01-02T00:00:00Z') }));
+
+test('a bare listing for the hotel’s café gives way to the hotel’s own listing next to it', async () => {
+  for (const token of ['', 'CAFE']) {
+    const { got, asked } = await readMarlow(around(), token);
+    assert.equal(got.hotel.token, 'T1');
+    assert.deepEqual(got.nights.map((n) => n.rates.length), [1, 1, 1]);
+    assert.equal(got.searches, asked.length);
+  }
+});
+
+test('a neighbour, a sister property or a place with no reviews never replaces the matched listing', async () => {
+  for (const near of [around({ name: 'Marlow Beach Hotel' }), around({ gps_coordinates: { latitude: 43.66, longitude: -70.25 } }), around({ gps_coordinates: undefined }), around({ reviews: 0 })]) {
+    const { got, asked } = await readMarlow(near);
+    assert.equal(got.hotel.token, 'CAFE');
+    assert.equal(got.nights.length, 3);
+    assert.equal(got.searches, asked.length);
+  }
+});
+
+test('the hotel’s own listing is found under a longer name, and a listing with rates is never replaced', async () => {
+  for (const name of ['The Marlow Boutique Hotel Portland', 'The Marlow Boutique Hotel, Autograph Collection', 'The Marlow Hotel & Spa']) {
+    assert.equal((await readMarlow(around({ name }))).got.hotel.token, 'T1', name);
+  }
+  cafe.prices = [{ source: 'Official site', official: true, rate_per_night: { extracted_lowest: 180 } }];
+  try { assert.equal((await readMarlow(around())).got.hotel.token, 'CAFE'); } finally { delete cafe.prices; }
+});

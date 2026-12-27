@@ -534,7 +534,7 @@ function Prices({ a }: { a: Assessment }) {
             <div className="mt-6 border-t border-edge pt-4">
               <div className="meta mb-2">Rate leakage, not graded</div>
               <p className="text-ink-60 text-[13.5px]">
-                {leaks.length === 1 ? 'One site' : `${leaks.length} sites`} outside the major OTAs sold below your own rate:{' '}
+                {leaks.length === 1 ? 'One site' : `${leaks.length} sites`} other than {par ? `${par.channels.slice(0, -1).join(', ')} and ${par.channels[par.channels.length - 1]}` : 'the major OTAs'} sold below your own rate:{' '}
                 {leaks.slice(0, 6).map((l, i) => <span key={l.source}>{i ? ', ' : ''}<span className="text-ink">{l.source}</span> <span className="num">{money(l.rate)}</span> ({pct(l.diff)} less)</span>)}
                 {leaks.length > 6 ? `, and ${leaks.length - 6} more` : ''}. Rates like these usually come from wholesale or opaque contracts reaching public sites. It’s a common problem, so it’s shown here and left out of your grade.
               </p>
