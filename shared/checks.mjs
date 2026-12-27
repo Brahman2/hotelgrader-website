@@ -10,7 +10,11 @@
 //                sampled  true for the dates or questions we tried, not for every one
 //                ai       an AI read of text or photos, which can be wrong
 //   why          why a hotel should care, in one sentence
+//   deducts      points off the whole grade when it fails outright. Such a check has no share of its part (points 0),
+//                so passing it earns nothing and a check we couldn't make costs nothing
 //   notBuilt     listed so nobody thinks we checked it; carries no points and never counts as "couldn't see"
+
+import { BASIC_DEDUCTION } from './safety.mjs';
 
 /** Who can change something, and how the report names them. */
 export const OWNERS = {
@@ -31,6 +35,8 @@ export const CHECKS = {
   'booking.buttons': c('Booking buttons open on a usable date', 30, 'web', 'direct', 'Some booking engines open on an error or an empty calendar when the date has passed.'),
   'booking.first-step': c('The booking engine answers', 30, 'engine', 'direct', 'If the first page doesn’t load, nobody can book direct.'),
   'booking.mobile-ready': c('The page is set up for phone screens', 10, 'web', 'direct', 'Without it, a phone shows the desktop page shrunk down.'),
+  'booking.site-secure': c('Your website has a working secure connection', 0, 'web', 'direct', 'Without one, browsers mark the page “Not secure” or stop guests with a warning.', { deducts: BASIC_DEDUCTION }),
+  'booking.engine-secure': c('Your booking engine has a working secure connection', 0, 'engine', 'direct', 'This is where guests type their name and card number.', { deducts: BASIC_DEDUCTION }),
   'booking.journey': c('Inside the booking engine: rooms, dates, fees, policies, checkout', 0, 'engine', 'direct', 'This is where bookings are finished or dropped.', { notBuilt: true }),
 
   // Rates and offer
@@ -123,6 +129,8 @@ export const FIXES = {
   positioning: { check: 'brand.positioning', owner: 'marketing', size: 'S' },
   'stale-buttons': { check: 'booking.buttons', owner: 'web', size: 'S' },
   'engine-down': { check: 'booking.first-step', owner: 'web', size: 'S' },
+  'site-secure': { check: 'booking.site-secure', owner: 'web', size: 'S' },
+  'engine-secure': { check: 'booking.engine-secure', owner: 'engine', size: 'S' },
   'no-engine': { check: 'booking.engine', owner: 'web', size: 'S' },
   responses: { check: 'reputation.responses', owner: 'gm', size: 'S' },
   theme: { check: 'reputation.themes', owner: 'gm', size: 'L' },

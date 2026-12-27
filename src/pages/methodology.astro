@@ -3,6 +3,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import HeroForm from '../components/HeroForm.tsx';
 import { FUNCTIONS, METHOD_VERSION, MIN_COVERAGE } from '../../shared/assess.mjs';
 import { OWNERS, checksIn } from '../../shared/checks.mjs';
+import { BASIC_DEDUCTION } from '../../shared/safety.mjs';
 
 // The weights, the checks and the "not yet" lists on this page are read from shared/assess.mjs and
 // shared/checks.mjs, the same files that score the report. They can't drift apart.
@@ -37,13 +38,14 @@ const rules = [
   { head: 'One owner per issue', body: 'A problem is scored once, in the part it belongs to. A missing page title counts under brand, not again under search.' },
   { head: 'Hotel rules apply', body: 'Advice that doesn’t apply to hotels is never given. Google doesn’t let hotels edit opening hours, so we don’t check them.' },
   { head: 'Samples are called samples', body: 'Rates come from two sampled dates, and AI visibility from one question. The report says so beside each. An AI answer that leaves you out isn’t held against you, because the next one might name you.' },
+  { head: 'Two basics come off the top', body: `A website or booking engine with no working secure connection takes ${BASIC_DEDUCTION} points off the total, each. Having one earns nothing. If we couldn’t tell, nothing comes off.` },
   { head: 'Never built, never counted', body: 'Some things we don’t check yet, such as the steps inside your booking engine. They are listed as not assessed yet. They carry no points, so they can’t raise or lower a grade.' },
 ];
 
 const sources = [
   { name: 'Google', items: 'Business Profile · hotel price listings · search results for your name' },
   { name: 'Reviews', items: 'Google · Tripadvisor · the most recent reviews on each' },
-  { name: 'Your website', items: 'Our own crawl of the home page, photo gallery, accessibility page, robots.txt and sitemap · the first page of your booking engine · Lighthouse lab speed test' },
+  { name: 'Your website', items: 'Our own crawl of the home page, photo gallery, accessibility page, robots.txt and sitemap · the first page of your booking engine · the security certificates of both · your domain’s public email records · Lighthouse lab speed test' },
   { name: 'Social', items: 'Facebook · Instagram' },
   { name: 'Advertising, not graded', items: 'Google Ads Transparency Center · Meta Ad Library' },
   { name: 'AI assistants', items: 'Google’s AI Mode, one question at present' },
@@ -93,7 +95,7 @@ const sources = [
       <p class="text-[13px] text-ink-60 mt-3 leading-relaxed max-w-[640px]">
         A plus marks the top half of a band. There are no minus grades. The score is the
         points earned divided by the points we could observe, so an unseen part of the
-        assessment neither helps nor hurts.
+        assessment neither helps nor hurts. A missing security basic then comes off the total.
       </p>
     </section>
 
@@ -120,7 +122,7 @@ const sources = [
                         <p class="text-[13px] text-ink-60 leading-relaxed mt-0.5">{c.why}</p>
                         <span class="meta">{OWNERS[c.owner]} · {HOW[c.reliability]}</span>
                       </div>
-                      <span class="meta tabular text-ink">{c.points}%</span>
+                      <span class="meta tabular text-ink">{c.deducts ? `${c.deducts} off if missing` : `${c.points}%`}</span>
                     </li>
                   ))}
                 </ul>
@@ -173,9 +175,10 @@ const sources = [
       <div>
         <h2 class="headline text-[22px] sm:text-[24px] mb-3">What isn’t graded</h2>
         <p class="text-[14px] text-ink-60 leading-relaxed">
-          Advertising and email. Public ad libraries show whether ads exist, not whether
+          Advertising, email and most of site safety. Public ad libraries show whether ads exist, not whether
           they pay back. An email programme can’t be seen from outside at all. The report
-          shows what we observed and says plainly that the rest is unassessed. Occupancy,
+          shows what we observed and says plainly that the rest is unassessed. Safety checks read
+          only what is public. They aren’t a security audit. Occupancy,
           ADR, RevPAR and direct-booking share are also outside any public scan.
         </p>
       </div>
@@ -218,6 +221,10 @@ const sources = [
     <section class="mt-14">
       <h2 class="headline text-[22px] sm:text-[24px] mb-3">Versions</h2>
       <div class="border-t border-edge text-[14px]">
+        <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
+          <span class="meta tabular pt-0.5">2.9</span>
+          <p class="text-ink-60 leading-relaxed">December 2026. The report now shows guest trust and site safety: whether your website and booking engine have a working secure connection, whether anything on your home page loads insecurely, and whether your domain’s public records help stop fake email in your name. None of it is scored, with one exception. A website or booking engine with no working secure connection takes {BASIC_DEDUCTION} points off the total, each. An answer we couldn’t get costs nothing. Every other grade is worked out as in 2.8.</p>
+        </div>
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
           <span class="meta tabular pt-0.5">2.8</span>
           <div class="text-ink-60 leading-relaxed space-y-3">

@@ -11,7 +11,9 @@ export function publicUrl(raw) {
 /** fetch(), with every address on the way checked first. */
 export async function openPublic(url, options, hops = 5) {
   for (let at = url; publicUrl(at); hops -= 1) {
-    const res = await fetch(at, { ...options, redirect: 'manual' });
+    let res;
+    // Which address on the way failed: the one we asked for may be fine and the one it forwards to not.
+    try { res = await fetch(at, { ...options, redirect: 'manual' }); } catch (e) { throw Object.assign(new Error(e?.message ?? 'failed', { cause: e }), { name: e?.name ?? 'Error', failedAt: at }); }
     const next = res.status >= 300 && res.status < 400 ? res.headers.get('location') : '';
     if (!next) return res;
     if (!hops) throw new Error('too many redirects');

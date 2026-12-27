@@ -38,6 +38,8 @@ export interface Check {
   note?: string;
   /** True when the check reads the brand's website for a flagged hotel: shown, with no points. */
   brandRun?: boolean;
+  /** Points this takes off the whole grade when it fails outright. It has no share of its part. */
+  deducts?: number;
   /** True for a check we have never built: listed as not assessed yet, with no points. */
   notBuilt?: boolean;
   owner?: OwnerKey;
@@ -105,6 +107,8 @@ export interface Assessment {
   score: number | null;
   rawScore: number | null;
   letter: string;
+  /** Missing basics, already taken off the score. Empty for nearly every hotel. */
+  deductions: { id: string; points: number; why: string }[];
   graded: boolean;
   /** Share of the whole assessment that had evidence, weighted by importance, 0..1. */
   coverage: number;
@@ -188,6 +192,8 @@ export interface Assessment {
     lab: { score: number; ran: number; failedCount: number; when: string; failed: { id: string; what: string; elements: number | null }[] } | null;
     page: { unsure: boolean; link: string; linkText: string; pageRead: boolean; readFrom: string; named: string[]; missing: string[]; widget: string; when: string } | null;
   } | null;
+  /** Guest trust and site safety, from outside. Only a row with `deducts` that fails touches the grade. Not a security audit. */
+  security: { when: string; rows: { id: string; status: CheckStatus; title: string; text: string; fix: string; deducts?: number }[] } | null;
   /** Our own page speed run. Timings are milliseconds. Null when it hasn't run. */
   speed: {
     when: string;

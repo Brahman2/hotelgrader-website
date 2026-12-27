@@ -39,6 +39,8 @@ export function readFeedback(body, now = new Date()) {
   const state = line(body.state, 80);
   const version = line(body.version, 12);
   const email = line(body.email, 200).toLowerCase();
+  // A request for an audit is no use without a way to answer it.
+  if (finding === 'security-audit' && !(body.emailTyped === true && EMAIL.test(email))) return { error: 'Add your email so we can answer.' };
   return {
     entry: {
       at: now.toISOString(), hotelKey: scanKey({ hotel, city, state }), hotel, city, state, finding, verdict, note,

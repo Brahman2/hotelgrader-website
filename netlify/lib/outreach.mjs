@@ -125,21 +125,25 @@ export function prospectsFrom(text) {
 // Fixes a GM can check in under a minute. Preferred for the first email, in this order.
 const QUICK = ['stale-buttons', 'title', 'no-direct', 'photo-gaps', 'gbp-basics', 'engine-down', 'responses', 'schema'];
 const SAFE = new Set(['Confirmed', 'Likely']);
+// True, and wrong for a cold email: "your site has a security problem" from a stranger reads like a scam.
+const NOT_COLD = ['site-secure', 'engine-secure'];
+const NOT_FIRST = new Set(['parity', 'leakage', ...NOT_COLD]);
 const lowEffort = (p) => /^low/i.test(String(p.effort ?? ''));
 
 /**
  * The fix for each email. First email: a fix the grader is sure of (Confirmed or Likely) and that is low effort,
- * preferring ones a GM can check in a minute; never rate parity, which goes in the second email. Second email:
+ * preferring ones a GM can check in a minute; never rate parity, which goes in the second email. Neither
+ * carries a security warning. Second email:
  * rate parity when the grader is sure of it, otherwise the next safe fix.
  */
 export function pickFixes(priorities = []) {
   const safe = priorities.filter((p) => SAFE.has(p.confidence));
   const quick = (p) => { const i = QUICK.indexOf(p.id); return i < 0 ? QUICK.length : i; };
-  const first = safe.filter((p) => p.id !== 'parity' && p.id !== 'leakage' && lowEffort(p)).sort((a, b) => quick(a) - quick(b) || b.points - a.points)[0]
-    ?? safe.filter((p) => p.id !== 'parity' && p.id !== 'leakage').sort((a, b) => b.points - a.points)[0]
+  const first = safe.filter((p) => !NOT_FIRST.has(p.id) && lowEffort(p)).sort((a, b) => quick(a) - quick(b) || b.points - a.points)[0]
+    ?? safe.filter((p) => !NOT_FIRST.has(p.id)).sort((a, b) => b.points - a.points)[0]
     ?? null;
   const parity = safe.find((p) => p.id === 'parity');
-  const second = parity ?? safe.filter((p) => p !== first && p.id !== 'leakage').sort((a, b) => b.points - a.points)[0] ?? null;
+  const second = parity ?? safe.filter((p) => p !== first && p.id !== 'leakage' && !NOT_COLD.includes(p.id)).sort((a, b) => b.points - a.points)[0] ?? null;
   return { first, second };
 }
 

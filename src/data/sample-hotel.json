@@ -7,6 +7,12 @@
     "_meta": { "ownScan": true, "generatedAt": "2026-12-21T14:10:00.000Z" }
   },
   "crawl": {
+    "security": {
+      "site": { "state": "ok", "host": "themarlow.example", "from": "2026-11-12T00:00:00.000Z", "expires": "2027-02-10T00:00:00.000Z" },
+      "engine": { "state": "ok", "host": "book.themarlow.example", "from": "2026-11-12T00:00:00.000Z", "expires": "2027-02-10T00:00:00.000Z" },
+      "insecure": { "count": 0, "form": false },
+      "email": { "domain": "themarlow.example", "spf": "strict", "dmarc": "none" }
+    },
     "ok": true,
     "url": "https://themarlow.example/",
     "finalUrl": "https://themarlow.example/",

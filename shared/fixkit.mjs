@@ -122,6 +122,17 @@ function websiteFindings({ audit, web, live, flag, failed, has, hotel, checks })
       small: { act: `check the main booking link, which ${what}` },
     });
   }
+  for (const [id, key, mine] of [['site-secure', 'booking.site-secure', true], ['engine-secure', 'booking.engine-secure', false]]) {
+    if (!has(id) && !failed(key, 0.01)) continue;
+    const warned = /certificate/.test(checks.get(key).observed);
+    const what = mine ? 'website' : 'booking engine';
+    out.push({
+      ...(mine ? { fix: 'site-secure' } : { fix: 'engine-secure' }), sure: true, to: mine ? 'web' : 'engine',
+      saw: clean(checks.get(key).observed, 300).replace(/^Your/, 'Our'),
+      done: `our ${what} opens with https in the address and no browser warning.`,
+      small: { act: warned ? `fix the security certificate on our ${what}` : `turn on https for our ${what}` },
+    });
+  }
   // We can read the date in a link, not what the booking engine does with it. So: say it is there, and ask them to look.
   const staleN = bk ? bk.staleCount : old?.stale_buttons ?? 0;
   if (staleN > 0 && (has('stale-buttons') || failed('booking.buttons', 0.85))) {

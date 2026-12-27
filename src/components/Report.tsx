@@ -4,7 +4,7 @@ import { OWNERS } from '../../shared/checks.mjs';
 import { fixKit, type Kit } from '../../shared/fixkit.mjs';
 import { facePhoto } from '../../shared/photos.mjs';
 import { gradeTone, type Audit } from '../lib/hg';
-import { sendCorrection, sendFeedback, type Verdict } from '../lib/verify';
+import { askForAudit, loadUser, sendCorrection, sendFeedback, type Verdict } from '../lib/verify';
 import { track } from '../lib/track';
 import { MarketScatter, Ring, toneFor, type MarketPoint } from './Charts';
 import Scanner, { type Blip } from './Scanner';
@@ -144,7 +144,7 @@ const TO: Record<OwnerKey, string> = {
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five'];
 const things = (n: number) => `${WORDS[n] ?? n} ${n === 1 ? 'thing' : 'things'}`;
 /** The same test assess() counts with, so a part's number and the total can't disagree. */
-const toWork = (c: Check) => c.max > 0 && c.earned != null && c.earned < 0.85;
+const toWork = (c: Check) => (c.max > 0 || !!c.deducts) && c.earned != null && c.earned < 0.85;
 
 /** Copies text and says so for two seconds. Resolves false when the browser won't allow it. */
 function useCopy(): [boolean, (text: string) => Promise<boolean>] {
@@ -883,6 +883,62 @@ function Access({ a }: { a: Assessment }) {
   );
 }
 
+/** Asks us for an in-depth audit. We don't sell one yet, and the form says so. */
+function AuditRequest() {
+  const hotel = useContext(Hotel);
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState('');
+  const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'error'>('idle');
+  return (
+    <div className="mt-7 pt-5 border-t border-edge no-print">
+      <h3 className="font-semibold text-[16px]">Want the inside checked too?</h3>
+      <p className="text-ink-60 text-[13.5px] mt-1 max-w-[72ch]">A full audit would look at what a public scan can’t: staff logins, the guest and office networks, backups, and who has remote access. We’re deciding whether to offer one. Ask, and we’ll write to you if we do.</p>
+      {state === 'sent' ? <p className="text-[14px] mt-3" role="status">Thanks. If we offer one, we’ll write to {email.trim()}.</p>
+        : !open ? <button type="button" className="btn mt-3" onClick={() => { setOpen(true); setEmail(loadUser()?.email ?? ''); track('audit_open', { hotel: hotel.hotel }); }}>Request a full security audit</button>
+        : (
+          <form className="mt-3" onSubmit={async (e) => {
+            e.preventDefault();
+            setState('busy');
+            const ok = await askForAudit(hotel, email.trim());
+            setState(ok ? 'sent' : 'error');
+            if (ok) track('audit_request', { hotel: hotel.hotel });
+          }}>
+            <label htmlFor="audit-email" className="text-[13px] font-medium block mb-2">Your email</label>
+            <div className="flex flex-wrap items-center gap-3">
+              <input id="audit-email" type="email" required autoComplete="email" autoFocus value={email} onChange={(e) => { setEmail(e.target.value); if (state === 'error') setState('idle'); }} className="input w-full sm:w-[300px]" />
+              <button type="submit" className="btn" disabled={state === 'busy'}>{state === 'busy' ? 'sending' : 'send request'}</button>
+            </div>
+            {state === 'error' && <p className="text-attention text-[13px] mt-2" role="alert">That didn’t send. Email hello@hotelgrader.com instead.</p>}
+          </form>
+        )}
+    </div>
+  );
+}
+
+function Safety({ a }: { a: Assessment }) {
+  const s = a.security;
+  if (!s) return null;
+  return (
+    <Section fold id="safety" title="Guest trust and site safety"
+      kicker="What browsers and mail systems can see from outside. It isn’t a security audit or a PCI review, and a clean result doesn’t mean a hotel is secure. Only a missing secure connection on your website or booking engine lowers the grade. The rest isn’t scored.">
+      <ul className="list-none m-0 p-0 divide-y divide-[var(--edge)]">
+        {s.rows.map((r) => (
+          <li key={r.id} className="py-3 grid grid-cols-[auto_1fr] gap-x-3">
+            <Mark status={r.status} />
+            <div className="min-w-0">
+              <p className={`text-[15px] ${r.status === 'unknown' ? 'text-ink-60' : 'font-medium'}`}>{r.title}<span className="sr-only"> ({MARK[r.status].word})</span></p>
+              <p className="text-ink-60 text-[13.5px] mt-0.5 max-w-[72ch]">{r.text}{r.fix && <> <span className="text-ink">{r.fix}</span></>}</p>
+              {r.deducts && r.status === 'fail' && <p className="grade--f text-[13px] mt-0.5">{r.deducts} points off the grade</p>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {day(s.when) && <p className="meta mt-3">Read {day(s.when)}</p>}
+      <AuditRequest />
+    </Section>
+  );
+}
+
 type Listed = NonNullable<Assessment['listings']>['majors'][number];
 
 function ListedSite({ m }: { m: Listed }) {
@@ -1262,6 +1318,9 @@ function GradeLine({ a, changeHref, onRecheck }: { a: Assessment; changeHref: st
           {seen}
         </div>
       </div>
+      {a.deductions.length > 0 && (
+        <p className="text-[14px] mt-3 max-w-[72ch]"><span className="font-medium">{a.deductions.reduce((n, d) => n + d.points, 0)} points came off this grade.</span> {a.deductions.map((d) => d.why).join(' ')} <a className="no-print" href="#safety">See the safety checks</a></p>
+      )}
       {a.gradeState === 'partial' && (
         <div className="mt-4 text-[14px] max-w-[72ch]">
           {a.gaps.length === 1
@@ -1450,7 +1509,7 @@ export default function Report({ audit, crawl = null, live = null, market, chang
   const coded = kits.some((k) => k.id === 'web' && k.code?.length);
   // The charts that belong with a part sit inside that part.
   const extras: Record<string, ReactNode> = {
-    booking: <Access a={a} />,
+    booking: <><Safety a={a} /><Access a={a} /></>,
     rates: <Prices a={a} />,
     reputation: <><Choice a={a} audit={audit} market={market} /><Recent a={a} /><Themes a={a} /><Voice a={a} /></>,
     discovery: <Visibility a={a} />,

@@ -10,7 +10,7 @@ const words = '<p>' + 'A small hotel by the river with twelve rooms and a garden
 const html = (body, head = '') => `<!doctype html><html lang="en"><head><title>Hotel Test</title>${head}</head><body>${body}${words}</body></html>`;
 
 /** Run the crawl with the web replaced by `pages`: address → { body, bytes, type, modified, status, url, to, down }. */
-async function crawl(pages, start = 'https://hotel.test.com/') {
+async function crawl(pages, start = 'https://hotel.test.com/', { probe = async () => ({ result: 'unsure' }), email = async () => null } = {}) {
   const real = globalThis.fetch;
   globalThis.fetch = async (u) => {
     const p = pages[String(u)];
@@ -24,7 +24,7 @@ async function crawl(pages, start = 'https://hotel.test.com/') {
       arrayBuffer: async () => (page.bytes ?? new TextEncoder().encode(page.body ?? '')).buffer,
     };
   };
-  try { return await scanSite(start, { now: NOW }); } finally { globalThis.fetch = real; }
+  try { return await scanSite(start, { now: NOW, probe, email }); } finally { globalThis.fetch = real; }
 }
 
 test('a booking button run by script is not reported as missing', async () => {

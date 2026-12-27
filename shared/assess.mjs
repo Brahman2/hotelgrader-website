@@ -17,6 +17,8 @@
 //   - What each check is called, what it is worth and who can fix it live in checks.mjs.
 //   - Each underlying issue has one owner. A missing page title counts under
 //     brand, not again under search.
+//   - Two basics sit outside the 100 points: a website or booking engine with no working secure connection takes
+//     points off the total (safety.mjs). Everything else about site safety is shown and never scored.
 //   - Nothing here reads the API's own scores or its generated advice.
 //
 // Plain JavaScript so the page (Vite) and the email function (Netlify) run the
@@ -26,9 +28,10 @@ import { pickSet, MIN_SET } from './compset.mjs';
 import { brandOf, softBrandOf, BRAND_RUN_PARTS, BRAND_RUN_CHECKS } from './brands.mjs';
 import { CHECKS, FIXES } from './checks.mjs';
 import { digits, leadsHome, markupTypes, namedIn, namesHotel, ownSite, profileIn, sameNumber, siteOf } from './match.mjs';
+import { basics, safetyRows } from './safety.mjs';
 import { readPhotos, siteImages } from './photos.mjs';
 
-export const METHOD_VERSION = '2.8';
+export const METHOD_VERSION = '2.9';
 
 /** Importance of each function, in points out of 100. Heaviest first: the report and the methodology page list them in this order. */
 export const FUNCTIONS = [
@@ -364,7 +367,7 @@ export function assess(audit, crawl = null, live = null) {
     }
     const status = extra.status ?? (earned == null ? 'unknown' : earned >= 0.85 ? 'pass' : earned >= 0.5 ? 'partial' : 'fail');
     // Doesn't apply to this hotel: no points, so it can't lower coverage either.
-    add(fn, { id, label: def.label, max: status === 'na' ? 0 : def.points, earned: earned == null ? null : Math.max(0, Math.min(1, earned)), status, observed, source, when: extra.when ?? when, note: extra.note, ...about });
+    add(fn, { id, label: def.label, max: status === 'na' ? 0 : def.points, earned: earned == null ? null : Math.max(0, Math.min(1, earned)), status, observed, source, when: extra.when ?? when, note: extra.note, ...(def.deducts ? { deducts: def.deducts } : {}), ...about });
   };
 
   // --- Website and booking path (19) ---
@@ -377,6 +380,11 @@ export function assess(audit, crawl = null, live = null) {
     gbp ? (gbp.has_website ? 1 : 0) : null,
     gbp ? (gbp.has_website ? `Links to ${hostOf(site) || 'your site'}.` : gbp.elsewhere ? `Your profile links to ${gbp.elsewhere}, not to a website of your own.` : 'No website link on the profile.') : 'Profile not read this scan.',
     'Google Business Profile');
+  // Read even when the page itself wasn't: a site that turns our visit away still shows its certificate.
+  const safety = flag ? null : crawl?.security ?? null;
+  const base = basics(safety, crawl?.fetchedAt ?? when);
+  check('booking', 'site-secure', base.site.earned, base.site.observed, 'The connection to your website', { when: crawl?.fetchedAt, status: base.site.status });
+  check('booking', 'engine-secure', base.engine.earned, base.engine.observed, 'The connection to your booking engine', { when: crawl?.fetchedAt, status: base.engine.status });
   // An old date on a few offer links is a smaller fault than one on every booking button.
   const staleScore = (stale, all) => (stale > 0 ? Math.min(0.8, 1 - 0.8 * Math.min(1, stale / all)) : 1);
   if (web) {
@@ -1007,7 +1015,10 @@ export function assess(audit, crawl = null, live = null) {
   // Coverage is measured against the parts that apply to this hotel: all of them for an independent.
   const applicable = functions.reduce((n, f) => n + (f.brandRun ? 0 : f.weight), 0) || 100;
   const coverage = seenWeight / applicable;
-  const score = seenWeight > 0 ? Math.round(functions.reduce((n, f) => n + f.weight * f.coverage * (f.score ?? 0), 0) / seenWeight) : null;
+  const earned = seenWeight > 0 ? Math.round(functions.reduce((n, f) => n + f.weight * f.coverage * (f.score ?? 0), 0) / seenWeight) : null;
+  // The missing basics come off the total, each by the same amount.
+  const deductions = functions.flatMap((f) => f.checks.filter((c) => c.deducts && c.earned === 0).map((c) => ({ id: `${f.key}.${c.id}`, points: c.deducts, why: c.observed })));
+  const score = earned == null ? null : Math.max(0, earned - deductions.reduce((n, d) => n + d.points, 0));
   const graded = score != null && coverage >= MIN_COVERAGE;
 
   // How much to trust the letter. A big part that went mostly unread makes it partial, whatever the total says.
@@ -1248,6 +1259,22 @@ export function assess(audit, crawl = null, live = null) {
       outcome: 'Every booking button opens the booking engine on today’s date or with no date set.',
       owner: 'Website provider', effort: 'Low', confidence: 'Confirmed',
       proof: 'Tap each booking button on a phone and reach a date picker every time.',
+    });
+  }
+  for (const [id, x] of [['site-secure', safety?.site], ['engine-secure', safety?.engine]]) {
+    const c = byId[`booking.${id}`]?.c;
+    if (!c?.deducts || c.earned !== 0) continue;
+    const mine = id === 'site-secure';
+    const what = mine ? 'website' : 'booking engine';
+    push({
+      id, type: 'fix', fn: 'booking', points: c.deducts,
+      title: x.state === 'bad' && !x.landsInsecure ? `Fix the security warning on your ${what}` : `Give your ${what} a secure connection`,
+      next: `Ask your ${mine ? 'website' : 'booking-engine'} provider to ${x.state === 'bad' ? 'renew or replace the certificate' : 'turn on https'}. Many include it at no charge.`,
+      evidence: `${c.observed} It takes ${c.deducts} points off your grade.`,
+      why: mine ? 'A guest who sees a warning on your site can book the same room on an OTA instead.' : 'Guests type their name and card number here. A warning at that step can end the booking.',
+      outcome: `Your ${what} opens with https in the address and no browser warning.`,
+      owner: mine ? 'Website provider' : 'Booking-engine provider', effort: 'Low', confidence: 'Confirmed',
+      proof: `Open your ${mine ? 'home page' : 'booking page'} in a private window. The address should start with https, with no warning beside it.`,
     });
   }
   const fsBroken = (out.booking ?? []).some((c) => c.id === 'first-step' && c.earned === 0);
@@ -1609,6 +1636,15 @@ export function assess(audit, crawl = null, live = null) {
     } : null,
   } : null;
 
+  // Guest trust and site safety. The two basics are checks above; the rest is shown and never scored.
+  const security = safety ? {
+    when: crawl.fetchedAt,
+    rows: [
+      ...['site-secure', 'engine-secure'].map((id) => byId[`booking.${id}`].c).filter((c) => c.status !== 'na').map((c) => ({ id: c.id, status: c.status, title: c.label, text: c.observed, fix: '', deducts: c.deducts })),
+      ...safetyRows(safety),
+    ],
+  } : null;
+
   // The photo read in detail, for the report: each photo with what it shows and any problem.
   const mediaView = look && look.photos?.length ? {
     when: look.fetchedAt,
@@ -1674,16 +1710,17 @@ export function assess(audit, crawl = null, live = null) {
     score: graded ? score : null,
     rawScore: score,
     letter: graded ? letterFor(score) : '-',
+    deductions,
     graded,
     /** full, partial (a big part went mostly unread) or incomplete (not enough for a letter). */
     gradeState, gaps, confidence, summary, availability,
     coverage,
-    functions, priorities, strengths, identity, choice, example, ads, themes, voice, recent, visibility, listings, access, speed: speedView, prices, headline, media: mediaView,
+    functions, priorities, strengths, identity, choice, example, ads, themes, voice, recent, visibility, listings, access, security, speed: speedView, prices, headline, media: mediaView,
     ai: { samples, queries },
     counts: {
       checks: count((c) => c.status !== 'na'),
       observed: count((c) => c.earned != null),
-      needWork: count((c) => c.max > 0 && c.earned != null && c.earned < 0.85),
+      needWork: count((c) => (c.max > 0 || c.deducts) && c.earned != null && c.earned < 0.85),
       brandRun: count((c) => c.brandRun),
       notBuilt: count((c) => c.notBuilt),
     },
