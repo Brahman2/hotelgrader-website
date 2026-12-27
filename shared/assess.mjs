@@ -58,7 +58,7 @@ export const FUNCTIONS = [
     covers: 'What the first photos on your Google listing and your website show, whether any look blurry, dark or cluttered, whether your site’s photos load at a sensible size, how many there are and how old the files are, and whether there is video.',
     notYet: 'Whether every room type has its own photos.' },
   { key: 'social', name: 'Social presence', short: 'Social', weight: 5,
-    covers: 'Whether the hotel has Facebook and Instagram profiles, whether Instagram is posted to regularly, how its following compares with your comp set’s, and whether the profiles send guests to your own site. TikTok is shown without a grade.',
+    covers: 'Whether the hotel has Facebook and Instagram profiles, whether Instagram is posted to regularly, how its following compares with your comp set’s, and whether the profiles send guests to your own site.',
     notYet: 'Replies to comments and messages.' },
   { key: 'speed', name: 'Page speed', short: 'Speed', weight: 4,
     covers: 'A lab test of your home page on a phone and on a desktop, and what Chrome measured for real visitors when there are enough of them.',
@@ -1049,17 +1049,6 @@ export function assess(audit, crawl = null, live = null) {
             : peers.length >= MIN_FOLLOWED ? 'The accounts we could read in your comp set have no followers, so there’s nothing to compare with.'
             : `We could read an Instagram following for ${peers.length ? `only ${peers.length}` : 'none'} of the hotels in your comp set, too few to compare. Not scored.`,
     'Instagram, read by our scanner', { when: live?.peers?.checkedAt ?? igp?.checkedAt, ...(!canRank && ((ownIg && (live?.peers?.ok || !setOf.length)) || (igp && !ownIg)) ? { status: 'na' } : {}) });
-  // TikTok: whether there is an account, and what it holds. Many hotels do well without one, so it's shown and never graded.
-  // Found in a search instead of linked from the hotel's site, it also has to carry the hotel's name.
-  const ttp = soc?.tiktok && (linked.tiktok || itsOwn(soc.tiktok.name, soc.tiktok.username, audit.hotelName)) ? soc.tiktok : null;
-  const ttHandle = ttp?.username || String(linked.tiktok?.handle ?? '').replace(/^@/, '') || (soc?.tiktok ? '' : profileIn(bs?.results, 'tiktok.com', about)?.handle) || '';
-  const ttDays = ttp?.lastPost ? Math.floor(((Date.parse(ttp.checkedAt ?? soc.checkedAt) || Date.now()) - Date.parse(ttp.lastPost)) / 864e5) : null;
-  check('social', 'tiktok', null,
-    ttp ? (ttp.private ? `@${ttp.username} is private, so guests can’t see it.`
-      : `@${ttp.username}${ttp.followers != null ? ` has ${nOf(ttp.followers, 'follower')}` : ' is on TikTok'}${ttp.videos != null ? ` and ${nOf(ttp.videos, 'video')}` : ''}.${ttp.lastPost ? ` The newest we saw is from ${niceDay(ttp.lastPost)}${ttDays > 180 ? ', more than six months ago' : ''}.` : ''}`)
-      : ttHandle ? `There is an account at @${ttHandle}. We couldn’t read it this scan.`
-        : looked ? `We saw no TikTok account ${looked}. Plenty of hotels do well without one.` : 'Not searched this scan.',
-    'TikTok, read by our scanner', { when: ttp?.checkedAt ?? soc?.checkedAt, seen: !!ttHandle || !!looked });
 
   // --- Guest communication (2) ---
   if (web) {
