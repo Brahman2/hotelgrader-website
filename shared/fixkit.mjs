@@ -16,6 +16,7 @@
 import { FIXES, OWNERS } from './checks.mjs';
 import { digits, leadsHome, markupTypes, sameNumber } from './match.mjs';
 import { readPhotos, siteImages } from './photos.mjs';
+import { localeOf, moneyIn, regionOf } from './locale.mjs';
 
 const MAX_ITEMS = 4;
 const MAX_BODY = 1600; // characters
@@ -45,7 +46,6 @@ const num = (n) => NUMBERS[n] ?? Number(n).toLocaleString('en-US');
 const plural = (n, one, many = `${one}s`) => (n === 1 ? one : many);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const list = (xs, last = 'and') => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${last} ${xs[xs.length - 1]}`);
-const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const uniq = (xs) => [...new Set(xs)];
 /** Letters and digits only, without accents, for comparing names. */
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -250,12 +250,13 @@ function websiteFindings({ audit, web, live, flag, failed, has, hotel, checks })
 
 function rateFindings({ a, flag, has, checks }) {
   const out = [];
+  const money = moneyIn(a.currency);
   const own = flag ? flag.site : 'our own site';
   const lost = (a.prices?.parity?.nights ?? []).flatMap((n) => n.channels ?? []).filter((r) => r.status === 'ota-cheaper').sort((p, q) => p.diff - q.diff);
   if (lost.length) {
     const sites = uniq(lost.map((r) => clean(r.channel, 30)));
     const cheaper = `${list(sites)} ${plural(sites.length, 'was', 'were')} cheaper than ${own}`;
-    const rows = lost.map((r) => `- ${clean(r.channel, 30)}, ${stay(r)}: ${usd(r.rate)}${r.per !== 'stay' && r.nights > 1 ? ' a night' : ''} there and ${usd(r.direct)} with us${r.per === 'stay' ? ' for the stay' : ''} (${r.room ? `${quote(r.room, 60)} on both` : 'lowest rate on each site'}, ${r.taxBasis === 'before-tax' ? 'before tax' : 'as shown on Google'}).`);
+    const rows = lost.map((r) => `- ${clean(r.channel, 30)}, ${stay(r)}: ${money(r.rate)}${r.per !== 'stay' && r.nights > 1 ? ' a night' : ''} there and ${money(r.direct)} with us${r.per === 'stay' ? ' for the stay' : ''} (${r.room ? `${quote(r.room, 60)} on both` : 'lowest rate on each site'}, ${r.taxBasis === 'before-tax' ? 'before tax' : 'as shown on Google'}).`);
     out.push({
       fix: 'parity', to: 'revenue', sure: false,
       saw: [`${cheaper}:`, ...rows.slice(0, 4)].join('\n'),
@@ -274,7 +275,7 @@ function rateFindings({ a, flag, has, checks }) {
     const alone = leaks.length === 1;
     out.push({
       fix: 'leakage', check: 'leakage', to: 'revenue', sure: false, // never scored, so it has no check of its own
-      saw: `Outside the major OTAs, ${num(leaks.length)} ${plural(leaks.length, 'site')} showed a lower rate than ${own}. For ${stay(trip)}: ${list(named.map((l) => `${clean(l.source, 30)} ${usd(l.rate)}`))}, against our ${usd(top.direct)}${trip.nights > 1 ? ' a night' : ''} (lowest rate on each site, as shown on Google). Which contract feeds ${alone ? 'it' : 'these'}?`,
+      saw: `Outside the major OTAs, ${num(leaks.length)} ${plural(leaks.length, 'site')} showed a lower rate than ${own}. For ${stay(trip)}: ${list(named.map((l) => `${clean(l.source, 30)} ${money(l.rate)}`))}, against our ${money(top.direct)}${trip.nights > 1 ? ' a night' : ''} (lowest rate on each site, as shown on Google). Which contract feeds ${alone ? 'it' : 'these'}?`,
       more: 'It may be a wholesale, package or member rate we agreed to.',
       done: `we know who supplies ${alone ? 'it' : 'each one'}, and whether that price was meant to be public.`,
       small: { act: `find out which contract feeds ${clean(top.source, 30)}${alone ? '' : ` and ${num(leaks.length - 1)} other ${plural(leaks.length - 1, 'site')}`}` },
@@ -601,11 +602,12 @@ function write(id, items, rest, x, { extra, link, code }) {
 
 /** Said once at the end of a note about rates, so nobody chases it: whose prices these are, and Expedia's member price. */
 function rateNotes(a, id) {
+  const money = moneyIn(a.currency);
   const other = (a.identity?.flags ?? []).map((f) => String(f).match(/^Prices were read from a Google listing named “(.+?)”/)?.[1]).find(Boolean);
   const [r] = (a.prices?.parity?.nights ?? []).flatMap((n) => n.channels ?? []).filter((x) => x.status === 'not-comparable' && x.why === 'member');
   return [
     other && `The prices came from a Google listing named ${quote(other, 60)}. If that isn’t us, ignore them.`,
-    id === 'revenue' && r && `${clean(r.channel, 30)} showed ${usd(r.rate)} against our ${usd(r.direct)} for ${stay(r)}. At 10% lower, that is most likely its One Key member price, so I haven’t counted it.`,
+    id === 'revenue' && r && `${clean(r.channel, 30)} showed ${money(r.rate)} against our ${money(r.direct)} for ${stay(r)}. At 10% lower, that is most likely its One Key member price, so I haven’t counted it.`,
   ].filter(Boolean).join(' ');
 }
 
@@ -740,6 +742,7 @@ function hotelBlock(x) {
   const h = listingOf(live);
   const where = postal(h?.address);
   const inUs = typeof where === 'object';
+  const country = localeOf(audit?.state), abroad = country.code !== 'US';
   // The block goes on the hotel's own site, so the site's number wins when Google shows a different one.
   const phones = web?.contact?.phones ?? [];
   const phone = clean(h?.phone && (!phones.length || phones.some((p) => sameNumber(p, h.phone))) ? h.phone : phones[0] ?? '', 24);
@@ -755,7 +758,7 @@ function hotelBlock(x) {
     description: clean(web?.description, 300) || `${FILL}: one or two sentences about the hotel`,
     image: webUrl(web?.og?.image) || `${FILL}: the address of a photo on the site`,
     telephone: inUs ? (us ? `+1-${us[1]}-${us[2]}-${us[3]}` : FILL) : phone || FILL,
-    address: where || { '@type': 'PostalAddress', streetAddress: FILL, addressLocality: clean(audit?.city, 60) || FILL, addressRegion: clean(audit?.state, 40) || FILL, postalCode: FILL, addressCountry: FILL },
+    address: where || { '@type': 'PostalAddress', streetAddress: FILL, addressLocality: clean(audit?.city, 60) || FILL, addressRegion: clean(abroad ? regionOf(audit.state) : audit?.state, 40) || FILL, postalCode: FILL, addressCountry: abroad ? country.code : FILL },
     ...(Number.isFinite(h?.lat) && Number.isFinite(h?.lng) ? { geo: { '@type': 'GeoCoordinates', latitude: h.lat, longitude: h.lng } } : {}),
     ...(maps ? { hasMap: maps } : {}),
     checkinTime: time24(h?.checkIn) || `${FILL}, e.g. 15:00`,

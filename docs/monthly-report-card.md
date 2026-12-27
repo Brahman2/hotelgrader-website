@@ -37,7 +37,7 @@ Switching to `live` requires: template approved at the current version, a sample
 
 ## Cost
 
-A re-scan of one hotel costs up to 24 searches (prices, the class search, five competitors' own rates, Instagram and Facebook, profile, brand search, AI question, reviews, ads). Town searches are shared and cached for a week. Cost is counted from the searches each reading actually spent, multiplied by `costPerSearch` (admin setting, default $0.015, about the price of a search on SerpAPI's Developer plan). The admin shows searches and dollars per run and month to date.
+A re-scan of one hotel costs up to 33 searches (three stays, the hotels nearby and the class searches, five competitors' own rates, their Instagram followings, the hotel's Instagram, Facebook and TikTok, Google profile, Tripadvisor, brand search, AI question, reviews, ads). Town searches are shared and cached for a week. Cost is counted from the searches each reading actually spent, multiplied by `costPerSearch` (admin setting, default $0.015, about the price of a search on SerpAPI's Developer plan). The admin shows searches and dollars per run and month to date.
 
 ## Schedule
 

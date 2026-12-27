@@ -8,6 +8,7 @@
 // Nothing here sends email. The output is a CSV for the sending tool, and Patrick reviews every row first.
 
 import { assess, compSet } from '../../shared/assess.mjs';
+import { localeOf, stateFor } from '../../shared/locale.mjs';
 import { reportLink } from './report.mjs';
 import { fullScan, readsUsd } from './full-scan.mjs';
 import { trigger } from './monthly.mjs';
@@ -17,7 +18,7 @@ import { flush } from './meter.mjs';
 
 const STORE = 'outreach';
 // Worst case for one new hotel (see PER_SCAN in scan.mjs), used against the batch's dollar cap.
-export const MAX_SEARCHES_PER_HOTEL = 24;
+export const MAX_SEARCHES_PER_HOTEL = 33;
 export const MAX_ROWS = 500;
 
 async function store() {
@@ -107,7 +108,7 @@ export function prospectsFrom(text) {
       hotel: get(r, 'hotel').slice(0, 120),
       city: get(r, 'city').slice(0, 80),
       state: get(r, 'state').slice(0, 80),
-      country: get(r, 'country') || 'United States',
+      country: get(r, 'country'),
       website: get(r, 'website'),
       first: get(r, 'first') || contact.split(/\s+/)[0] || '',
       contact,
@@ -234,17 +235,24 @@ async function saveBatch(b) {
   await putJSON('index', [summaryOf(b), ...index].slice(0, 50));
 }
 
-/** Stores a new batch from CSV text. US hotels only until the scanner is localized: others are marked skipped. */
+/** A prospect as the batch keeps it. The country goes in the state, as the search box writes it, so the report link opens the same scan. */
+export function queueRow(r) {
+  const state = stateFor(r.state, r.country);
+  return {
+    ...r,
+    state: state ?? r.state,
+    country: r.country || localeOf(r.state).name,
+    status: !r.hotel || !r.city ? 'skipped-missing' : state == null ? 'skipped-country' : 'queued',
+  };
+}
+
+/** Stores a new batch from CSV text. Hotels in a country the scanner doesn't read are marked skipped. */
 export async function createBatch({ name, csv, capUsd, costPerSearch, who }) {
   const got = prospectsFrom(csv);
   if (got.error) return got;
   const label = slug(name) || 'batch';
   const id = `${new Date().toISOString().slice(0, 10)}-${label}-${Math.random().toString(36).slice(2, 6)}`;
-  const us = (c) => /^(us|usa|united states( of america)?)$/i.test(String(c).trim());
-  const rows = got.rows.map((r) => ({
-    ...r,
-    status: !r.hotel || !r.city ? 'skipped-missing' : !us(r.country) ? 'skipped-non-us' : 'queued',
-  }));
+  const rows = got.rows.map(queueRow);
   const batch = { id, name: name || label, campaign: label, createdAt: new Date().toISOString(), createdBy: who, capUsd, costPerSearch, rows, searches: 0, usd: 0 };
   await saveBatch(batch);
   return { batch: summaryOf(batch), truncated: got.truncated };
@@ -254,8 +262,8 @@ function spentSince(scan, sinceIso) {
   if (!scan) return 0;
   const fresh = (x) => !!x && (x.fetchedAt ?? x.checkedAt ?? '') >= sinceIso;
   const live = scan.live ?? {};
-  const readings = [live.prices, live.rivals, live.search, live.ai, live.reviews, live.ads, live.gbp, live.social, ...(live.market?.readings ?? [])];
-  return readings.filter(fresh).reduce((n, x) => n + (Number(x.searches) || 1), 0);
+  const readings = [live.prices, live.rivals, live.search, live.ai, live.reviews, live.ads, live.gbp, live.social, live.tripadvisor, ...(live.peers?.hotels ?? []), ...(live.market?.readings ?? [])];
+  return readings.filter(fresh).reduce((n, x) => n + Number(x.searches ?? 1), 0);
 }
 
 /**

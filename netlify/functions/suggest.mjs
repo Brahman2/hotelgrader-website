@@ -7,6 +7,7 @@ import { json } from '../lib/verify.mjs';
 import { blobStore } from '../lib/blobs.mjs';
 import { allow, callerOf } from '../lib/limits.mjs';
 import { flush, later } from '../lib/meter.mjs';
+import { COUNTRIES, saidIn, withCountry } from '../../shared/locale.mjs';
 import { search, hasKey, searchesLeft } from '../../scanner/serpapi.mjs';
 
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -17,8 +18,11 @@ const LODGING = /hotel|inn|resort|motel|lodge|suites|bed|b&b|hostel|guest|villa|
 export default async (req, context) => {
   const q = String(new URL(req.url).searchParams.get('q') ?? '').trim().replace(/\s+/g, ' ').slice(0, 100);
   if (q.length < 3) return json(400, { error: 'Bad request.' });
+  // Search the country the name ends with ("The Savoy, UK"), else the one the visitor is in, else the US.
+  const home = COUNTRIES[context?.geo?.country?.code] ?? COUNTRIES.US;
+  const c = saidIn(q, home) ?? home;
   const s = await blobStore('suggest-v2');
-  const key = slug(q);
+  const key = slug(q) + (c.code === 'US' ? '' : `_${c.gl}`);
   try {
     const hit = s ? await s.get(key, { type: 'json' }) : null;
     if (hit && Date.now() - Date.parse(hit.at) < WEEK) return json(200, { predictions: hit.predictions, cached: true });
@@ -30,8 +34,8 @@ export default async (req, context) => {
   const within = (await allow('suggest-from', callerOf(req, context), [{ max: 10, minutes: 1 }, { max: 60 }], { ifDown: false }))
     && (await allow('suggest', 'site', [{ max: Number(process.env.SUGGEST_DAILY_CAP || 150) }], { ifDown: false }));
   if (!within) return json(200, { predictions: [], limited: true });
-  // A bare name has no town, so the map is set to the whole US (zoom 4) for Maps to search in.
-  const r = await search({ engine: 'google_maps', type: 'search', q, ll: '@39.5,-98.35,4z', hl: 'en', gl: 'us' });
+  // A bare name has no town, so the map is set to the whole country for Maps to search in.
+  const r = await search({ engine: 'google_maps', type: 'search', q, ll: c.ll, hl: 'en', gl: c.gl });
   later(context, flush); // count the search
   if (!r.ok) return json(200, { predictions: [], error: r.error });
   const list = [r.data.place_results, ...(Array.isArray(r.data.local_results) ? r.data.local_results : [])].filter(Boolean);
@@ -41,10 +45,7 @@ export default async (req, context) => {
     .slice(0, 8)
     .map((p) => {
       // "136 E Grayson St, San Antonio, TX 78215" -> "San Antonio, TX, USA", the search box's own form.
-      const parts = String(p.address ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-      const last = parts[parts.length - 1] ?? '';
-      const us = /^[A-Z]{2}\s+\d{5}/.test(last);
-      const secondary = us ? [...parts.slice(0, -1), last.slice(0, 2), 'USA'].join(', ') : parts.join(', ');
+      const secondary = withCountry(p.address, c);
       return { name: p.title, place_id: p.place_id, description: `${p.title}, ${secondary}`, secondary_text: secondary };
     });
   // An empty answer isn't kept: the next visitor tries again.

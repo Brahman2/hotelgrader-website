@@ -23,11 +23,13 @@ const LINK_PAGES = new Set(['linktr.ee', 'linkin.bio', 'lnk.bio', 'beacons.ai', 
 
 // Addresses some hotels give Google in place of a website: a social page, or their page on a booking or review site.
 const ELSEWHERE = new Set(['facebook.com', 'fb.com', 'fb.me', 'instagram.com', 'twitter.com', 'x.com', 'tiktok.com', 'youtube.com', 'linkedin.com', 'wa.me', 'whatsapp.com', 'booking.com', 'expedia.com', 'hotels.com', 'agoda.com', 'priceline.com', 'trip.com', 'airbnb.com', 'vrbo.com', 'hostelworld.com', 'tripadvisor.com', 'yelp.com', 'google.com', 'goo.gl']);
+// The same sites under a country's own ending: expedia.co.uk, tripadvisor.com.au.
+const ELSEWHERE_ABROAD = /^(expedia|agoda|airbnb|tripadvisor|yelp|google|wotif|laterooms|lastminute)\.(ca|ie|co\.uk|com\.au|co\.nz)$/;
 /** A web address, if it can be the hotel's own site. '' for a page on someone else's: a social network, a booking site, a page of links. */
 export function ownSite(url) {
   const at = siteOf(url);
   if (/^(https?:\/\/)?sites\.google\.com\//i.test(String(url ?? '').trim())) return String(url).trim();
-  return !at.includes('.') || ELSEWHERE.has(at) || LINK_PAGES.has(at) ? '' : String(url).trim();
+  return !at.includes('.') || ELSEWHERE.has(at) || ELSEWHERE_ABROAD.test(at) || LINK_PAGES.has(at) ? '' : String(url).trim();
 }
 
 /**
@@ -142,7 +144,9 @@ const NOT_A_PROFILE = /^(p|reel|reels|explore|stories|tv|about|accounts|pages|pe
 export function profileIn(results, network, about) {
   for (const r of results ?? []) {
     if (siteOf(r.domain) !== network || !namesHotel(r.title, about)) continue;
-    const path = String(r.link ?? '').match(/^https?:\/\/[^/]+\/(?:p\/(?=[^/]*[a-z][^/]*-\d{6,}))?([A-Za-z0-9._-]+)\/?(?:[?#]|$)/)?.[1] ?? '';
+    // TikTok writes every handle with an @. Only a profile's own address counts: anyone can post a video about the hotel.
+    const path = network === 'tiktok.com' ? String(r.link ?? '').match(/tiktok\.com\/@([A-Za-z0-9._]+)\/?(?:[?#]|$)/i)?.[1] ?? ''
+      : String(r.link ?? '').match(/^https?:\/\/[^/]+\/(?:p\/(?=[^/]*[a-z][^/]*-\d{6,}))?([A-Za-z0-9._-]+)\/?(?:[?#]|$)/)?.[1] ?? '';
     const handle = (network === 'instagram.com' ? String(r.title ?? '').match(/\(@([A-Za-z0-9._]+)\)/)?.[1] : '') || (NOT_A_PROFILE.test(path) ? '' : path);
     if (handle) return { handle, title: String(r.title ?? ''), link: String(r.link ?? '') };
   }

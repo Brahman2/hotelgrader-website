@@ -14,6 +14,8 @@
 //     the function's coverage instead of its score.
 //   - A check we have never built carries no points. It is listed as not assessed yet, so a full read of a
 //     hotel reads as full, and a low coverage always means we failed to see something this time.
+//   - A few checks are shown and never graded ("shownOnly"): what can be read from outside is partial, or a hotel
+//     can have a fair reason for it. They carry no points either.
 //   - What each check is called, what it is worth and who can fix it live in checks.mjs.
 //   - Each underlying issue has one owner. A missing page title counts under
 //     brand, not again under search.
@@ -29,18 +31,20 @@ import { brandOf, softBrandOf, BRAND_RUN_PARTS, BRAND_RUN_CHECKS } from './brand
 import { CHECKS, FIXES } from './checks.mjs';
 import { digits, leadsHome, markupTypes, namedIn, namesHotel, ownSite, profileIn, sameNumber, siteOf } from './match.mjs';
 import { basics, safetyRows } from './safety.mjs';
+import { compareListings } from './listing.mjs';
 import { readPhotos, siteImages } from './photos.mjs';
+import { localeOf, moneyIn, parityChannels, regionOf } from './locale.mjs';
 
-export const METHOD_VERSION = '2.9';
+export const METHOD_VERSION = '2.10';
 
 /** Importance of each function, in points out of 100. Heaviest first: the report and the methodology page list them in this order. */
 export const FUNCTIONS = [
   { key: 'rates', name: 'Rates and offer', short: 'Rates', weight: 20,
-    covers: 'Whether your direct rate shows where guests compare prices, and whether Booking.com, Expedia and Priceline sell the same room at the same rate on two sampled stays: a midweek night and a two-night weekend.',
-    notYet: 'A room-for-room, fee-for-fee match across channels.' },
+    covers: 'Whether your direct rate shows where guests compare prices, and whether Booking.com, Expedia and Priceline (Agoda outside North America) sell the same room at the same rate on three sampled stays: a midweek night, a two-night weekend, and a midweek night about ten weeks out. Cancellation terms and taxes and fees are compared where Google gives them, and shown without a grade.',
+    notYet: 'Fees a site adds only at checkout.' },
   { key: 'booking', name: 'Website and booking path', short: 'Booking', weight: 19,
-    covers: 'Whether a guest can get from your listing to your site to a booking engine that answers, on a usable date, on a phone.',
-    notYet: 'Room selection, fees, policies and checkout inside the booking engine.' },
+    covers: 'Whether a guest can get from your listing to your site to a booking engine that answers, on a usable date, on a phone. What the engine’s first page tells a guest is shown without a grade.',
+    notYet: 'Choosing a room, guest details and checkout inside the booking engine.' },
   { key: 'reputation', name: 'Reputation', short: 'Reputation', weight: 14,
     covers: 'Ratings, review volume against your comp set, what guests keep saying, and whether management replies.',
     notYet: 'Booking.com and Expedia review scores.' },
@@ -48,14 +52,14 @@ export const FUNCTIONS = [
     covers: 'Whether your own site wins a search for your name, where Google’s hotel list for your town places you, and whether the page is built so search engines can read it.',
     notYet: 'Searches for a kind of stay, such as “boutique hotel near the beach”.' },
   { key: 'profiles', name: 'Profiles and listings', short: 'Profiles', weight: 10,
-    covers: 'Your Google profile, your presence in Google’s hotel prices, and the main review and booking sites.',
+    covers: 'Your Google profile, your presence in Google’s hotel prices, and the main review and booking sites. Whether your name, address, phone and check-in times agree across Google, Tripadvisor and your own site is shown without a grade.',
     notYet: 'Whether room and amenity details are right on each listing. Apple Maps, Bing and ChatGPT business profiles.' },
   { key: 'media', name: 'Photos and media', short: 'Photos', weight: 10,
     covers: 'What the first photos on your Google listing and your website show, whether any look blurry, dark or cluttered, whether your site’s photos load at a sensible size, how many there are and how old the files are, and whether there is video.',
     notYet: 'Whether every room type has its own photos.' },
   { key: 'social', name: 'Social presence', short: 'Social', weight: 5,
-    covers: 'Whether the hotel has Facebook and Instagram profiles, whether Instagram is posted to regularly, and whether the profiles send guests to your own site.',
-    notYet: 'TikTok. Replies to comments and messages. Followers against your comp set.' },
+    covers: 'Whether the hotel has Facebook and Instagram profiles, whether Instagram is posted to regularly, how its following compares with your comp set’s, and whether the profiles send guests to your own site. TikTok is shown without a grade.',
+    notYet: 'Replies to comments and messages.' },
   { key: 'speed', name: 'Page speed', short: 'Speed', weight: 4,
     covers: 'A lab test of your home page on a phone and on a desktop, and what Chrome measured for real visitors when there are enough of them.',
     notYet: 'Pages other than the home page.' },
@@ -83,6 +87,9 @@ export const MIN_COVERAGE = 0.6;
 /** A part worth this many points or more that went mostly unread makes the grade a partial one. */
 export const BIG_PART = 10;
 
+/** The fewest hotels in the comp set whose Instagram following has to be known before we compare one with it. */
+const MIN_FOLLOWED = 3;
+
 /** For a check that looks for English words, on a page written in another language. */
 const OTHER_LANGUAGE = 'Your home page isn’t in English, and this check looks for English words, so we couldn’t tell. Not scored.';
 
@@ -100,7 +107,6 @@ const likeName = (a, b) => {
   const [short, long] = x.length <= y.length ? [x, y] : [y, x];
   return short.length >= 2 && short.every((w) => long.includes(w));
 };
-const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const n0 = (n) => Number(n).toLocaleString('en-US');
 /** "1 review", "1,204 reviews". */
 const nOf = (n, one) => `${n0(n)} ${one}${Number(n) === 1 ? '' : 's'}`;
@@ -204,7 +210,7 @@ export function compSet(audit, live = null) {
 // ---------- rate parity ----------
 
 /** The channels parity is judged against: the major OTAs. Everything else that undercuts is rate leakage. */
-export const PARITY_CHANNELS = ['Booking.com', 'Expedia', 'Priceline'];
+export const PARITY_CHANNELS = parityChannels('US');
 export const PARITY_TOL = 0.01;
 // Losses up to this size are common across the industry (promotions, packages, OTA discounts). They still
 // cost points, at half weight; a loss beyond it counts in full.
@@ -218,7 +224,7 @@ export const parityPenalty = (c) => (c.status !== 'ota-cheaper' ? 0 : -c.diff <=
 // Metasearch sites show other sellers' prices; they don't sell rooms, so they're never counted as leakage.
 const METASEARCH = ['KAYAK', 'momondo', 'trivago', 'Tripadvisor', 'Wego', 'goseek', 'Hotelscombined', 'Skyscanner'];
 // "Expedia.com" and "Expedia" are the same channel; "Hotels.com" stays Hotels.com.
-const chanKey = (x) => norm(x).replace(/\b(com|net|ca|co|uk|deals)\b/g, '').replace(/ /g, '');
+const chanKey = (x) => norm(x).replace(/\b(com|net|ca|co|uk|au|nz|ie|deals)\b/g, '').replace(/ /g, '');
 /** The hotel's own rate among one night's: the one Google marks official, or one sold under the hotel's own name. */
 export const ownRate = (rates, names = []) => rates.find((r) => r.official) ?? rates.find((r) => names.some((n) => sameName(r.source, n))) ?? null;
 const NO_SITE = 'We couldn’t read your website this scan.';
@@ -246,7 +252,7 @@ function sameRoom(a, b) {
 }
 /**
  * One channel on one night against your own site. status is one of:
- *   in              within 1% (or $2) of your rate: in parity
+ *   in              within 1% (or two dollars, pounds or euros) of your rate: in parity
  *   ota-cheaper     the OTA sells below your own site: the only state that breaks parity
  *   direct-cheaper  your own site is cheaper: favourable to you, and still not "in parity"
  *   not-comparable  a gap we can't trust: taxes counted on one side only, a gap too wide to be the same room,
@@ -282,7 +288,7 @@ export function parityRow(channel, n) {
   const taxBasis = pre ? 'before-tax' : 'shown';
   const row = { channel, listed: true, rate: theirs, direct: mine, diff, room, basis, taxBasis, per, nights, night: n.night };
   if (Math.abs(theirs - mine) < 2 || Math.abs(diff) <= PARITY_TOL) return { ...row, status: 'in' };
-  // One side may show taxes and the other not: a gap of 8 to 20% is about the size of US hotel taxes.
+  // One side may show taxes and the other not: a gap of 8 to 20% is about the size of hotel taxes and VAT.
   const oneSidedTax = !pre && (a.beforeTax > 0) !== (b.beforeTax > 0);
   if (oneSidedTax && Math.abs(diff) >= 0.08 && Math.abs(diff) <= 0.2) return { ...row, status: 'not-comparable', why: 'tax' };
   // Without a room match, a gap over 25% is more likely a different room or package than a different price.
@@ -292,12 +298,12 @@ export function parityRow(channel, n) {
 }
 const joinNames = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 /** Rates before taxes and fees aren't the ones Google shows first, so the sentence says so: once when every row is on that basis. */
-const parityLines = (rows) => {
+const parityLines = (rows, money) => {
   const pre = (c) => c.taxBasis === 'before-tax';
   const all = rows.every(pre);
-  return rows.map((c, i) => `${pre(c) && (!all || i === 0) ? 'Before taxes and fees, ' : ''}${parityLine(c)}`).join(' ');
+  return rows.map((c, i) => `${pre(c) && (!all || i === 0) ? 'Before taxes and fees, ' : ''}${parityLine(c, money)}`).join(' ');
 };
-const parityLine = (c) => `${c.channel} was ${Math.round(-c.diff * 100)}% below your site${c.night ? ` ${c.per === 'stay' ? `for ${c.nights} nights from` : 'on'} ${niceDay(c.night)}` : ''}: ${usd(c.rate)} against your ${usd(c.direct)}${c.room ? ` for the ${c.room}` : ''}.`;
+const parityLine = (c, money) => `${c.channel} was ${Math.round(-c.diff * 100)}% below your site${c.night ? ` ${c.per === 'stay' ? `for ${c.nights} nights from` : 'on'} ${niceDay(c.night)}` : ''}: ${money(c.rate)} against your ${money(c.direct)}${c.room ? ` for the ${c.room}` : ''}.`;
 
 /**
  * @param audit  One scan from the grading API.
@@ -308,6 +314,9 @@ const parityLine = (c) => `${c.channel} was ${Math.round(-c.diff * 100)}% below 
  */
 export function assess(audit, crawl = null, live = null) {
   const px = live?.prices?.ok && (live.prices.nights ?? []).some((n) => n.ok && n.rates?.length >= 1) ? live.prices : null;
+  // What the rates are in: our own reading says; the grading API reads dollars.
+  const currency = px?.currency ?? 'USD', money = moneyIn(currency);
+  const locale = localeOf(audit.state), channels = parityChannels(locale.code);
   const web = crawl && crawl.ok ? crawl : null;
   // A page built in the browser by script reads as nearly empty, so "not found" there means "couldn't read".
   const webSolid = !!web && web.rendered !== 'script';
@@ -365,6 +374,11 @@ export function assess(audit, crawl = null, live = null) {
       add(fn, { id, label: def.label, max: 0, earned: null, status: 'na', observed: `Run by ${flag.parent} on ${flag.site}, which the hotel doesn’t control. Not graded.`, source: '', when: extra.when ?? when, brandRun: true, ...about, owner: 'brand' });
       return;
     }
+    // Shown, never graded: what we saw, with no points and no part in coverage. `extra.seen` is false when we saw nothing.
+    if (def.shownOnly) {
+      add(fn, { id, label: def.label, max: 0, earned: null, status: 'na', observed, source, when: extra.when ?? when, shownOnly: true, seen: extra.seen !== false, differs: !!extra.differs, ...about });
+      return;
+    }
     const status = extra.status ?? (earned == null ? 'unknown' : earned >= 0.85 ? 'pass' : earned >= 0.5 ? 'partial' : 'fail');
     // Doesn't apply to this hotel: no points, so it can't lower coverage either.
     add(fn, { id, label: def.label, max: status === 'na' ? 0 : def.points, earned: earned == null ? null : Math.max(0, Math.min(1, earned)), status, observed, source, when: extra.when ?? when, note: extra.note, ...(def.deducts ? { deducts: def.deducts } : {}), ...about });
@@ -419,8 +433,19 @@ export function assess(audit, crawl = null, live = null) {
       web.viewport ? 1 : webSolid ? 0 : null,
       web.viewport ? 'The page declares a mobile layout.' : !webSolid ? 'Your home page is built by script, so we couldn’t tell whether it declares a mobile layout. Not scored.' : 'The page doesn’t declare a mobile layout, so phones may show the desktop page shrunk down.',
       'Our crawl of your home page', { when: web.fetchedAt });
+    // What that first page tells a guest. Many engines draw it by script, and then we see next to nothing, so this says
+    // what is there and never what is missing.
+    const shows = fs?.ok && !fsBare ? fs.shows ?? null : null;
+    const told = shows ? [shows.dates && 'dates to pick', shows.rooms && 'room types', shows.prices && 'prices', shows.fees && 'taxes or fees', shows.cancel && 'cancellation terms'].filter(Boolean) : [];
+    const opensOnHotel = shows ? namedIn(fs.heads, audit.hotelName, `${audit.city ?? ''} ${audit.state ?? ''}`) === true : false;
+    const handOff = fs?.ok && !fsBare && !fs.own && fs.finalHost ? ` The guest leaves ${hostOf(web.finalUrl)} for ${fs.finalHost} to get there${fs.https === false ? ', on a page without a secure connection' : ''}.` : '';
     check('booking', 'journey', null,
-      'We open the first page of the booking engine and stop. We never enter guest details or make a booking.', '');
+      (told.length ? `The first page of your booking engine shows ${joinNames(told)}${opensOnHotel ? ', under your hotel’s name' : ''}.${handOff}`
+        : fs?.ok && !fsBare ? `The first page of your booking engine opened, but ${fs.readable ? 'we couldn’t tell from it what a guest sees' : 'most of it is drawn by script, so we couldn’t read what it shows'}.${handOff}`
+          : fs?.blocked ? 'The booking engine turned our automated visit away, so we couldn’t read its first page.'
+            : 'We had no booking page to read.')
+      + (told.length ? ' We stop there: we never enter guest details or start a booking.' : ''),
+      'Our visit to the first page of your booking engine', { when: web.fetchedAt, seen: told.length > 0 });
   } else {
     check('booking', 'engine',
       links ? (links.main ? 1 : 0) : null,
@@ -436,9 +461,9 @@ export function assess(audit, crawl = null, live = null) {
       'Crawl of your home page', { when: links?.checked_at });
     check('booking', 'first-step', null, 'We couldn’t read your website this scan, so we had no booking link to open.', '');
     check('booking', 'mobile-ready', null, noSite, '');
-    check('booking', 'journey', null,
-      'We don’t step through the booking engine yet, and we never make a booking to test one.', '');
+    check('booking', 'journey', null, 'We couldn’t read your website this scan, so we had no booking page to open.', '', { seen: false });
   }
+  check('booking', 'checkout', null, 'We stop at the first page of the booking engine. We never enter guest details or start a booking.', '');
 
   // --- Rates and offer (20) ---
   // One night's rates, read the same way whichever collector supplied them.
@@ -470,12 +495,12 @@ export function assess(audit, crawl = null, live = null) {
   const dOff = dNights.filter((n) => !n.direct);
   const dDays = (list) => joinNames(list.map((n) => (n.night ? niceDay(n.night) : 'the sampled night')));
   check('rates', 'direct-listed',
-    // Missing on every date we tried still isn't proof of a fault: two dates are a small sample, and the hotel may
-    // have been closed or restricted on both.
-    dNights.length ? (dOff.length === 0 ? 1 : dOn.length ? 0.75 : 0.4) : null,
+    // Missing on every date we tried still isn't proof of a fault: three dates are a small sample, and the hotel may
+    // have been closed or restricted on all of them. Missing on most of them is a stronger sign than missing on one.
+    dNights.length ? (dOff.length === 0 ? 1 : !dOn.length ? 0.4 : dOff.length > dOn.length ? 0.6 : 0.75) : null,
     !dNights.length ? 'Too few rates to tell.'
-      : dOff.length === 0 ? `Your official site is listed ${joinNames(dOn.map((n) => `at ${usd(n.direct.rate)}${n.nights > 1 ? ` a night for ${n.nights} nights from` : ' on'} ${dDays([n])}`))}${dOn.every((n) => n.direct.beforeTax > 0 && n.direct.beforeTax < n.direct.rate) ? ', with taxes and fees' : ''}.`
-        : dOn.length ? `Your official site was listed on ${dDays(dOn)} but not on ${dDays(dOff)}. On a single date that is usually availability: sold out on your own engine, a minimum stay, or a rate closed for that date.`
+      : dOff.length === 0 ? `Your official site is listed ${joinNames(dOn.map((n) => `at ${money(n.direct.rate)}${n.nights > 1 ? ` a night for ${n.nights} nights from` : ' on'} ${dDays([n])}`))}${dOn.every((n) => n.direct.beforeTax > 0 && n.direct.beforeTax < n.direct.rate) ? ', with taxes and fees' : ''}.`
+        : dOn.length ? `Your official site was listed on ${dDays(dOn)} but not on ${dDays(dOff)}. ${dOff.length > 1 ? 'It can still be availability' : 'On a single date that is usually availability'}: sold out on your own engine, a minimum stay, or a rate closed for ${dOff.length > 1 ? 'those dates' : 'that date'}.`
           : `Other sites showed rates on ${dDays(dOff)}, and your official site wasn’t among them. Your own booking engine may be closed or restricted for ${dOff.length === 1 ? 'that date' : 'those dates'}, or your rates may not be reaching Google. We can’t tell which from outside.`,
     priceSrc, priceWhen);
   const cancelKnown = px ? rates.some((r) => r.freeCancel != null) : offer && offer.has_free_cancellation != null;
@@ -487,12 +512,12 @@ export function assess(audit, crawl = null, live = null) {
       : 'Not read this scan.',
     priceSrc, priceWhen);
   // Rate parity: the same room on the same night, your own site against the three major OTAs.
-  // A channel within 1% (and $2, for rounding) of your rate is in parity. Rooms are matched by name
+  // A channel within 1% (and two units of the currency, for rounding) of your rate is in parity. Rooms are matched by name
   // when Google lists them for both sites; otherwise each site's lowest rate is compared and says so.
   // A multi-night stay is shown as the whole stay when Google gave the total, so the table reads like the bill.
   const parityNights = nights.map((n) => {
     const stay = n.nights > 1 && n.direct?.total > 0;
-    return { night: n.night, kind: n.kind, nights: n.nights, per: stay ? 'stay' : 'night', direct: stay ? n.direct.total : n.direct?.rate ?? null, beforeTax: (stay ? n.direct.totalBeforeTax : n.direct?.beforeTax) ?? null, channels: PARITY_CHANNELS.map((c) => parityRow(c, n)) };
+    return { night: n.night, kind: n.kind, nights: n.nights, per: stay ? 'stay' : 'night', direct: stay ? n.direct.total : n.direct?.rate ?? null, beforeTax: (stay ? n.direct.totalBeforeTax : n.direct?.beforeTax) ?? null, channels: channels.map((c) => parityRow(c, n)) };
   });
   // Scored: rows where both sides were priced and the gap can be trusted. Everything else is shown, not scored.
   const pRows = parityNights.flatMap((n) => n.channels.filter((c) => ['in', 'ota-cheaper', 'direct-cheaper'].includes(c.status)));
@@ -510,15 +535,47 @@ export function assess(audit, crawl = null, live = null) {
       ? (!nights.some((n) => n.rates.length) ? 'No rates came back this scan, so there was nothing to compare.'
         : !nights.some((n) => n.direct) ? 'Your own site didn’t show a rate, so there was nothing to check the OTAs against.'
         : pUnsure.length ? `Rates were found but couldn’t be compared fairly, so parity isn’t scored.${pUnsureLine}`
-          : 'No stay showed both your own rate and one from Booking.com, Expedia or Priceline, so parity couldn’t be checked.')
+          : 'No stay showed both your own rate and one from ' + joinNames(channels).replace(' and ', ' or ') + ', so parity couldn’t be checked.')
       : pBroken.length
-        ? `Parity losses on ${pBroken.length} of ${pRows.length} channel checks: an OTA sold below your own site. ${parityLines(pBroken.slice(0, 3))}${pUnsureLine}`
+        ? `Parity losses on ${pBroken.length} of ${pRows.length} channel checks: an OTA sold below your own site. ${parityLines(pBroken.slice(0, 3), money)}${pUnsureLine}`
         : pCheaper.length
           ? `No parity losses. Parity wins on ${pCheaper.length} of ${pRows.length} channel checks: your own site was lower than ${pNames(pCheaper)}, which favours direct booking${pCheaper.length < pRows.length ? '; the rest met your rate within 1%' : ''}.${pRoomBasis ? '' : ' Lowest rate on each site; Google didn’t list rooms on both sides to match.'}${pUnsureLine}`
           : `${pNames(pRows)} met your own rate within 1% on every night we checked: in parity${pRoomBasis ? '' : ' (lowest rate on each site; Google didn’t list rooms on both sides to match)'}.${pUnsureLine}`,
     `${priceSrc}, ${pRoomBasis ? 'same room where listed' : 'lowest rate per site'}`, priceWhen);
+  // Cancellation terms, and how much of each price is taxes and fees: your site against the same three OTAs. Google
+  // gives these for some sellers and not others, and leaving one out says nothing about it, so a difference is only
+  // called when both sides gave a figure. Shown, never graded.
+  const termsOf = (r) => ({
+    free: r.sellerCancel ?? null, by: r.sellerCancel === true ? r.freeCancelBy ?? '' : '',
+    // Taxes and fees as a share of the price before them. Null when only one of the two figures came back.
+    fees: r.beforeTax > 0 && r.rate > r.beforeTax ? (r.rate - r.beforeTax) / r.beforeTax : null,
+  });
+  // The hour differs by site for the same day, and midnight at the start of a day is the end of the one before.
+  const dayPart = (by) => { const t = Date.parse(`${by.split(',')[0]} 2028 UTC`); return Number.isNaN(t) ? by : t - (/\b(12:00\s*AM|0?0:00)\b/i.test(by) ? 864e5 : 0); };
+  const termNights = px ? nights.filter((n) => n.direct).map((n) => {
+    const own = termsOf(n.direct);
+    const sellers = channels.map((channel) => {
+      const r = n.others.find((x) => chanKey(x.source) === chanKey(channel));
+      if (!r) return { channel, listed: false, free: null, by: '', fees: null, differs: [] };
+      const t = termsOf(r);
+      return { channel, listed: true, ...t, differs: [
+        own.free != null && t.free != null && own.free !== t.free ? 'cancel' : own.by && t.by && dayPart(own.by) !== dayPart(t.by) ? 'deadline' : '',
+        own.fees != null && t.fees != null && Math.abs(own.fees - t.fees) > 0.03 ? 'fees' : '',
+      ].filter(Boolean) };
+    });
+    return { night: n.night, kind: n.kind, nights: n.nights, own, channels: sellers };
+  }) : [];
+  const termPairs = termNights.flatMap((n) => n.channels.filter((c) => c.listed && ((n.own.free != null && c.free != null) || (n.own.fees != null && c.fees != null))).map((c) => ({ ...c, own: n.own, night: n.night })));
+  const termOff = termPairs.filter((c) => c.differs.length);
+  const cancelSaid = (t) => (t.free ? `free cancellation${t.by ? ` until ${t.by}` : ''}` : 'no free cancellation');
+  const feeShare = (x) => `${Math.round(x * 100)}%`;
+  const termLine = (c) => `${niceDay(c.night)}: ${c.differs.map((d) => (d === 'fees' ? `taxes and fees add ${feeShare(c.own.fees)} on your site and ${feeShare(c.fees)} on ${c.channel}` : `your site shows ${cancelSaid(c.own)}, ${c.channel} ${cancelSaid(c)}`)).join('; ')}.`;
+  const bothCancel = termPairs.some((c) => c.own.free != null && c.free != null), bothFees = termPairs.some((c) => c.own.fees != null && c.fees != null);
   check('rates', 'terms', null,
-    'We compare the nightly rate. Mandatory fees and cancellation terms on each channel aren’t matched yet.', '');
+    !px ? 'Not read this scan.' : !termPairs.length ? (termNights.length ? 'Google didn’t give cancellation terms or fees for both your site and an OTA on any stay, so there was nothing to compare.' : 'Your own site showed no rate, so there were no terms of yours to compare.')
+      : termOff.length ? `${termOff.slice(0, 2).map(termLine).join(' ')}${termOff.length > 2 ? ` ${nOf(termOff.length - 2, 'more difference')} in the table.` : ''}`
+        : `${bothCancel && bothFees ? 'Cancellation terms and taxes and fees' : bothCancel ? 'Cancellation terms' : 'Taxes and fees'} matched ${pNames(termPairs)} wherever Google gave both.${bothFees ? '' : ' It didn’t give fees for both sides.'}${bothCancel ? '' : ' It didn’t give cancellation terms for both sides.'}`,
+    priceSrc, { ...priceWhen, seen: termPairs.length > 0, differs: termOff.length > 0 });
   // Rate leakage: other sites (smaller OTAs, wholesalers, resellers) selling below your own rate.
   // A known problem across the industry. Shown and flagged, never scored.
   const leakage = (() => {
@@ -526,11 +583,11 @@ export function assess(audit, crawl = null, live = null) {
     for (const n of nights) {
       if (!n.direct) continue;
       for (const r of n.others) {
-        if ([...PARITY_CHANNELS, ...METASEARCH].some((c) => chanKey(c) === chanKey(r.source))) continue;
+        if ([...channels, ...METASEARCH].some((c) => chanKey(c) === chanKey(r.source))) continue;
         const diff = (r.rate - n.direct.rate) / n.direct.rate;
         if (diff >= -PARITY_TOL || n.direct.rate - r.rate < 2) continue;
         // Taxes shown on one side only make a site look cheaper than it is. When both give a price before tax, that
-        // has to be lower too. When only one does, a gap the size of US hotel taxes proves nothing.
+        // has to be lower too. When only one does, a gap the size of hotel taxes or VAT proves nothing.
         const theirs = r.beforeTax > 0, ours = n.direct.beforeTax > 0;
         if (theirs && ours ? r.beforeTax >= n.direct.beforeTax * (1 - PARITY_TOL) : theirs !== ours && diff >= -0.2) continue;
         const k = chanKey(r.source);
@@ -740,8 +797,30 @@ export function assess(audit, crawl = null, live = null) {
       : platforms ? 'No Tripadvisor listing was matched to this hotel.'
         : lh ? 'Your Google hotel listing shows no Tripadvisor rating. That isn’t proof there is no listing, so this isn’t scored.' : 'Not read this scan.',
     ta?.ours ? 'Google hotel listing' : 'Tripadvisor');
+  // The basics, side by side. A site's markup can describe a sister hotel, so it only counts when its name isn't another's.
+  const inMarkup = web?.schema?.lodging ?? null;
+  const townState = `${audit.city ?? ''} ${audit.state ?? ''}`;
+  const siteFacts = inMarkup && !(inMarkup.name && namedIn(inMarkup.name, audit.hotelName, townState) === false) ? inMarkup : null;
+  const taPage = live?.tripadvisor?.ok && live.tripadvisor.found ? live.tripadvisor : null;
+  const sitePhones = [siteFacts?.telephone, ...(tapToCall.length < 4 ? tapToCall : [])].filter((p) => digits(p).length > 7);
+  const facts = compareListings([
+    lh && { source: 'Google hotel listing', name: lh.name, address: lh.address, phone: lh.phone, checkIn: lh.checkIn, checkOut: lh.checkOut },
+    mp && { source: 'Google Maps', name: mp.name, address: mp.address, phone: mp.phone },
+    web && { source: 'Your website', name: siteFacts?.name, address: siteFacts?.address, phones: sitePhones, checkIn: siteFacts?.checkIn, checkOut: siteFacts?.checkOut },
+    taPage && { source: 'Tripadvisor', name: taPage.name, address: taPage.address, phone: taPage.phone },
+  ], townState);
+  const factsOff = facts.filter((r) => r.state === 'differs');
+  const factsSame = facts.filter((r) => r.state === 'same');
+  const factSources = [...new Set(facts.flatMap((r) => r.values.map((v) => v.source)))];
+  const placeWord = (x) => ({ 'Your website': 'your website', 'Google hotel listing': 'your Google hotel listing' }[x] ?? x);
+  const factWord = { name: 'name', address: 'address', phone: 'phone number', checkIn: 'check-in time', checkOut: 'check-out time' };
   check('profiles', 'accuracy', null,
-    'We confirm the listings exist. We don’t compare their details against your site yet. Apple Maps, Bing and ChatGPT business profiles aren’t read yet.', '');
+    factsOff.length ? `${factsOff.map((r) => `Your ${factWord[r.key]} isn’t the same everywhere: ${joinNames([...new Set(r.values.map((v) => v.as))].map((value) => `${value} on ${joinNames(r.values.filter((v) => v.as === value).map((v) => placeWord(v.source)))}`))}.`).join(' ')}${factsOff.some((r) => r.key === 'phone') ? ' A call-tracking line is a fair reason for a phone number to differ.' : ''}`
+      : factsSame.length ? `Your ${joinNames(factsSame.map((r) => factWord[r.key]))} ${factsSame.length === 1 ? 'agrees' : 'agree'} wherever we saw ${factsSame.length === 1 ? 'it' : 'them'}: ${joinNames(factSources.map(placeWord))}.`
+        : 'We didn’t get the same detail from two places this scan, so there was nothing to compare.',
+    'Google, your website and Tripadvisor', { when: lh ? px?.fetchedAt ?? live?.prices?.fetchedAt : live?.gbp?.checkedAt, seen: factsOff.length + factsSame.length > 0, differs: factsOff.length > 0 });
+  check('profiles', 'details', null,
+    'We don’t compare room, amenity or policy details between listings yet. Apple Maps, Bing and ChatGPT business profiles aren’t read yet.', '');
 
   // --- Photos and media (10) ---
   // Google listing (15), the photo read (coverage 30, quality 25, site images 10), and our crawl of the site (count 5, file age 5, video 10).
@@ -938,6 +1017,42 @@ export function assess(audit, crawl = null, live = null) {
         fbp?.followers != null ? `Facebook has ${nOf(fbp.followers, 'follower')}.` : ''].filter(Boolean).join(' '),
     'Instagram and Facebook, read by our scanner', { when: soc?.checkedAt });
 
+  // Followers against the comp set. A big number on its own says little: a 40-room inn isn't a 900-room resort. So the
+  // yardstick is the middle of the hotels guests compare it with, and only accounts that carry the hotel's own name count,
+  // because a chain's account has followers from everywhere.
+  const itsOwn = (name, username, hotel) => looksLikeHotel(`${name} ${username}`, hotel) === true || namedIn(name, hotel, `${audit.city ?? ''} ${audit.state ?? ''}`) === true;
+  const ownIg = igp && igp.followers != null && itsOwn(igp.name, igp.username, audit.hotelName) ? igp : null;
+  const setOf = compSet(audit, live)?.top_competitors ?? [];
+  const peers = (live?.peers?.ok ? live.peers.hotels ?? [] : [])
+    .filter((h) => h.followers != null && setOf.some((r) => (r.token && r.token === h.token) || sameName(r.name, h.name)))
+    .filter((h) => itsOwn(h.profileName, h.username, h.name) && lower(h.username) !== lower(igp?.username ?? ''))
+    .filter((h, i, all) => all.findIndex((x) => x.username === h.username) === i)
+    .sort((x, y) => y.followers - x.followers);
+  const midFollowers = peers.length ? (peers.length % 2 ? peers[(peers.length - 1) / 2].followers : (peers[peers.length / 2 - 1].followers + peers[peers.length / 2].followers) / 2) : null;
+  const canRank = !!ownIg && peers.length >= MIN_FOLLOWED && midFollowers > 0;
+  const followRank = canRank ? 1 + peers.filter((h) => h.followers > ownIg.followers).length : null;
+  check('social', 'followers',
+    canRank ? scale(ownIg.followers / midFollowers, [[0.1, 0], [0.5, 0.6], [1, 1]]) : null,
+    canRank ? `@${ownIg.username} has ${nOf(ownIg.followers, 'follower')}, ${ordinal(followRank)} of the ${peers.length + 1} accounts we could compare. The middle of the other ${peers.length} is ${n0(Math.round(midFollowers))}.`
+      : igp && igp.followers != null && !ownIg ? `We couldn’t confirm that @${igp.username} is this hotel’s own account and not a group’s, so its followers aren’t compared.`
+        : !ownIg ? 'We couldn’t read your Instagram followers this scan.'
+          : !setOf.length ? 'There’s no comp set to compare your following with.'
+          : !live?.peers?.ok ? 'The hotels in your comp set weren’t read this scan.'
+            : peers.length >= MIN_FOLLOWED ? 'The accounts we could read in your comp set have no followers, so there’s nothing to compare with.'
+            : `We could read an Instagram following for ${peers.length ? `only ${peers.length}` : 'none'} of the hotels in your comp set, too few to compare. Not scored.`,
+    'Instagram, read by our scanner', { when: live?.peers?.checkedAt ?? igp?.checkedAt, ...(!canRank && ((ownIg && (live?.peers?.ok || !setOf.length)) || (igp && !ownIg)) ? { status: 'na' } : {}) });
+  // TikTok: whether there is an account, and what it holds. Many hotels do well without one, so it's shown and never graded.
+  // Found in a search instead of linked from the hotel's site, it also has to carry the hotel's name.
+  const ttp = soc?.tiktok && (linked.tiktok || itsOwn(soc.tiktok.name, soc.tiktok.username, audit.hotelName)) ? soc.tiktok : null;
+  const ttHandle = ttp?.username || String(linked.tiktok?.handle ?? '').replace(/^@/, '') || (soc?.tiktok ? '' : profileIn(bs?.results, 'tiktok.com', about)?.handle) || '';
+  const ttDays = ttp?.lastPost ? Math.floor(((Date.parse(ttp.checkedAt ?? soc.checkedAt) || Date.now()) - Date.parse(ttp.lastPost)) / 864e5) : null;
+  check('social', 'tiktok', null,
+    ttp ? (ttp.private ? `@${ttp.username} is private, so guests can’t see it.`
+      : `@${ttp.username}${ttp.followers != null ? ` has ${nOf(ttp.followers, 'follower')}` : ' is on TikTok'}${ttp.videos != null ? ` and ${nOf(ttp.videos, 'video')}` : ''}.${ttp.lastPost ? ` The newest we saw is from ${niceDay(ttp.lastPost)}${ttDays > 180 ? ', more than six months ago' : ''}.` : ''}`)
+      : ttHandle ? `There is an account at @${ttHandle}. We couldn’t read it this scan.`
+        : looked ? `We saw no TikTok account ${looked}. Plenty of hotels do well without one.` : 'Not searched this scan.',
+    'TikTok, read by our scanner', { when: ttp?.checkedAt ?? soc?.checkedAt, seen: !!ttHandle || !!looked });
+
   // --- Guest communication (2) ---
   if (web) {
     const c = web.contact;
@@ -1046,7 +1161,7 @@ export function assess(audit, crawl = null, live = null) {
   const confidence = {
     level: !graded || doubt ? 'Low' : coverage >= 0.85 && !gaps.length ? 'High' : coverage >= 0.7 ? 'Medium' : 'Low',
     why: doubt ? 'The rates may belong to a different hotel’s listing.'
-      : `We read ${Math.round(coverage * 100)}% of the assessment${gaps.length ? `, but not ${joinNames(gaps.map((g) => lower(FUNCTIONS.find((f) => f.key === g.key).short)))}` : ''}.${stays ? ` Rates come from ${stays === 1 ? 'one sampled stay' : stays === 2 ? 'two sampled stays' : `${stays} sampled stays`}.` : ''}${noParity}`,
+      : `We read ${Math.round(coverage * 100)}% of the assessment${gaps.length ? `, but not ${joinNames(gaps.map((g) => lower(FUNCTIONS.find((f) => f.key === g.key).short)))}` : ''}.${stays ? ` Rates come from ${stays === 1 ? 'one sampled stay' : stays <= 4 ? `${NUMS[stays]} sampled stays` : `${stays} sampled stays`}.` : ''}${noParity}`,
   };
   const identity = {
     name: audit.hotelName,
@@ -1074,7 +1189,7 @@ export function assess(audit, crawl = null, live = null) {
   // rate Google shows for each hotel, which is often a reseller's, for every hotel alike.
   const area = px?.area?.checkIn === night ? (px.area.hotels ?? []).filter((h) => h.rate > 0) : [];
   const rivalQuotes = live?.rivals?.ok && live.rivals.checkIn === night ? live.rivals.hotels.filter((h) => h.rate != null) : [];
-  const ownBest = direct ?? nights[0]?.rates.find((r) => PARITY_CHANNELS.some((c) => chanKey(c) === chanKey(r.source))) ?? null;
+  const ownBest = direct ?? nights[0]?.rates.find((r) => channels.some((c) => chanKey(c) === chanKey(r.source))) ?? null;
   const ownRates = rivalQuotes.length >= 2 && ownBest != null;
   const rivalOwn = (name) => rivalQuotes.find((h) => h.name === name) ?? rivalQuotes.find((h) => sameName(h.name, name)) ?? null;
   const areaRate = (name) => (live?.prices?.area?.checkIn ?? night) !== night ? null : rivals.find((r) => r.name === name)?.rate ?? area.find((h) => sameName(h.name, name))?.rate ?? area.find((h) => likeName(h.name, name))?.rate ?? null;
@@ -1106,11 +1221,11 @@ export function assess(audit, crawl = null, live = null) {
   const areaLower = areaLow != null ? areaRates.filter((r) => r < areaLow).length : 0;
   const priceLine = ownLow == null ? ''
     : priced.length >= 2 && ownRates && ownBest !== direct
-      ? ` Your own site’s rate didn’t show for that night, so there is no like-for-like price comparison. ${ownBest.source} showed you at ${usd(ownLow)}; the ${priced.length} hotels we could price showed ${pricedAt[0] === pricedAt.at(-1) ? usd(pricedAt[0]) : `${usd(pricedAt[0])} to ${usd(pricedAt.at(-1))}`}.`
+      ? ` Your own site’s rate didn’t show for that night, so there is no like-for-like price comparison. ${ownBest.source} showed you at ${money(ownLow)}; the ${priced.length} hotels we could price showed ${pricedAt[0] === pricedAt.at(-1) ? money(pricedAt[0]) : `${money(pricedAt[0])} to ${money(pricedAt.at(-1))}`}.`
     : priced.length >= 2
-      ? ` On price for that night, ${pricedLower === 0 ? `none of the ${priced.length} we could price ${ownRates ? 'was below' : 'showed a lower rate than'} your ${usd(ownLow)}` : `${pricedLower === priced.length ? `all ${priced.length}` : `${pricedLower} of the ${priced.length}`} we could price ${ownRates ? 'sold for less than' : 'showed a lower rate than'} your ${usd(ownLow)}`}${ownRates ? (allDirect ? ', comparing each hotel’s own rate' : '. That compares the rate on each hotel’s own site, or on a major OTA where its site isn’t listed') : ''}.`
+      ? ` On price for that night, ${pricedLower === 0 ? `none of the ${priced.length} we could price ${ownRates ? 'was below' : 'showed a lower rate than'} your ${money(ownLow)}` : `${pricedLower === priced.length ? `all ${priced.length}` : `${pricedLower} of the ${priced.length}`} we could price ${ownRates ? 'sold for less than' : 'showed a lower rate than'} your ${money(ownLow)}`}${ownRates ? (allDirect ? ', comparing each hotel’s own rate' : '. That compares the rate on each hotel’s own site, or on a major OTA where its site isn’t listed') : ''}.`
       : areaMedian != null && areaLow != null
-        ? ` On price, the lowest rate shown for you on ${niceDay(night)} was ${usd(areaLow)}; ${areaLower} of ${areaRates.length} hotels Google lists near you showed less. Those aren’t matched for class or room, so read it as context.`
+        ? ` On price, the lowest rate shown for you on ${niceDay(night)} was ${money(areaLow)}; ${areaLower} of ${areaRates.length} hotels Google lists near you showed less. Those aren’t matched for class or room, so read it as context.`
         : '';
   const ranked = comp?.ours && comp.rating_rank && comp.total_in_set;
   const better = ranked ? comp.rating_rank - 1 : rivals.filter((r) => r.rating != null && gRating != null && r.rating > gRating).length;
@@ -1161,7 +1276,7 @@ export function assess(audit, crawl = null, live = null) {
       id: 'parity', type: sure ? 'fix' : 'investigate', fn: 'rates', points: stake('rates.parity') * (sure ? 1 : 0.7),
       title: `Bring ${joinNames(chans)} back into rate parity`,
       next: `Compare the same room on ${worst.channel} and your site for ${worst.night ? niceDay(worst.night) : 'the sampled night'}, then check the rate rules in your channel manager.`,
-      evidence: `${parityLines(pBroken.slice(0, 3))}${pBroken.some((c) => c.basis !== 'room') ? ' Where Google didn’t list rooms, we compared the lowest rate on each site.' : ''}`,
+      evidence: `${parityLines(pBroken.slice(0, 3), money)}${pBroken.some((c) => c.basis !== 'room') ? ' Where Google didn’t list rooms, we compared the lowest rate on each site.' : ''}`,
       why: `A guest comparing prices on Google sees ${worst.channel} below your own site for the same night.`,
       outcome: `${joinNames(chans)} ${chans.length > 1 ? 'show' : 'shows'} the same rate as your own site for the same room and dates, within 1%.`,
       owner: 'Revenue manager, with your channel manager', effort: 'Low to check', confidence: sure ? 'Likely' : 'Needs checking',
@@ -1174,7 +1289,7 @@ export function assess(audit, crawl = null, live = null) {
       id: 'leakage', graded: false, type: 'investigate', fn: 'rates', points: 0.2 + 0.3 * Math.min(1, -top.diff / 0.25),
       title: `Find out how ${top.source} sells your rooms below your own rate`,
       next: `Ask your wholesale partners which of them supplies ${top.source}.`,
-      evidence: `${leakage.length === 1 ? 'One site' : `${leakage.length} sites`} outside the major OTAs showed a rate below your own site. ${top.night ? `For ${niceDay(top.night)}: ` : ''}${leakage.filter((l) => l.night === top.night).slice(0, 4).map((l) => `${l.source} ${usd(l.rate)}`).join(', ')}, against your ${usd(top.direct)}. This is rate leakage. It isn’t part of your grade.`,
+      evidence: `${leakage.length === 1 ? 'One site' : `${leakage.length} sites`} outside the major OTAs showed a rate below your own site. ${top.night ? `For ${niceDay(top.night)}: ` : ''}${leakage.filter((l) => l.night === top.night).slice(0, 4).map((l) => `${l.source} ${money(l.rate)}`).join(', ')}, against your ${money(top.direct)}. This is rate leakage. It isn’t part of your grade.`,
       why: 'A lower price on a third-party site isn’t necessarily unauthorized. It can be an opaque, package, member or wholesale rate you agreed to. If it isn’t, it undercuts your own site where guests can see it.',
       outcome: 'You know which contract or package feeds those sites, and whether that price is meant to be public.',
       owner: 'Revenue manager', effort: 'Medium', confidence: 'Needs checking',
@@ -1437,7 +1552,7 @@ export function assess(audit, crawl = null, live = null) {
       '@type': 'Hotel',
       name: audit.hotelName,
       url,
-      address: { '@type': 'PostalAddress', streetAddress: 'FILL IN', addressLocality: audit.city || 'FILL IN', addressRegion: audit.state || 'FILL IN', postalCode: 'FILL IN', addressCountry: 'FILL IN' },
+      address: { '@type': 'PostalAddress', streetAddress: 'FILL IN', addressLocality: audit.city || 'FILL IN', addressRegion: regionOf(audit.state) || 'FILL IN', postalCode: 'FILL IN', addressCountry: locale.code === 'US' ? 'FILL IN' : locale.code },
       telephone: 'FILL IN',
       ...(gbp?.google_maps_url ? { hasMap: gbp.google_maps_url } : {}),
       checkinTime: 'FILL IN, e.g. 15:00',
@@ -1566,7 +1681,8 @@ export function assess(audit, crawl = null, live = null) {
     const MAJOR = ['Booking.com', 'Expedia', 'Hotels.com', 'Agoda', 'Priceline', 'Trip.com'];
     const META = ['Tripadvisor', 'KAYAK', 'trivago', 'momondo', 'Hotelscombined', 'Skyscanner'];
     const row = (name) => { const e = has(name); return { name, listed: !!e, nights: e?.nights ?? 0, low: e?.low ?? null }; };
-    const majors = MAJOR.map(row);
+    // Priceline barely sells outside North America, so its absence there is no finding.
+    const majors = MAJOR.filter((n) => n !== 'Priceline' || channels.includes(n) || has(n)).map(row);
     const metas = META.map(row);
     const named = new Set([...MAJOR, ...META].map((n) => has(n)).filter(Boolean));
     const others = [...seen.values()].filter((e) => !named.has(e)).map((e) => e.name);
@@ -1664,11 +1780,12 @@ export function assess(audit, crawl = null, live = null) {
     ours: !!px,
     nights: dNights.map((n) => ({ night: n.night, kind: n.kind, nights: n.nights, direct: n.direct, lowest: n.lowest, gap: n.gap, cheaper: n.cheaper, others: siteCount(n.others) })),
     rooms: px ? (px.nights.find((n) => n.ok)?.rooms ?? []) : [],
-    parity: { channels: PARITY_CHANNELS, tolerance: PARITY_TOL, nights: parityNights, compared: pRows.length, broken: pBroken.length, directCheaper: pCheaper.length, notComparable: pUnsure.length, roomMatched: pRoomBasis },
+    parity: { channels, tolerance: PARITY_TOL, nights: parityNights, compared: pRows.length, broken: pBroken.length, directCheaper: pCheaper.length, notComparable: pUnsure.length, roomMatched: pRoomBasis },
     leakage,
+    terms: termPairs.length ? { nights: termNights, differs: termOff.length } : null,
     // Your site, the three parity channels, then the cheapest of the rest, up to ten rows.
     rows: (() => {
-      const majors = others.filter((r) => PARITY_CHANNELS.some((c) => chanKey(c) === chanKey(r.source)));
+      const majors = others.filter((r) => channels.some((c) => chanKey(c) === chanKey(r.source)));
       const rest = others.filter((r) => !majors.includes(r));
       const keep = [...(direct ? [{ ...direct, mine: true }] : []), ...majors];
       return [...keep, ...rest.slice(0, Math.max(0, 10 - keep.length))].sort((a, b) => a.rate - b.rate);
@@ -1703,6 +1820,8 @@ export function assess(audit, crawl = null, live = null) {
 
   return {
     version: METHOD_VERSION,
+    /** What the rates in this report are in, and the hotel's country (two letters). */
+    currency, country: locale.code,
     scannedAt: when,
     /** True when our own website collector's reading was used. */
     siteRead: !!web,
@@ -1715,13 +1834,15 @@ export function assess(audit, crawl = null, live = null) {
     /** full, partial (a big part went mostly unread) or incomplete (not enough for a letter). */
     gradeState, gaps, confidence, summary, availability,
     coverage,
-    functions, priorities, strengths, identity, choice, example, ads, themes, voice, recent, visibility, listings, access, security, speed: speedView, prices, headline, media: mediaView,
+    functions, priorities, strengths, identity, choice, example, ads, themes, voice, recent, visibility, listings, access, security, speed: speedView, prices, headline, media: mediaView, facts,
+    followers: canRank ? { own: { username: ownIg.username, followers: ownIg.followers }, hotels: peers.map((h) => ({ name: h.name, username: h.username, followers: h.followers })), median: Math.round(midFollowers), rank: followRank } : null,
     ai: { samples, queries },
     counts: {
       checks: count((c) => c.status !== 'na'),
       observed: count((c) => c.earned != null),
       needWork: count((c) => (c.max > 0 || c.deducts) && c.earned != null && c.earned < 0.85),
       brandRun: count((c) => c.brandRun),
+      shownOnly: count((c) => c.shownOnly),
       notBuilt: count((c) => c.notBuilt),
     },
   };

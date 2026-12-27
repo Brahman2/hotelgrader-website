@@ -12,6 +12,8 @@
 // code works on localhost, Netlify previews and production.
 // Override the API host per environment with PUBLIC_HG_API in .env.
 
+import { placeOf } from '../../shared/locale.mjs';
+
 export const HG_API: string =
   (import.meta.env.PUBLIC_HG_API as string | undefined) ??
   'https://web-production-13e22.up.railway.app';
@@ -23,20 +25,8 @@ export interface HotelSuggestion {
   secondary_text: string;
 }
 
-/** "Stockton Street, San Francisco, CA, USA" -> { city: "San Francisco", state: "CA" } */
-export function parsePlace(s: HotelSuggestion): { city: string; state: string } {
-  const parts = (s.secondary_text || '').split(',').map((p) => p.trim()).filter(Boolean);
-  const country = parts[parts.length - 1] || '';
-  // US addresses end "..., City, ST, USA". Elsewhere they end "..., City, Country",
-  // so the country stands in for the state.
-  if (parts.length >= 3 && /^(USA|United States)$/i.test(country)) {
-    return { city: parts[parts.length - 3], state: parts[parts.length - 2] };
-  }
-  if (parts.length >= 2) {
-    return { city: parts[parts.length - 2], state: country };
-  }
-  return { city: s.secondary_text || '', state: '' };
-}
+/** "Stockton Street, San Francisco, CA, USA" -> { city: "San Francisco", state: "CA" }. Elsewhere the country is part of the state (shared/locale.mjs). */
+export const parsePlace = (s: HotelSuggestion): { city: string; state: string } => placeOf(s.secondary_text || '');
 
 /** Report card URL on this site for a selected hotel. */
 export function gradeUrl(hotel: string, city: string, state: string, pid = ''): string {
@@ -174,7 +164,7 @@ export interface OwnScan {
  */
 export async function fetchScan(hotel: string, city: string, state: string, signal?: AbortSignal, onProgress?: (scan: OwnScan) => void, pid = ''): Promise<OwnScan | null> {
   let last: OwnScan | null = null;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const res = await fetch('/api/scan', {
         method: 'POST',

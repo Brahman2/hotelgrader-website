@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { assess, MIN_COVERAGE, ofLow, type Assessment, type Check, type FunctionResult, type OwnerKey, type ParityRow, type Priority } from '../../shared/assess.mjs';
+import { assess, MIN_COVERAGE, ofLow, type Assessment, type Check, type FunctionResult, type OwnerKey, type ParityRow, type Priority, type Terms } from '../../shared/assess.mjs';
 import { OWNERS } from '../../shared/checks.mjs';
 import { fixKit, type Kit } from '../../shared/fixkit.mjs';
+import { moneyIn, parityChannels } from '../../shared/locale.mjs';
 import { facePhoto } from '../../shared/photos.mjs';
 import { gradeTone, type Audit } from '../lib/hg';
 import { askForAudit, loadUser, sendCorrection, sendFeedback, type Verdict } from '../lib/verify';
@@ -40,7 +41,6 @@ export function shareText(audit: Audit, a: Assessment): string {
     : `I just graded my hotel’s online presence on hotelgrader. It’s free and takes two minutes. What does yours get? ${SITE}`;
 }
 
-const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 // The API stamps scans in UTC without a zone marker; add it so the date is right locally.
 function day(stamp?: string | null): string {
@@ -322,6 +322,7 @@ function Notes({ kits }: { kits: Kit[] }) {
 const pos = (v: number, r: { low: number; high: number }) => Math.max(0, Math.min(99, ((v - r.low) / Math.max(1, r.high - r.low)) * 100));
 
 function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: MarketView }) {
+  const money = moneyIn(a.currency);
   const c = a.choice;
   // Best guest rating first, this hotel ahead of any it ties with, as its rank counts them. A hotel's place
   // in this list is also its number on the map and in the chart.
@@ -364,7 +365,7 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
                   <td className={`py-2 text-right num ${r.you ? 'font-semibold' : ''}`}>{r.rating != null ? r.rating.toFixed(1) : 'n/a'}</td>
                   <td className="py-2 text-right num text-ink-60 hidden sm:table-cell">{r.reviews != null ? r.reviews.toLocaleString('en-US') : 'n/a'}</td>
                   <td className="py-2 pl-2 pr-1 text-right num">
-                    {r.rate != null ? usd(r.rate) : <span className="text-ink-40">not read</span>}
+                    {r.rate != null ? money(r.rate) : <span className="text-ink-40">not read</span>}
                     {r.rate != null && r.rateNote && r.rateNote !== 'lowest shown' && <span className="block text-[11.5px] text-ink-40 font-normal">{r.rateNote}</span>}
                   </td>
                 </tr>
@@ -382,9 +383,9 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
                 <span className="absolute top-[-4px] h-[18px] w-[4px]" style={{ left: `${pos(c.area.own, c.area)}%`, background: 'var(--accent)' }} />
               </div>
               <div className="flex justify-between text-[12px] text-ink-60 mt-1.5 num">
-                <span>{usd(c.area.low)}</span>
-                <span>you {usd(c.area.own)} · middle of the range {usd(c.area.median)}</span>
-                <span>{usd(c.area.high)}</span>
+                <span>{money(c.area.low)}</span>
+                <span>you {money(c.area.own)} · middle of the range {money(c.area.median)}</span>
+                <span>{money(c.area.high)}</span>
               </div>
             </div>
           )}
@@ -421,46 +422,63 @@ function Choice({ a, audit, market }: { a: Assessment; audit: Audit; market: Mar
   );
 }
 
+/** What the kinds of stay are called in a table. */
+const KIND: Record<string, string> = { later: 'booked ahead' };
+
+/** One seller's cancellation terms and its taxes and fees, for one stay. */
+function TermsCell({ t, differs = [] }: { t: Terms; differs?: string[] }) {
+  return (
+    <>
+      <span className={differs.includes('cancel') || differs.includes('deadline') ? 'grade--c' : t.free == null ? 'text-ink-40' : ''}>{t.free == null ? 'cancellation not stated' : t.free ? `free cancellation${t.by ? ` until ${t.by}` : ''}` : 'no free cancellation'}</span>
+      <span className={`block text-[12px] ${differs.includes('fees') ? 'grade--c' : 'text-ink-40'}`}>{t.fees == null ? 'taxes and fees not stated' : `taxes and fees add ${Math.round(t.fees * 100)}%`}</span>
+    </>
+  );
+}
+
 function Prices({ a }: { a: Assessment }) {
+  const money = moneyIn(a.currency);
   const p = a.prices;
   if (!p) return null;
   const max = Math.max(...p.rows.map((r) => r.rate));
   const par = p.parity;
-  const pn = (par?.nights ?? []).slice(0, 2);
+  const sites = par?.channels ?? parityChannels(a.country);
+  const pn = (par?.nights ?? []).slice(0, 3);
+  const stays = pn.length === 2 ? 'two' : 'three';
+  const tn = p.terms?.nights ?? [];
   const pct = (d?: number) => `${Math.round(Math.abs(d ?? 0) * 100)}%`;
   const broken = (par?.nights ?? []).flatMap((n) => n.channels.filter((c) => c.status === 'ota-cheaper'));
   const brokenNames = [...new Set(broken.map((c) => c.channel))];
   const cheaper = (par?.nights ?? []).flatMap((n) => n.channels.filter((c) => c.status === 'direct-cheaper'));
   const leaks = p.leakage ?? [];
-  const stay = (n: (typeof pn)[number]) => <>{n.night ? day(n.night) : ''}{n.kind ? ` · ${n.kind}` : ''}{n.nights && n.nights > 1 ? <span className="block font-normal text-[12px] text-ink-40">{n.nights} nights{n.per === 'stay' ? ', whole stay' : ', a night'}</span> : null}</>;
+  const stay = (n: (typeof pn)[number]) => <>{n.night ? day(n.night) : ''}{n.kind ? ` · ${KIND[n.kind] ?? n.kind}` : ''}{n.nights && n.nights > 1 ? <span className="block font-normal text-[12px] text-ink-40">{n.nights} nights{n.per === 'stay' ? ', whole stay' : ', a night'}</span> : null}</>;
   const own = (n: (typeof pn)[number]) => (n.direct == null ? <span className="text-ink-40">not listed</span>
-    : <>{usd(n.direct)}{n.beforeTax && n.beforeTax < n.direct ? <span className="block text-[12px] text-ink-40">{usd(n.beforeTax)} before taxes and fees</span> : null}</>);
+    : <>{money(n.direct)}{n.beforeTax && n.beforeTax < n.direct ? <span className="block text-[12px] text-ink-40">{money(n.beforeTax)} before taxes and fees</span> : null}</>);
   const cell = (c: ParityRow) => {
     if (c.status === 'ota-unavailable') return <span className="text-ink-40">no rate shown</span>;
-    if (c.status === 'direct-unavailable') return <span className="text-ink-60 num">{c.rate != null ? usd(c.rate) : ''}</span>;
+    if (c.status === 'direct-unavailable') return <span className="text-ink-60 num">{c.rate != null ? money(c.rate) : ''}</span>;
     return (
       <>
-        <span className="num text-ink">{usd(c.rate!)}</span>{c.nights && c.nights > 1 && c.per === 'night' ? <span className="text-ink-40"> a night</span> : null}{' '}
+        <span className="num text-ink">{money(c.rate!)}</span>{c.nights && c.nights > 1 && c.per === 'night' ? <span className="text-ink-40"> a night</span> : null}{' '}
         {c.status === 'in' ? <span className="grade--a">in parity</span>
           : c.status === 'ota-cheaper' ? <span className="grade--f">parity loss: {pct(c.diff)} below you</span>
             : c.status === 'direct-cheaper' ? <span className="text-ink-60">parity win: you’re {pct(c.diff)} lower</span>
               : <span className="text-ink-40">{c.why === 'tax' ? 'not comparable: taxes shown on one side only' : c.why === 'member' ? 'not scored: likely Expedia’s member price, 10% off' : 'not comparable: likely a different room'}</span>}
         {c.basis === 'room' && c.room ? <span className="block text-[12px] text-ink-40 truncate">{c.room}</span> : null}
-        {c.taxBasis === 'before-tax' && c.direct != null ? <span className="block text-[12px] text-ink-40">before taxes and fees, against your {usd(c.direct)}</span> : null}
+        {c.taxBasis === 'before-tax' && c.direct != null ? <span className="block text-[12px] text-ink-40">before taxes and fees, against your {money(c.direct)}</span> : null}
       </>
     );
   };
   return (
-    <Section fold id="rates" title={pn.length >= 2 ? 'Rate parity on two stays' : 'Rate parity'}
-      kicker="Your own site against Booking.com, Expedia and Priceline for the same dates, read from Google’s hotel search: a midweek night, and a Friday-to-Sunday weekend priced as the whole two-night stay. Within 1% is parity; an OTA below your rate is a parity loss (up to 18% below counts at half weight; beyond that in full), your site below theirs a parity win. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.">
-      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] gap-8 items-start">
+    <Section fold id="rates" title={pn.length >= 2 ? `Rate parity on ${stays} stays` : 'Rate parity'}
+      kicker={`Your own site against ${sites.slice(0, -1).join(', ')} and ${sites.slice(-1)[0]} for the same dates, read from Google’s hotel search: ${pn.length > 2 ? 'a midweek night, a Friday-to-Sunday weekend priced as the whole two-night stay, and a midweek night about ten weeks out' : pn.length === 2 ? 'two of the stays we sample, with a weekend priced as the whole two nights' : 'one stay'}. Within 1% is parity; an OTA below your rate is a parity loss (up to 18% below counts at half weight; beyond that in full), your site below theirs a parity win. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.`}>
+      <div className={`grid grid-cols-1 gap-8 items-start ${pn.length > 2 ? '' : 'md:grid-cols-[minmax(0,6fr)_minmax(0,6fr)]'}`}>
         <div>
           {par && par.compared === 0 && (par.notComparable ?? 0) > 0 ? (
             <p className="headline text-[21px] sm:text-[25px]">Rates showed, but none could be compared fairly with yours, so parity isn’t scored.</p>
           ) : !p.direct && !(par?.nights ?? []).some((n) => n.direct != null) ? (
             <p className="text-ink-60 text-[14px]">{p.others === 1 ? 'One booking site' : `${p.others} booking sites`} showed a rate for that night and your own site wasn’t among them, so there was no rate of yours to check them against.</p>
           ) : !par || par.compared === 0 ? (
-            <p className="headline text-[21px] sm:text-[25px]">No stay showed both your own rate and one from Booking.com, Expedia or Priceline, so parity couldn’t be checked.</p>
+            <p className="headline text-[21px] sm:text-[25px]">No stay showed both your own rate and one from {sites.slice(0, -1).join(', ')} or {sites.slice(-1)[0]}, so parity couldn’t be checked.</p>
           ) : broken.length === 0 && cheaper.length ? (
             <>
               <p className="headline text-[21px] sm:text-[25px]">No parity losses. <span className="grade--a">Parity wins</span> on {cheaper.length} of {par.compared} checks: your own site was lower.</p>
@@ -517,12 +535,34 @@ function Prices({ a }: { a: Assessment }) {
               <div className="meta mb-2">Rate leakage, not graded</div>
               <p className="text-ink-60 text-[13.5px]">
                 {leaks.length === 1 ? 'One site' : `${leaks.length} sites`} outside the major OTAs sold below your own rate:{' '}
-                {leaks.slice(0, 6).map((l, i) => <span key={l.source}>{i ? ', ' : ''}<span className="text-ink">{l.source}</span> <span className="num">{usd(l.rate)}</span> ({pct(l.diff)} less)</span>)}
+                {leaks.slice(0, 6).map((l, i) => <span key={l.source}>{i ? ', ' : ''}<span className="text-ink">{l.source}</span> <span className="num">{money(l.rate)}</span> ({pct(l.diff)} less)</span>)}
                 {leaks.length > 6 ? `, and ${leaks.length - 6} more` : ''}. Rates like these usually come from wholesale or opaque contracts reaching public sites. It’s a common problem, so it’s shown here and left out of your grade.
               </p>
             </div>
           )}
-          <p className="meta mt-3">Read {day(a.scannedAt)}. {pn.length >= 2 ? 'Two dates are a sample, not a pattern.' : 'One date can’t show a lasting pattern.'}</p>
+          {tn.length > 0 && (
+            <div className="mt-6 border-t border-edge pt-4">
+              <div className="meta mb-2">Cancellation terms and fees, not graded</div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[460px] text-[13px]">
+                  <thead>
+                    <tr className="text-ink-60 text-left align-top"><th className="font-normal py-1.5">channel</th>{tn.map((n) => <th key={n.night ?? n.kind} className="font-normal py-1.5">{n.night ? day(n.night) : ''}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-t border-edge align-top"><td className="py-2 font-semibold">Your site</td>{tn.map((n) => <td key={n.night ?? n.kind} className="py-2 pr-3"><TermsCell t={n.own} /></td>)}</tr>
+                    {par.channels.map((ch, i) => (
+                      <tr key={ch} className="border-t border-edge align-top">
+                        <td className="py-2 text-ink-60">{ch}</td>
+                        {tn.map((n) => <td key={n.night ?? n.kind} className="py-2 pr-3">{n.channels[i].listed ? <TermsCell t={n.channels[i]} differs={n.channels[i].differs} /> : <span className="text-ink-40">no rate shown</span>}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-ink-60 text-[13.5px] mt-3">As Google shows them for the lowest rate on each site. “Not stated” means Google didn’t say, not that the rate can’t be cancelled. A fee added only at checkout doesn’t show here.</p>
+            </div>
+          )}
+          <p className="meta mt-3">Read {day(a.scannedAt)}. {pn.length >= 2 ? `${pn.length === 2 ? 'Two' : 'Three'} dates are a sample, not a pattern.` : 'One date can’t show a lasting pattern.'}</p>
         </div>
         <div>
           <div className="meta mb-2">The lowest rate on each site{p.night ? `, check-in ${day(p.night)}` : ''}</div>
@@ -533,7 +573,7 @@ function Prices({ a }: { a: Assessment }) {
                 <span className="h-[10px] bg-edge" aria-hidden="true">
                   <span className="block h-full" style={{ width: `${(r.rate / max) * 100}%`, background: r.mine ? 'var(--accent)' : 'var(--ink-40)' }} />
                 </span>
-                <span className={`num w-[52px] text-right ${r.mine ? 'font-semibold' : ''}`}>{usd(r.rate)}</span>
+                <span className={`num w-[52px] text-right ${r.mine ? 'font-semibold' : ''}`}>{money(r.rate)}</span>
               </li>
             ))}
           </ul>
@@ -872,13 +912,13 @@ function Access({ a }: { a: Assessment }) {
                   {page.link && page.pageRead && page.missing.map((n) => <li key={n} className="text-[13.5px] border-t border-edge pt-2 text-ink-60"><span className="text-ink-40" aria-hidden="true">? </span>{n} <span className="text-ink-40">not mentioned</span></li>)}
                 </ul>
               )}
-              {!page.link && <p className="text-ink-60 text-[13.5px] mt-3">We looked for a link named “Accessibility” or “ADA” on your home page. The details may sit on your room pages or in your booking engine, which this scan doesn’t open.</p>}
+              {!page.link && <p className="text-ink-60 text-[13.5px] mt-3">We looked for a link named “Accessibility”{a.country === 'US' ? ' or “ADA”' : ' or “Access statement”'} on your home page. The details may sit on your room pages or in your booking engine, which this scan doesn’t open.</p>}
               {page.widget && <p className="meta mt-3">An accessibility widget from {page.widget} is installed. A widget doesn’t change what the checks on the left find in the page itself.</p>}
             </>
           ) : <p className="text-ink-60 text-[13.5px]">We couldn’t read your home page well enough to look.</p>}
         </div>
       </div>
-      <p className="meta mt-5 max-w-[88ch]">US rules for hotel reservations ask that accessible rooms be described in enough detail for a guest to judge whether a room meets their needs (28 CFR 36.302(e)). We only read the home page and the accessibility page it links to. Ask your web provider for a manual audit against WCAG 2.1 AA, and your counsel about what applies to you.</p>
+      <p className="meta mt-5 max-w-[88ch]">{a.country === 'US' ? 'US rules for hotel reservations ask that accessible rooms be described in enough detail for a guest to judge whether a room meets their needs (28 CFR 36.302(e)).' : 'Guests need enough detail to judge whether an accessible room meets their needs. The rules differ by country.'} We only read the home page and the accessibility page it links to. Ask your web provider for a manual audit against WCAG 2.1 AA, and your counsel about what applies to you.</p>
     </Section>
   );
 }
@@ -924,7 +964,7 @@ function Safety({ a }: { a: Assessment }) {
       <ul className="list-none m-0 p-0 divide-y divide-[var(--edge)]">
         {s.rows.map((r) => (
           <li key={r.id} className="py-3 grid grid-cols-[auto_1fr] gap-x-3">
-            <Mark status={r.status} />
+            <Mark m={MARK[r.status]} />
             <div className="min-w-0">
               <p className={`text-[15px] ${r.status === 'unknown' ? 'text-ink-60' : 'font-medium'}`}>{r.title}<span className="sr-only"> ({MARK[r.status].word})</span></p>
               <p className="text-ink-60 text-[13.5px] mt-0.5 max-w-[72ch]">{r.text}{r.fix && <> <span className="text-ink">{r.fix}</span></>}</p>
@@ -941,19 +981,20 @@ function Safety({ a }: { a: Assessment }) {
 
 type Listed = NonNullable<Assessment['listings']>['majors'][number];
 
-function ListedSite({ m }: { m: Listed }) {
+function ListedSite({ m, money }: { m: Listed; money: (n: number) => string }) {
   return (
     <li className="flex items-center justify-between gap-3 border border-edge px-3 py-2 text-[13px]">
       <span className="flex items-center gap-2 min-w-0">
         <span className="inline-block w-2 h-2 rounded-full flex-none" style={{ background: m.listed ? 'var(--grade-a)' : 'var(--grade-f)' }} aria-hidden="true" />
         <span className={`truncate ${m.listed ? '' : 'text-ink-60'}`}>{m.name}</span>
       </span>
-      <span className="num text-ink-60 whitespace-nowrap">{m.listed ? (m.low != null ? `from $${Math.round(m.low).toLocaleString('en-US')}` : 'rate shown') : 'no rate shown'}</span>
+      <span className="num text-ink-60 whitespace-nowrap">{m.listed ? (m.low != null ? `from ${money(m.low)}` : 'rate shown') : 'no rate shown'}</span>
     </li>
   );
 }
 
 function Listings({ a }: { a: Assessment }) {
+  const money = moneyIn(a.currency);
   const l = a.listings;
   if (!l || l.total < 1) return null;
   const missing = l.majors.filter((m) => !m.listed);
@@ -967,11 +1008,11 @@ function Listings({ a }: { a: Assessment }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
         <div>
           <div className="meta mb-2">The major booking sites</div>
-          <ul className="list-none m-0 p-0 grid grid-cols-1 gap-1.5">{l.majors.map((m) => <ListedSite key={m.name} m={m} />)}</ul>
+          <ul className="list-none m-0 p-0 grid grid-cols-1 gap-1.5">{l.majors.map((m) => <ListedSite key={m.name} m={m} money={money} />)}</ul>
         </div>
         <div>
           <div className="meta mb-2">Price-comparison sites</div>
-          <ul className="list-none m-0 p-0 grid grid-cols-1 gap-1.5">{l.metas.map((m) => <ListedSite key={m.name} m={m} />)}</ul>
+          <ul className="list-none m-0 p-0 grid grid-cols-1 gap-1.5">{l.metas.map((m) => <ListedSite key={m.name} m={m} money={money} />)}</ul>
         </div>
       </div>
       {l.others.length > 0 && (
@@ -993,6 +1034,48 @@ function Listings({ a }: { a: Assessment }) {
       {l.ranking.length > 0 && (
         <p className="meta mt-5 max-w-[84ch]">On a search for your name, these sites rank on the first page beside your own: {l.ranking.map((r) => `${r.domain} (${ordinal(r.position)})`).join(', ')}.</p>
       )}
+    </Section>
+  );
+}
+
+/** The hotel's name, address, phone and times, as each place gives them. */
+function Facts({ a }: { a: Assessment }) {
+  if (!a.facts.length) return null;
+  const off = a.facts.filter((f) => f.state === 'differs').length;
+  return (
+    <Section fold id="facts" title="Your details, side by side"
+      kicker="Shown, not graded. Your name, address, phone and check-in times as Google’s hotel listing, Google Maps, your own website and Tripadvisor give them. A detail is left out when only one of them gave it.">
+      <p className="headline text-[19px] sm:text-[22px] max-w-[60ch] mb-4">{off ? <><span className="grade--c">{off} of {a.facts.length}</span> {off === 1 ? 'isn’t' : 'aren’t'} the same everywhere.</> : 'Nothing we could compare disagrees.'}</p>
+      <dl className="m-0 text-[13.5px] divide-y divide-[var(--edge)]">
+        {a.facts.map((f) => (
+          <div key={f.key} className="grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-x-4 gap-y-1 py-3">
+            <dt className="font-medium">{f.label}{f.state === 'differs' && <span className="block text-[12px] font-normal grade--c">differs</span>}{f.state === 'unsure' && <span className="block text-[12px] font-normal text-ink-40">couldn’t tell</span>}</dt>
+            <dd className="m-0"><ul className="list-none m-0 p-0 space-y-1">{f.values.map((v) => <li key={v.source}><span className="break-words">{v.value}</span> <span className="text-ink-40">{v.source}</span></li>)}</ul></dd>
+          </div>
+        ))}
+      </dl>
+    </Section>
+  );
+}
+
+/** Instagram followers of the hotel and of the hotels it's compared with. */
+function Followers({ a }: { a: Assessment }) {
+  const f = a.followers;
+  if (!f) return null;
+  const rows = [{ name: a.identity.name, ...f.own, mine: true }, ...f.hotels.map((h) => ({ ...h, mine: false }))].sort((x, y) => y.followers - x.followers);
+  const max = Math.max(1, ...rows.map((r) => r.followers));
+  return (
+    <Section fold id="followers" title="Instagram following in your comp set"
+      kicker="Followers of the account each hotel’s own website links to. A hotel whose page is on its brand’s website, or that links to a group account, is left out. Follower counts can be bought, so read them as reach, not as quality.">
+      <ul className="list-none m-0 p-0 space-y-1.5 max-w-[640px]">
+        {rows.map((r) => (
+          <li key={r.username} className="grid grid-cols-[minmax(0,40%)_1fr_auto] items-center gap-3 text-[13px]">
+            <span className={`truncate ${r.mine ? 'font-semibold' : 'text-ink-60'}`}>{r.name}</span>
+            <span className="h-[10px] bg-edge" aria-hidden="true"><span className="block h-full" style={{ width: `${(r.followers / max) * 100}%`, background: r.mine ? 'var(--accent)' : 'var(--ink-40)' }} /></span>
+            <span className={`num w-[70px] text-right ${r.mine ? 'font-semibold' : ''}`}>{r.followers.toLocaleString('en-US')}</span>
+          </li>
+        ))}
+      </ul>
     </Section>
   );
 }
@@ -1088,14 +1171,17 @@ const MARK: Record<Check['status'], { cls: string; word: string; glyph: 'tick' |
   na: { cls: 'check-mark--unknown', word: 'doesn’t apply', glyph: 'query' },
 };
 
-function Mark({ status }: { status: Check['status'] }) {
-  const m = MARK[status];
+/** A check's mark. One that is shown and never graded has its own: a dot, or a bang when two sources disagree. */
+const markOf = (c: Check) => (!c.shownOnly || !c.seen ? (c.shownOnly ? MARK.unknown : MARK[c.status]) : c.differs ? { cls: 'check-mark--partial', word: 'worth a look', glyph: 'bang' as const } : { cls: 'check-mark--unknown', word: 'not graded', glyph: 'dot' as const });
+
+function Mark({ m }: { m: ReturnType<typeof markOf> }) {
   return (
     <span className={`check-mark ${m.cls}`} aria-hidden="true">
       <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         {m.glyph === 'tick' && <path d="M2.5 6.4l2.3 2.3 4.7-5.2" />}
         {m.glyph === 'cross' && <path d="M3 3l6 6M9 3l-6 6" />}
         {m.glyph === 'bang' && <path d="M6 2.6v4.2M6 9.3v.1" />}
+        {m.glyph === 'dot' && <path d="M6 6v.1" strokeWidth="3" />}
         {m.glyph === 'query' && <path d="M4.2 4.4a1.9 1.9 0 113 1.5c-.7.5-1.2.8-1.2 1.6M6 9.4v.1" />}
       </svg>
     </span>
@@ -1109,10 +1195,10 @@ function CheckRow({ c, part }: { c: Check; part: string }) {
     <li>
       <details onToggle={(e) => { if (e.currentTarget.open) track('evidence_open', { part }); }}>
         <summary className="check-row">
-          <Mark status={c.status} />
+          <Mark m={markOf(c)} />
           <span className="min-w-0">
             <span className="flex flex-wrap items-baseline justify-between gap-x-4">
-              <span className={`check-name text-[15px] ${c.earned == null ? 'text-ink-60' : 'font-medium'}`}>{c.label}{!bad && <span className="sr-only"> ({MARK[c.status].word})</span>}</span>
+              <span className={`check-name text-[15px] ${c.earned == null ? 'text-ink-60' : 'font-medium'}`}>{c.label}{!bad && <span className="sr-only"> ({markOf(c).word})</span>}</span>
               {bad && <span className={`text-[12px] ${c.status === 'fail' ? 'grade--f' : 'grade--c'}`}>{MARK[c.status].word}</span>}
             </span>
             <span className={`block text-[13.5px] mt-0.5 ${bad || c.earned == null ? 'text-ink-60' : 'text-ink-40'}`}>{c.observed}</span>
@@ -1155,14 +1241,16 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['
 
 /** One part of the grade: its aim, its score, every check, then its charts. */
 function Part({ f, n, children }: { f: FunctionResult; n: number; children?: ReactNode }) {
-  const rows = f.checks.filter((c) => !c.notBuilt);
+  // Shown and never graded: listed on their own when we saw something, and with the unseen ones when we didn't.
+  const told = f.checks.filter((c) => c.shownOnly && c.seen);
+  const rows = f.checks.filter((c) => !c.notBuilt && !told.includes(c));
   const later = f.checks.filter((c) => c.notBuilt);
   const work = rows.filter(toWork).length;
   // What needs work is on the page. The rest waits behind one line, unless there is nothing good to report.
   const good = rows.filter((c) => c.status === 'pass').length;
   const rest = good && !f.brandRun ? rows.filter((c) => !toWork(c)) : [];
   const shown = rows.filter((c) => !rest.includes(c));
-  const blind = rest.filter((c) => c.status === 'unknown').length;
+  const blind = rest.filter((c) => c.status === 'unknown' || c.shownOnly).length;
   return (
     <section id={`fn-${f.key}`} className="scroll-mt-20">
       <div className="flex items-end justify-between gap-4 px-1 mb-3">
@@ -1184,6 +1272,12 @@ function Part({ f, n, children }: { f: FunctionResult; n: number; children?: Rea
               <summary className="disclose">See {good} good {good === 1 ? 'check' : 'checks'}{blind > 0 && ` and ${blind} we couldn’t see`}</summary>
               <ul className="list-none m-0 p-0 mt-1 divide-y divide-[var(--edge)]">{rest.map((c) => <CheckRow key={c.id} c={c} part={f.key} />)}</ul>
             </details>
+          )}
+          {told.length > 0 && (
+            <div className="border-t border-edge pt-3">
+              <div className="meta">Shown, not graded</div>
+              <ul className="list-none m-0 p-0 divide-y divide-[var(--edge)]">{told.map((c) => <CheckRow key={c.id} c={c} part={f.key} />)}</ul>
+            </div>
           )}
           {later.length > 0 && (
             <details className="border-t border-edge pt-3">
@@ -1513,7 +1607,8 @@ export default function Report({ audit, crawl = null, live = null, market, chang
     rates: <Prices a={a} />,
     reputation: <><Choice a={a} audit={audit} market={market} /><Recent a={a} /><Themes a={a} /><Voice a={a} /></>,
     discovery: <Visibility a={a} />,
-    profiles: <Listings a={a} />,
+    profiles: <><Listings a={a} /><Facts a={a} /></>,
+    social: <Followers a={a} />,
     media: <Photos a={a} />,
     speed: <Speed a={a} />,
     brand: <Positioning a={a} />,

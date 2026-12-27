@@ -7,8 +7,7 @@
 // A reading belongs to the town, not to one hotel, so every hotel in the same
 // town shares it. The report works out each hotel's place in it afterwards.
 
-import { search } from './serpapi.mjs';
-import { ownerOf, searchLocation } from './search.mjs';
+import { ownerOf, placedSearch } from './search.mjs';
 
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 
@@ -31,8 +30,7 @@ function realHost(x) {
 
 /** One search for one town. */
 export async function marketSearch({ city, state, query }) {
-  const location = searchLocation(city, state);
-  const r = await search({ engine: 'google', q: query, gl: 'us', hl: 'en', google_domain: 'google.com', location, num: '10' });
+  const r = await placedSearch(query, { city, state });
   if (!r.ok) return { ok: false, error: r.error, query, searches: 0 };
   const d = r.data;
   const results = (d.organic_results ?? []).slice(0, 10).map((x, i) => {
@@ -41,7 +39,7 @@ export async function marketSearch({ city, state, query }) {
   });
   return {
     ok: true, error: '', searches: 1,
-    query, location, checkedAt: new Date().toISOString(),
+    query, location: r.location, checkedAt: new Date().toISOString(),
     results,
     readable: results.filter((x) => x.domain).length >= 5,
     kind: 'web',
