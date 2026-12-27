@@ -17,7 +17,7 @@ import { flush } from './meter.mjs';
 
 const STORE = 'outreach';
 // Worst case for one new hotel (see PER_SCAN in scan.mjs), used against the batch's dollar cap.
-export const MAX_SEARCHES_PER_HOTEL = 33;
+export const MAX_SEARCHES_PER_HOTEL = 32;
 export const MAX_ROWS = 500;
 
 async function store() {

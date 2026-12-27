@@ -45,9 +45,9 @@ const RESERVE = Number(process.env.SERPAPI_RESERVE || 10);
 // The ad libraries are read for the hotel itself only, never its competitors: two searches a hotel, cached a week.
 // They aren't graded, so SCAN_ADS=off switches them off to save searches.
 const ADS_ON = process.env.SCAN_ADS !== 'off';
-// Plus up to five searches for the competitors' own rates, one per hotel in the comparison (see rivalRates), three for its own Instagram, Facebook and TikTok,
+// Plus up to five searches for the competitors' own rates, one per hotel in the comparison (see rivalRates), two for its own Instagram and Facebook,
 // five for the comp set's Instagram followings (read once a week for each hotel, whoever's comp set it is in) and two for Tripadvisor.
-const PER_SCAN = ADS_ON ? 33 : 31; // +1: the town-wide class search, when the neighbourhood holds no comp set
+const PER_SCAN = ADS_ON ? 32 : 30; // +1: the town-wide class search, when the neighbourhood holds no comp set
 const WEEK = 7 * DAY;
 // New hotels scanned per day before we stop spending and lean on the grading API alone.
 // Test deploys keep their own count (see blobs.mjs) and a higher cap, for QA runs.
@@ -206,20 +206,19 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const read = market.filter((m) => m?.ok);
   // An address that forwards to another domain: results and ads there are the hotel's own too.
   const search = flagged ? search0 : alsoMine(search0, crawl?.finalUrl ?? '');
-  // Instagram, Facebook and TikTok, once we know the hotel's own handles: linked from its site, or in a search for its name
+  // Instagram and Facebook, once we know the hotel's own handles: linked from its site, or in a search for its name
   // under this hotel's own name.
   const about = { ...target, flagged };
   const handles = {
     instagram: crawl?.social?.instagram?.handle || profileIn(search?.results, 'instagram.com', about)?.handle || '',
     facebook: crawl?.social?.facebook?.handle || profileIn(search?.results, 'facebook.com', about)?.handle || '',
-    tiktok: crawl?.social?.tiktok?.handle || profileIn(search?.results, 'tiktok.com', about)?.handle || '',
   };
   // The last readings: the comp set's followings and the hotel's Tripadvisor page. When this call has run a while
   // already, they wait for the page's next one.
   const late = Date.now() - started > 6000;
   const last = { fresh: go && !late, allowed: haveBudget, ttl: WEEK };
   const [social, peers, tripadvisor] = await Promise.all([
-    handles.instagram || handles.facebook || handles.tiktok
+    handles.instagram || handles.facebook
       ? cached('social-reads-v4', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null) : null,
     // Only worth its searches when there is a following of the hotel's own to compare.
     handles.instagram && rivals?.ok ? peerReads(rivals, last) : null,

@@ -31,8 +31,8 @@ export const DEFAULTS = {
   templateApprovedVersion: null, templateApprovedAt: null, templateApprovedBy: null,
   sampleSentAt: null, sampleSentVersion: null, sampleApprovedAt: null, sampleApprovedBy: null,
 };
-// The most one hotel's re-scan can spend (three stays and the hotels nearby, five competitors' own rates and their Instagram, the hotel's Instagram, Facebook and TikTok, Google profile, Tripadvisor, brand search, AI, reviews, two ad searches).
-export const MAX_SEARCHES_PER_HOTEL = 33;
+// The most one hotel's re-scan can spend (three stays and the hotels nearby, five competitors' own rates and their Instagram, the hotel's Instagram and Facebook, Google profile, Tripadvisor, brand search, AI, reviews, two ad searches).
+export const MAX_SEARCHES_PER_HOTEL = 32;
 export const TEST_LIMIT = 3;
 
 /** The settings. If they can't be read, the safe defaults (off, test mode) apply. */

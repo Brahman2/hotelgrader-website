@@ -38,7 +38,7 @@ const rules = [
   { head: 'Hotel rules apply', body: 'Advice that doesn’t apply to hotels is never given. Google doesn’t let hotels edit opening hours, so we don’t check them.' },
   { head: 'Samples are called samples', body: 'Rates come from three sampled stays, and AI visibility from one question. The report says so beside each. An AI answer that leaves you out isn’t held against you, because the next one might name you.' },
   { head: 'Never built, never counted', body: 'Some things we don’t check yet, such as the later steps inside your booking engine. They are listed as not assessed yet. They carry no points, so they can’t raise or lower a grade.' },
-  { head: 'Shown, not graded', body: 'Some things we can only partly read from outside, or a hotel can have a good reason for them: cancellation terms and fees by channel, the first page of your booking engine, whether your details agree across listings, and TikTok. The report shows what we saw. None of it moves the grade.' },
+  { head: 'Shown, not graded', body: 'Some things we can only partly read from outside, or a hotel can have a good reason for them: cancellation terms and fees by channel, the first page of your booking engine, and whether your details agree across listings. The report shows what we saw. None of it moves the grade.' },
 ];
 
 const sources = [
@@ -46,7 +46,7 @@ const sources = [
   { name: 'Reviews', items: 'Google · Tripadvisor · the most recent reviews on each' },
   { name: 'Listing details, not graded', items: 'Google’s hotel listing · Google Maps · your website’s structured data · Tripadvisor' },
   { name: 'Your website', items: 'Our own crawl of the home page, photo gallery, accessibility page, robots.txt and sitemap · the first page of your booking engine · Lighthouse lab speed test' },
-  { name: 'Social', items: 'Facebook · Instagram, for you and the hotels in your comp set · TikTok, not graded' },
+  { name: 'Social', items: 'Facebook · Instagram, for you and the hotels in your comp set' },
   { name: 'Advertising, not graded', items: 'Google Ads Transparency Center · Meta Ad Library' },
   { name: 'AI assistants', items: 'Google’s AI Mode, one question at present' },
 ];
@@ -226,7 +226,7 @@ const sources = [
             <p>December 2026. Two changes move a grade: a third sampled stay, and Instagram followers.</p>
             <p><span class="text-ink">A third stay.</span> We now also price one midweek night about ten weeks out, next to the midweek night and the two-night weekend. Parity, your own rate and free cancellation are judged on all three. When your own rate is missing on most of the stays, that costs a little more than missing on one.</p>
             <p><span class="text-ink">Followers against your comp set.</span> We compare your Instagram following with the middle of the hotels in your comp set, using the account each hotel’s own website links to. Brand and group accounts are left out. With fewer than three hotels to compare, it isn’t scored. It carries 15% of Social presence, and the other checks there gave up the room.</p>
-            <p><span class="text-ink">Shown, not graded.</span> The report now sets your cancellation terms and fees beside Booking.com, Expedia and Priceline, says what the first page of your booking engine tells a guest, compares your name, address, phone and check-in times across Google, your website and Tripadvisor, and reads your TikTok account if you have one.</p>
+            <p><span class="text-ink">Shown, not graded.</span> The report now sets your cancellation terms and fees beside Booking.com, Expedia and Priceline, says what the first page of your booking engine tells a guest, and compares your name, address, phone and check-in times across Google, your website and Tripadvisor.</p>
           </div>
         </div>
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
