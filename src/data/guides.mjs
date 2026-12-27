@@ -127,9 +127,9 @@ export const GUIDES = [
     ],
     example: ['rates.parity', 'rates.direct-listed'],
     faqs: [
-      ['Is this a continuous rate shopper?', 'No. The report samples two stays on the day you run it. It shows whether you have a problem worth chasing, and daily monitoring is a separate job. Prices are the ones Google’s hotel listing shows a US visitor for two adults, in dollars. We don’t open each OTA’s own site.'],
+      ['Is this a continuous rate shopper?', 'No. The report samples three stays on the day you run it. It shows whether you have a problem worth chasing, and daily monitoring is a separate job. Prices are the ones Google’s hotel listing shows for two adults in your hotel’s own country, in local currency. We read hotels in the US, UK, Canada, Australia, New Zealand and Ireland. We don’t open each OTA’s own site.'],
       ['Why don’t you count Expedia at 10% below as a loss?', 'A gap of almost exactly 10% on Expedia or Hotels.com is most likely the member price, not the public one. We show it and leave it out of the score.'],
-      ['Do smaller sites count against me?', 'No. When a smaller site sells below your rate we list it so you can trace it, but only Booking.com, Expedia and Priceline are scored.'],
+      ['Do smaller sites count against me?', 'No. When a smaller site sells below your rate we list it so you can trace it, but only Booking.com, Expedia and Priceline are scored. Outside the US and Canada, Agoda takes Priceline’s place.'],
     ],
     sources: [
       ['European Commission: how the DMA lets businesses on Booking.com set their prices', 'https://digital-markets-act.ec.europa.eu/factsheet-how-dma-ensures-businesses-using-bookingcom-are-free-set-their-prices-and-bookingcom-2026-09-28_en'],
