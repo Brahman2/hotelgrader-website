@@ -48,7 +48,7 @@ const RESERVE = Number(process.env.SERPAPI_RESERVE || 10);
 const ADS_ON = process.env.SCAN_ADS !== 'off';
 // Plus up to five searches for the competitors' own rates, one per hotel in the comparison (see rivalRates), two for its own Instagram and Facebook,
 // five for the comp set's Instagram followings (read once a week for each hotel, whoever's comp set it is in) and two for Tripadvisor.
-const PER_SCAN = ADS_ON ? 32 : 30; // +1: the town-wide class search, when the neighbourhood holds no comp set
+const PER_SCAN = ADS_ON ? 32 : 30; // +1: the town-wide class search, when the neighbourhood holds no comp set. A bare Google listing can add three more; RESERVE covers those.
 const WEEK = 7 * DAY;
 // New hotels scanned per day before we stop spending and lean on the grading API alone.
 // Test deploys keep their own count (see blobs.mjs) and a higher cap, for QA runs.
