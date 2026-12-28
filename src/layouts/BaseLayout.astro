@@ -14,7 +14,7 @@ interface Props {
 }
 
 const {
-  title = 'Free hotel online presence grader: search, reviews, rates | hotelgrader',
+  title = 'HotelGrader: free hotel online presence grader',
   description = 'Grade any hotel’s online presence for free: search and SEO, reviews, rates and parity, photos, listings and the booking path. One grade, how it ranks against nearby hotels, and what to fix first. Takes two minutes.',
   showHeader = true,
   showFooter = true,
@@ -105,8 +105,10 @@ const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
         {
           '@type': 'WebSite',
           '@id': 'https://hotelgrader.com/#site',
+          // Google reads the name it shows above our results from here. The others are for searches typed that way.
           name: 'hotelgrader',
-          url: 'https://hotelgrader.com',
+          alternateName: ['HotelGrader', 'Hotel Grader'],
+          url: 'https://hotelgrader.com/',
           publisher: { '@id': 'https://hotelgrader.com/#org' },
         },
         {
