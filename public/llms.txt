@@ -9,6 +9,7 @@ Who it's for: independent hotel owners, general managers, revenue and marketing 
 - [Methodology](https://hotelgrader.com/methodology/): the published scoring rules, weights and sources.
 - The 100 points are split across eleven areas, weighted by commercial importance: rates and offer, including OTA rate parity (20), website and booking path (19), reputation (14), search and local discovery (12), profiles and listings (10), photos and media (10), social presence (5), page speed (4), brand clarity (3), guest communication (2), AI visibility, sampled (1).
 - Only observed evidence is scored. Missing evidence earns nothing and costs nothing, and the report shows how much of the assessment the grade rests on. Below the coverage floor, no letter is printed.
+- Basics that nearly every hotel passes, such as having a Google profile or a booking link, earn half their points when passed and cost all of them when failed.
 - Rates come from three sampled stays: a midweek night, a two-night weekend, and a midweek night about ten weeks out.
 - A website or booking engine with no working secure connection takes 5 points off the total, each. Having one earns nothing.
 - Shown without a grade: cancellation terms and fees by channel, what the booking engine's first page tells a guest, whether contact details agree across listings, accessibility, and other site safety findings.
@@ -22,6 +23,7 @@ Who it's for: independent hotel owners, general managers, revenue and marketing 
 - [About](https://hotelgrader.com/about/): why hotelgrader is independent, comparable and reproducible.
 - [Methodology](https://hotelgrader.com/methodology/): how the grade is built.
 - [Sample report](https://hotelgrader.com/sample/): a full report card for a made-up hotel. Its name, numbers, reviews and competitors are invented.
+- [HotelGrader Pro](https://hotelgrader.com/pro/): the paid plan. A check every week, with an email when a booking site undercuts the hotel's own rate or a nearby hotel passes it. The full report card stays free, and paying doesn't change a grade. Its page says whether sign-ups are open.
 - [Privacy](https://hotelgrader.com/privacy/)
 - [Terms](https://hotelgrader.com/terms/)
 

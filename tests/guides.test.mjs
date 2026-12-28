@@ -3,12 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { FUNCTIONS } from '../shared/assess.mjs';
-import { CHECKS } from '../shared/checks.mjs';
+import { BASIC_CREDIT, CHECKS } from '../shared/checks.mjs';
 import { localeOf } from '../shared/locale.mjs';
 import { BASIC_DEDUCTION } from '../shared/safety.mjs';
 import { GUIDES } from '../src/data/guides.mjs';
 
-const page = (path) => existsSync(new URL(`../src/pages/${path}.astro`, import.meta.url));
+const page = (path) => [`${path}.astro`, `${path}/index.astro`].some((f) => existsSync(new URL(`../src/pages/${f}`, import.meta.url)));
 const slugs = GUIDES.map((g) => g.slug);
 
 test('each guide has its own address, and none hides another page', () => {
@@ -47,6 +47,7 @@ test('llms.txt quotes the current weights and deduction', () => {
   const line = text.split('\n').find((l) => l.includes('100 points are split'));
   assert.deepEqual([...line.matchAll(/\((\d+)\)/g)].map((m) => Number(m[1])), FUNCTIONS.map((f) => f.weight));
   assert.ok(text.includes(`takes ${BASIC_DEDUCTION} points off the total, each`));
+  assert.equal(BASIC_CREDIT, 0.5, 'llms.txt and the online presence guide say basics earn half');
 });
 
 test('the homepage examples are in countries the grader reads', () => {
