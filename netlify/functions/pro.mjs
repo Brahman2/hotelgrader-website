@@ -13,7 +13,7 @@ import { isProduction } from '../lib/blobs.mjs';
 import { trigger } from '../lib/monthly.mjs';
 import { alertsIn, FIX_STATES, fixList } from '../lib/pro-alerts.mjs';
 import {
-  attemptFor, cancelBilling, cardSaved, cardsFor, checksFor, endTrial, getBilling, getSettings, getSub, isAdmin, listSubs, markFix, marksOf,
+  attemptFor, cancelBilling, cardSaved, cardsFor, checksFor, endTrial, getBilling, getSettings, getSub, heldFor, isAdmin, listSubs, markFix, marksOf,
   MAX_HOTELS, notify, openStore, readCheckout, resumeBilling, standing, startTrial, stopAlerts, subId, syncBilling, TRIAL_DAYS,
 } from '../lib/pro.mjs';
 import { portalConfig, PRICE_USD, priceId, stripe } from '../lib/stripe.mjs';
@@ -30,13 +30,14 @@ function readSession(secret, s) {
 
 /** One hotel as the page shows it. Nothing of Stripe's ids goes out. */
 async function view(s, settings, { sub, billing }) {
-  const [checks, marks, tried] = await Promise.all([checksFor(s, sub.key), marksOf(s, sub.id), attemptFor(s, sub.key)]);
+  const [checks, marks, tried, held] = await Promise.all([checksFor(s, sub.key), marksOf(s, sub.id), attemptFor(s, sub.key), heldFor(s, sub.key)]);
   const [cur] = checks;
   const at = standing(sub, billing);
   const found = cur ? alertsIn(checks) : { undercuts: [], passes: [] };
   const problem = tried && !tried.ok && tried.why !== 'running' && !(cur && cur.at > tried.at) ? tried.why : '';
   // Held back rather than failed: the month's money or searches ran short, so nothing was tried.
-  const late = Date.now() - Date.parse(cur?.at ?? sub.createdAt) > (cur ? 8 * 864e5 : 30 * 6e4);
+  const waiting = !!held && !(cur && cur.at >= held.at) && !(tried && tried.at >= held.at);
+  const late = waiting || Date.now() - Date.parse(cur?.at ?? sub.createdAt) > (cur ? 8 * 864e5 : 30 * 6e4);
   return {
     key: sub.key, hotel: sub.hotel, city: sub.city, state: sub.state, alerts: !sub.alertsOff, standing: at,
     cards: cardsFor(sub.email, settings), hasBilling: !!billing,

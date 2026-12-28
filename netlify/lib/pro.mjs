@@ -16,6 +16,7 @@
 //   checkout/<person>/<hotel>       the card page last opened, so an older one can be closed
 //   check/<hotel>/<day>             one weekly check, shared by everyone watching that hotel
 //   attempt/<hotel>                 the last try, why it failed, and how many have failed in a row
+//   held/<hotel>                    when a due check was last put off because the money or the searches ran short
 //   run                             when the last daily run finished, and what it did
 //   spend/<month>/<...>             one key for each check's cost
 //   settings                        the program's switches
@@ -117,8 +118,10 @@ export async function listSubs(s, email = '') {
 }
 
 const RUNNING = ['active', 'trialing', 'past_due', 'unpaid'];
-/** False for a record that no longer says anything: a test card's once the key is live, or a period long over that Stripe never renewed for us. */
-const current = (b, now) => !!b && RUNNING.includes(b.status) && !(b.live === false && isProduction() && keyMode() === 'live')
+/** A test card's record, once the key is live. It says nothing about the real thing. */
+const onlyTest = (b) => b.live === false && isProduction() && keyMode() === 'live';
+/** False for a record that no longer says anything: a test card's, or a period long over that Stripe never renewed for us. */
+const current = (b, now) => !!b && RUNNING.includes(b.status) && !onlyTest(b)
   && !(b.periodEnd && now.getTime() - Date.parse(b.periodEnd) > STALE_DAYS * DAY);
 
 /**
@@ -133,7 +136,9 @@ export function standing(sub, billing, now = new Date()) {
     return { access, card: true, state: failing ? 'past-due' : billing.status === 'active' ? 'paid' : 'trial', until: billing.ending ? billing.endsAt : billing.periodEnd, ending: billing.ending };
   }
   const inTrial = now.toISOString() < sub.trialEndsAt;
-  if (inTrial && !sub.cancelledAt) return { access: true, card: false, state: 'trial', until: sub.trialEndsAt, ending: true };
+  // A subscription that was cancelled takes the rest of the free trial with it: they asked to stop.
+  const ended = sub.cancelledAt || (billing?.status === 'canceled' && !onlyTest(billing));
+  if (inTrial && !ended) return { access: true, card: false, state: 'trial', until: sub.trialEndsAt, ending: true };
   return { access: false, card: false, state: sub.cancelledAt || billing ? 'cancelled' : 'over', until: null, ending: true, resumable: inTrial && !billing };
 }
 
@@ -308,6 +313,7 @@ export async function checksFor(s, hotelKey, limit = HISTORY) {
   return (await Promise.all(keys.map((k) => get(s, k)))).filter(Boolean);
 }
 export const attemptFor = (s, hotelKey) => get(s, `attempt/${hotelKey}`);
+export const heldFor = (s, hotelKey) => get(s, `held/${hotelKey}`);
 
 /** This month's spend, from its keys: spend/2027-01/05-k3j9x2ab_22_420 is 22 searches and 42 cents. */
 export async function spentIn(s, month) {
@@ -422,15 +428,18 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
     const due = !checks[0] || now.getTime() - Date.parse(checks[0].at) >= EVERY;
     const resting = tried && !tried.ok && now.getTime() - Date.parse(tried.at) < (tried.fails > MAX_QUICK ? EVERY : RETRY);
     if (due && !resting && (scan || hasKey())) {
+      let held = true;
       if (Date.now() - started > deadlineMs) { out.paused = true; break; }
       if ((await spentIn(s, month)).usd + worst > settings.capUsd) out.capped = true;
       // When the plan can't be read, go ahead: the scan checks its own, smaller reserve before each search.
       else if (((await searches()) ?? Infinity) < searchReserve() + MAX_SEARCHES_PER_CHECK) out.low = true;
       else {
+        held = false;
         const got = await checkHotel(s, hotels.get(key), { scan, quote, now });
         await flush();
         if (got) { out.checked += 1; checks.unshift(got); } else out.failed += 1;
       }
+      if (held) await s.setJSON(`held/${key}`, { at: now.toISOString() });
     }
     const last = await attemptFor(s, key);
     for (const x of watching.filter((w) => w.sub.key === key)) {

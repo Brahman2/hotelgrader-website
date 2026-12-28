@@ -155,6 +155,7 @@ test('access follows the trial, then Stripe', () => {
   assert.deepEqual(at(sub, b('unpaid'), plus(20)), [false, true, 'past-due']);
   assert.deepEqual(at(sub, b('active'), plus(38)), [false, false, 'cancelled']); // a week past its end and Stripe never said it renewed
   for (const s of ['canceled', 'incomplete', 'incomplete_expired', 'paused']) assert.equal(at(sub, b(s), plus(20))[0], false, s);
+  assert.deepEqual(at(sub, b('canceled')), [false, false, 'cancelled']); // cancelled with free days left: it stays cancelled
   assert.deepEqual(at(sub, b('incomplete')), [true, false, 'trial']); // a first payment that failed doesn't end the free trial
 });
 
@@ -548,6 +549,19 @@ test('a first check that was held back says so, and only while there is access',
   assert.equal((await post({ action: 'me' }, session)).hotels[0].problem, 'queued');
   await post({ action: 'cancel', key: h.key }, session);
   assert.equal((await post({ action: 'me' }, session)).hotels[0].problem, '');
+});
+
+test('a check put off for lack of searches says so at once, until one runs', async () => {
+  const { session } = await signIn('held@example.com');
+  const { hotels: [h] } = await post({ action: 'start', name: 'H', ...HOTEL, hotel: 'Held Inn' }, session);
+  const s = await openStore();
+  const only = subId('held@example.com', h.key);
+  const problem = async () => (await post({ action: 'me' }, session)).hotels[0].problem;
+  const now = new Date();
+  assert.ok((await runPro({ store: s, only, now, scan: async () => copy(low), searches: async () => 0 })).low);
+  assert.equal(await problem(), 'queued');
+  assert.equal((await runPro({ store: s, only, now, scan: async () => copy(low), quote: async () => ({ ok: false, searches: 0 }), searches: async () => 9999 })).checked, 1);
+  assert.equal(await problem(), '');
 });
 
 test('cancelling and carrying on, without a card', async () => {
