@@ -21,6 +21,8 @@ None of this reaches a grade. Scoring reads only what was observed about the hot
 
 `<scan key>` is `<hotel>_<city>_<state>` in lower case with hyphens. `<hotel>` is Google's listing id when the scan found one, so a hotel is one hotel however its name was typed. When it found none, it's the scan key.
 
+The day's and week's readings below are kept under the listing id too, once the scan has matched the typed name and town to a listing (`netlify/lib/one-hotel.mjs`). `hotel-keys-v1` remembers which typed key goes with which listing, so "Hotel Emma" and "The Hotel Emma" share one scan and one grade. A name or town that isn't plainly the listing's keeps readings of its own.
+
 Caches hold the latest reading of each hotel, town or search, and the next reading replaces it. Their names end in a version number that changes when the reader does.
 
 - Used for a day: `price-scans`, `rival-rates`, `brand-searches`, `ai-answers`, `review-reads`, `site-scans`, `speed-scans`.

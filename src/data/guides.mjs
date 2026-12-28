@@ -78,7 +78,7 @@ export const GUIDES = [
         head: 'Four results, and only one is a problem',
         body: ['Comparing two prices gives more than “in parity” or “out of parity”. We keep these apart.'],
         list: [
-          ['In parity', 'The two prices are within 1%, or within $2.'],
+          ['In parity', 'The two prices are within 1%, or within two dollars, pounds or euros.'],
           ['The OTA is cheaper', 'A parity loss. It is the only result that lowers your score, and a bigger gap costs more.'],
           ['Your own site is cheaper', 'Good for direct bookings. Check whether your OTA contract allows it.'],
           ['Not comparable', 'One price includes taxes and the other doesn’t, or the gap is too wide to be the same room. Don’t act on these until you have looked.'],
@@ -87,7 +87,7 @@ export const GUIDES = [
       {
         head: 'How to check rate parity by hand',
         steps: [
-          ['Pick two stays.', 'A midweek night about three weeks out and a two-night weekend about five weeks out. One date proves little.'],
+          ['Pick three stays.', 'A midweek night about three weeks out, a two-night weekend about five weeks out, and a midweek night about ten weeks out. One date proves little.'],
           ['Search your hotel on Google and open the prices.', 'Use a private window and stay signed out, so you don’t see member rates.'],
           ['Match the room and the terms.', 'Same room type, same number of guests, same cancellation policy, breakfast in or out on both.'],
           ['Match the taxes.', 'Compare before taxes and fees on both sides, or after on both. Watch for a resort or destination fee that only one site shows.'],
@@ -244,7 +244,7 @@ export const GUIDES = [
       },
       {
         head: 'Where our check stops',
-        body: ['We open the first page of your booking engine and stop. We never enter guest details or make a booking, so rooms, fees, policies and checkout aren’t in the grade. Walk that part yourself, or ask someone who has never booked with you to do it while you watch.'],
+        body: ['We open the first page of your booking engine and stop. The report says what that page tells a guest, without a grade. We never enter guest details or make a booking, so choosing a room, fees added at checkout and the checkout itself aren’t in the report. Walk that part yourself, or ask someone who has never booked with you to do it while you watch.'],
       },
     ],
     example: ['booking.engine', 'booking.buttons', 'speed.mobile', 'brand.positioning'],
@@ -363,7 +363,7 @@ export const GUIDES = [
     faqs: [
       ['Do I need access to my profile to run the check?', 'No. We read what Google shows the public. We can tell whether a profile is claimed, and we can’t see its insights or settings.'],
       ['Is a Google Business Profile free for hotels?', 'Yes. The profile and free booking links cost nothing. Hotel Ads are the paid placement.'],
-      ['Do you check that my amenities are right?', 'Not yet. We confirm the listing exists and read its main details. Only you can say whether the pool is heated.'],
+      ['Do you check that my amenities are right?', 'Not yet. We do compare your name, address, phone and check-in times across Google, Tripadvisor and your own site, and the report shows any that differ. That part isn’t graded. Only you can say whether the pool is heated.'],
     ],
     sources: [
       ['Google: manage hotel details on your Business Profile', 'https://support.google.com/business/answer/9177958'],
@@ -421,7 +421,7 @@ export const GUIDES = [
     faqs: [
       ['Does the report show my competitors’ occupancy or RevPAR?', 'No. Those are private. It shows public ratings, review counts and rates for the same night.'],
       ['Can I run a report on a competitor?', 'Yes. Type any hotel’s name. The report uses only what the public can see.'],
-      ['Does the comp set affect my grade?', 'A little. It feeds two reputation checks: your rating and your review count against the set. If we can’t find three fair matches, those two aren’t scored.'],
+      ['Does the comp set affect my grade?', 'A little. It feeds three checks: your rating, your review count and your Instagram following against the set. If we can’t find three fair matches, those aren’t scored. The Instagram check also needs a known following for at least three of the hotels.'],
     ],
     sources: [
       ['CoStar: STR competitive set guidelines', 'https://www.costar.com/products/str-benchmark/resources/guidelines/competitive-set-guidelines'],
@@ -487,5 +487,8 @@ export const GUIDES = [
 
 /** The day the outside facts and sources above were last read. */
 export const CHECKED = '2026-12-27';
+
+/** The day the guides were last edited. Change it with the words. */
+export const UPDATED = '2026-12-28';
 
 export const guideBySlug = Object.fromEntries(GUIDES.map((g) => [g.slug, g]));
