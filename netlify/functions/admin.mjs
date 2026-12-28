@@ -15,7 +15,7 @@ import {
   sendMonthlyMail, snapshotOf, trigger,
 } from '../lib/monthly.mjs';
 import { batchCsv, createBatch, getBatch, listBatches, requeue, summaryOf } from '../lib/outreach.mjs';
-import { blobStore } from '../lib/blobs.mjs';
+import { blobStore, isProduction } from '../lib/blobs.mjs';
 import { allow } from '../lib/limits.mjs';
 import { flush, later, usage } from '../lib/meter.mjs';
 import { listFeedback } from '../lib/feedback.mjs';
@@ -86,6 +86,8 @@ const handle = async (req) => {
 
   const who = readSession(secret, req.headers.get('x-admin-session'));
   if (!who) return json(401, { error: 'Sign in again.' });
+  // A preview's batches would spend real searches on reports whose links open the preview.
+  if (action.startsWith('outreach-') && !isProduction()) return json(403, { error: 'Outreach batches run on the live site only.' });
   const settings = await getSettings();
   const label = issueMonth();
 

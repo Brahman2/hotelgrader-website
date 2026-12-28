@@ -6,6 +6,8 @@ Plan: the "Grade-first hotel outreach plan" doc. This file covers the code.
 
 Nothing here sends email. A batch scans hotels and writes a CSV. Patrick reviews every row, then the CSV goes into the sending tool by hand.
 
+Batches run on the live site only. On a deploy preview the admin refuses them.
+
 ## How it works
 
 1. **Upload** (`/admin`, "Outreach batches"): a prospect CSV, a batch name and a dollar cap. Grok's sheet exported as CSV works as is. Columns are matched by header (`netlify/lib/outreach.mjs`, `COLUMNS`): hotel name and city are required. State, country, contact, title, email, email status and the trigger fact are used when present. A cell with several guessed emails gives the first one only.
