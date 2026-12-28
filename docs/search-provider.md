@@ -10,7 +10,8 @@ SearchApi.io's answers into SerpApi's form, so the collectors and the grading do
 | `SEARCH_PROVIDER` | `searchapi` switches over, once `SEARCHAPI_KEY` is set. Anything else, or unset, is SerpApi |
 | `COST_PER_SEARCH` | Overrides the cost used in the usage report ($0.015 for SerpApi, $0.004 for SearchApi) |
 
-Netlify only picks up a changed variable on the next deploy.
+Netlify only picks up a changed variable on the next deploy. The build's tests run with both SearchApi variables blank, so
+they test the same thing whichever provider the site uses.
 
 **Try it without touching the live site:** set `SEARCHAPI_KEY` and `SEARCH_PROVIDER` for the *Deploy previews* context
 only, then grade hotels on a preview. Previews keep their own cache.
