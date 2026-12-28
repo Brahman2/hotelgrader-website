@@ -1,26 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { call, day, KEY, Row, usd } from './admin-kit';
+import ProAdmin from './ProAdmin';
 
 // The monthly report card admin (docs/monthly-report-card.md), with usage, feedback and deletion (docs/data.md).
 // Sign in with a code emailed to an ADMIN_EMAILS address; the session lasts 12 hours in this tab.
 
 type Status = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-const KEY = 'hg-admin-session';
-
-async function call(action: string, body: Record<string, unknown> = {}) {
-  let session = '';
-  try { session = sessionStorage.getItem(KEY) || ''; } catch { /* private mode */ }
-  const res = await fetch('/api/admin', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-admin-session': session },
-    body: JSON.stringify({ action, ...body }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
-  return data;
-}
-
-const usd = (n: number | null | undefined) => (n == null ? '–' : `$${Number(n).toFixed(2)}`);
-const day = (s?: string | null) => (s ? new Date(s).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '–');
 
 function SignIn({ onIn }: { onIn: () => void }) {
   const [email, setEmail] = useState('');
@@ -54,10 +39,6 @@ function SignIn({ onIn }: { onIn: () => void }) {
       {msg && <p className="text-ink-60 text-[13px] mt-3">{msg}</p>}
     </div>
   );
-}
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="flex justify-between gap-4 py-1.5 border-b border-edge text-[14px]"><span className="text-ink-60">{label}</span><span className="text-right">{children}</span></div>;
 }
 
 // What the scanner did and what it cost, by UTC day. Counted by netlify/lib/meter.mjs.
@@ -149,6 +130,7 @@ function DeleteContact({ onDone }: { onDone: () => Promise<void> }) {
         d.contact && `their contact record (${d.hotels} ${d.hotels === 1 ? 'hotel' : 'hotels'}${d.consent ? ', and their consent' : ''})`,
         d.feedback > 0 && `${d.feedback} feedback ${d.feedback === 1 ? 'note' : 'notes'}`,
         d.sendRecords > 0 && `their line in ${d.sendRecords} send ${d.sendRecords === 1 ? 'record' : 'records'}`,
+        d.pro > 0 && `${d.pro} Pro ${d.pro === 1 ? 'subscription' : 'subscriptions'}`,
       ].filter(Boolean).join(', ');
       setMsg(`${what ? `Deleted for ${gone}: ${what}.` : `Nothing was stored here for ${gone}.`} Still to check by hand: ${elsewhere}.`);
       setEmail(''); setAgain('');
@@ -158,7 +140,7 @@ function DeleteContact({ onDone }: { onDone: () => Promise<void> }) {
   return (
     <form onSubmit={run} className="grid gap-2 mt-5">
       <h3 className="headline text-[15px]">Delete a contact</h3>
-      <p className="text-[13px] text-ink-60">Removes their contact record, their consent, any feedback that carries their address and their line in past sends. It can’t be undone.</p>
+      <p className="text-[13px] text-ink-60">Removes their contact record, their consent, any feedback that carries their address, their line in past sends and any ended Pro subscription. It can’t be undone.</p>
       <div className="grid sm:grid-cols-2 gap-2">
         <label className="text-[13px]">Email<input type="email" autoComplete="off" className="input w-full mt-1" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         <label className="text-[13px]">Type it again to confirm<input type="email" autoComplete="off" className="input w-full mt-1" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
@@ -360,6 +342,8 @@ export default function Admin() {
           </div>
         )}
       </section>
+
+      <ProAdmin />
 
       <Outreach />
     </div>

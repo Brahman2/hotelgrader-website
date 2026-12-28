@@ -8,14 +8,18 @@ import { track } from '../lib/track';
 interface Props {
   inputId?: string;
   autoFocus?: boolean;
+  /** Takes the hotel instead of opening its report card. */
+  onPick?: (t: { hotel: string; city: string; state: string; pid: string }) => void;
+  action?: string;
 }
 
-export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }: Props) {
+export default function HeroForm({ inputId = 'hotel-search', autoFocus = false, onPick, action = 'grade' }: Props) {
   const [value, setValue] = useState('');
   const [items, setItems] = useState<HotelSuggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [hi, setHi] = useState(-1);
+  const [missed, setMissed] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const debounceRef = useRef<number>();
   const pickedRef = useRef(false);
@@ -28,6 +32,7 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }
     setValue(s.name);
     setOpen(false);
     const { city, state } = parsePlace(s);
+    if (onPick) return onPick({ hotel: s.name, city, state, pid: s.place_id });
     window.location.href = gradeUrl(s.name, city, state, s.place_id);
   };
 
@@ -78,6 +83,7 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const q = value.trim();
+    setMissed(false);
     if (q.length < 2) return;
     // Only suggestions for what is in the box now. Those for the last search would open another hotel.
     if (itemsForRef.current === q && items.length > 0) {
@@ -100,6 +106,7 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }
     } finally {
       setBusy(false);
     }
+    if (onPick) { setMissed(true); return; }
     window.location.href = gradeUrl(q, '', '');
   };
 
@@ -159,8 +166,9 @@ export default function HeroForm({ inputId = 'hotel-search', autoFocus = false }
           )}
         </div>
 
-        <button type="submit" className="btn btn--primary justify-center">grade</button>
+        <button type="submit" className="btn btn--primary justify-center">{action}</button>
       </div>
+      {missed && <p className="text-[14px] text-attention mt-2" role="alert">We couldn’t find that hotel. Try its full name and town.</p>}
     </form>
   );
 }

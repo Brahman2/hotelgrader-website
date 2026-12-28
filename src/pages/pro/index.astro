@@ -1,0 +1,57 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Pro from '../../components/Pro.tsx';
+import { PRICE_USD } from '../../../netlify/lib/stripe.mjs';
+import { TRIAL_DAYS } from '../../../netlify/lib/pro.mjs';
+
+const does = [
+  { head: 'When a booking site undercuts you', body: 'We compare your own rate with Booking.com, Expedia and Priceline (Agoda outside the US and Canada) for the same stay, in your local currency. Each check prices three stays: a midweek night about three weeks out, a weekend about five weeks out and a midweek night about ten weeks out. If one of them is lower, we read it a second time, then email you the dates, both prices and who to call.' },
+  { head: 'When a hotel nearby passes you', body: 'We follow the Google ratings and review counts of the hotels you compete with. If one was level with you or behind and is now ahead, you hear about it, with what to do next.' },
+  { head: 'When a fix has worked', body: 'Your fix list stays on your Pro page. Mark one done and the next check tells you if it holds.' },
+];
+const asked = [
+  { q: 'What happens after the free trial?', a: `It stops, unless you add a card. With a card it’s $${PRICE_USD} a month for each hotel, in US dollars, plus any tax that applies, until you cancel. We email you about two weeks before the trial ends either way.` },
+  { q: 'How do I cancel?', a: 'On your Pro page, online, in one step. You keep the checks until the end of what you’ve paid for.' },
+  { q: 'What if nothing changes?', a: 'You don’t get an email. Your Pro page shows every check we ran, and we write to you if two in a row fail.' },
+  { q: 'What do you need from me?', a: 'Your hotel’s name and an email address. We read public data only, and never ask for a login to your systems.' },
+  { q: 'What can’t you see?', a: 'Undercuts on dates other than the three stays we price, and rates Google doesn’t show: member prices, packages and phone rates. When we can’t read your own rate, your Pro page says so.' },
+  { q: 'Is the report card still free?', a: 'Yes. The full report stays free, with or without Pro.' },
+];
+---
+
+<BaseLayout title="HotelGrader Pro: weekly rate parity and competitor alerts" description={`HotelGrader Pro checks your hotel every week and emails you when a booking site undercuts your rate or a hotel nearby passes you, with the fix. Free for ${TRIAL_DAYS} days, then $${PRICE_USD} a month.`}>
+  <article class="max-w-[1080px] mx-auto px-5 sm:px-8 py-12 sm:py-16">
+    <div class="grid lg:grid-cols-[minmax(0,1fr)_420px] gap-10 lg:gap-14 items-start">
+      <div>
+        <span class="label block mb-4">HotelGrader Pro</span>
+        <h1 class="headline text-[36px] sm:text-[48px]">Know the week it happens.</h1>
+        <p class="text-[17px] text-ink-60 leading-relaxed mt-5">We check your hotel every week and email you when a booking site undercuts your rate or a hotel nearby passes you, with the fix.</p>
+        <p class="text-[17px] mt-4"><span class="font-semibold">Free for {TRIAL_DAYS} days.</span> <span class="text-ink-60">Then <span class="num">${PRICE_USD}</span> a month for each hotel. No card to start.</span></p>
+      </div>
+      <div id="start" class="panel p-6">
+        <Pro client:only="react" price={PRICE_USD} trialDays={TRIAL_DAYS} />
+        <noscript><p>Signing up needs JavaScript turned on.</p></noscript>
+      </div>
+    </div>
+
+    <section class="mt-16 border-t border-edge">
+      <h2 class="sr-only">What it does</h2>
+      {does.map((d) => (
+        <div class="py-7 border-b border-edge grid sm:grid-cols-[300px_1fr] gap-x-8 gap-y-2">
+          <h3 class="headline text-[20px]">{d.head}</h3>
+          <p class="text-ink-60 leading-relaxed">{d.body}</p>
+        </div>
+      ))}
+    </section>
+
+    <section class="mt-14 max-w-[720px]">
+      <h2 class="headline text-[26px] mb-5">Before you start</h2>
+      {asked.map((x) => (
+        <div class="py-4 border-t border-edge">
+          <h3 class="font-semibold">{x.q}</h3>
+          <p class="text-ink-60 mt-1">{x.a}</p>
+        </div>
+      ))}
+    </section>
+  </article>
+</BaseLayout>

@@ -17,6 +17,8 @@ export const RULES = [
   { store: 'meter-v1', months: 13, byDay: true, dayIn: (key) => key.split('/')[0] },
   // Uses counted against the day's limits (limits.mjs): today's and yesterday's.
   { store: 'limits-v1', days: 1, byDay: true, max: 3000, dayIn: (key) => key.split('/')[0] },
+  // Pro's weekly checks and what each subscriber was sent: check/<hotel>/<day>, sent/<person>/<hotel>/<day>.
+  { store: 'pro-v1', months: 24, dayIn: (key) => (/^(check|sent|test-sent)\//.test(key) ? key.slice(key.lastIndexOf('/') + 1) : '') },
 ];
 
 /** The first day that is still kept: the same date `months` months ago, or that month's last day when it has no such date. */

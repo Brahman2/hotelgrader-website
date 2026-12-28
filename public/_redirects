@@ -9,7 +9,7 @@
 /results          https://app.hotelgrader.com/results          301
 /dashboard        https://app.hotelgrader.com/dashboard        301
 /account          https://app.hotelgrader.com/account          301
-/pricing          https://app.hotelgrader.com/upgrade          302
+/pricing          /pro/                                       302
 /upgrade          https://app.hotelgrader.com/upgrade          301
 /upgrade/success  https://app.hotelgrader.com/upgrade/success  301
 /login            https://app.hotelgrader.com/login            301

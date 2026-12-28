@@ -28,8 +28,8 @@ export default defineConfig({
   integrations: [
     tailwind({ applyBaseStyles: false }),
     react(),
-    // /grade is noindex (per-hotel results) and /admin is private, so keep both out of the sitemap.
-    sitemap({ filter: (page) => !page.includes('/grade') && !page.includes('/admin') }),
+    // /grade is noindex (per-hotel results) and /admin and /pro/account are private, so keep them out of the sitemap.
+    sitemap({ filter: (page) => !page.includes('/grade') && !page.includes('/admin') && !page.includes('/pro/account') }),
   ],
   server: { port: 4321, host: true },
   vite: { plugins: [devScan] },
