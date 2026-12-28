@@ -4,6 +4,7 @@ import { assess, compSet, ownRate, siteCount, type OwnerKey } from '../../shared
 import { OWNERS } from '../../shared/checks.mjs';
 import { checkLink, leaveEmail, loadUser, saveUser, sendReport, shareLink, type User } from '../lib/verify';
 import { hotelParams, track } from '../lib/track';
+import { openOffer, proUrl } from '../lib/pro';
 import Gate from './Gate';
 import Report, { shareText } from './Report';
 import { geocode, geocodeCity, offset, type LatLon } from '../lib/geo';
@@ -490,6 +491,8 @@ export default function ReportCard() {
   const [choose, setChoose] = useState('');
   const [identityIssue, setIdentityIssue] = useState<{ status: string; detail?: string } | null>(null);
   const [monthlyOpen, setMonthlyOpen] = useState(false);
+  const [pro, setPro] = useState<{ price: number; trialDays: number } | null>(null); // only while Pro's sign-ups are open
+  useEffect(() => { void openOffer().then(setPro); }, []);
   // ?for=<owner>: the page a note opens on, with one person's items and no grade.
   const [forOwner, setForOwner] = useState<OwnerKey | undefined>(undefined);
   // 'daily' or 'monthly' when the scan limit was reached and there is no reading of this hotel.
@@ -866,6 +869,15 @@ export default function ReportCard() {
         </div>
       )}
       <Report audit={audit} crawl={crawl ?? null} live={liveAll} market={market} changeHref={`/grade?choose=${encodeURIComponent(target.hotel)}`} reportUrl={link} onRecheck={recheck} />
+      {pro && !!target.city && (
+        <div className="panel px-5 sm:px-8 py-5 mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 no-print">
+          <p className="flex-1 min-w-[240px]">
+            <span className="font-semibold">Is this your hotel?</span>{' '}
+            <span className="text-ink-60">Pro checks it every week and emails you when a booking site undercuts your rate or a hotel nearby passes you. Free for {pro.trialDays} days, no card. Then ${pro.price} a month.</span>
+          </p>
+          <a href={proUrl(target)} className="btn" onClick={() => track('pro_click', hotelParams(target))}>watch this hotel</a>
+        </div>
+      )}
       <div className="flex flex-wrap gap-3 mt-5 no-print">
         <button type="button" className="btn" onClick={() => {
           track('share', { method: 'linkedin', content_type: 'report', item_id: target.hotel });

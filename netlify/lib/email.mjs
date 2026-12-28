@@ -37,7 +37,7 @@ function brand(t) {
   return `<span style="display:inline-block;width:26px;height:26px;line-height:26px;border-radius:6px;background:${t.accent};color:#FFFFFF;font-family:${t.font};font-size:13px;font-weight:600;text-align:center;vertical-align:middle">hg</span><span style="font-family:${t.font};font-size:18px;font-weight:650;color:${t.ink};letter-spacing:-0.4px;vertical-align:middle;margin-left:8px">hotelgrader</span>`;
 }
 
-function shell(t, preheader, inner, footer = "You're getting this because this address was entered on hotelgrader.com. Graded from public data only.") {
+export function shell(t, preheader, inner, footer = "You're getting this because this address was entered on hotelgrader.com. Graded from public data only.") {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="${t.scheme}"><meta name="supported-color-schemes" content="${t.scheme}"></head>
 <body style="margin:0;padding:0;background:${t.bg};">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${t.bg}">${e(preheader)}</div>
@@ -49,18 +49,18 @@ function shell(t, preheader, inner, footer = "You're getting this because this a
 </table></td></tr></table></body></html>`;
 }
 
-function button(t, href, label) {
+export function button(t, href, label) {
   return `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:${t.btnBg};border-radius:${t.radius}px;"><a href="${e(href)}" style="display:inline-block;padding:13px 22px;font-family:${t.font};font-size:15px;font-weight:600;color:${t.btnFg};text-decoration:none;">${e(label)}</a></td></tr></table>`;
 }
 
 /** Greet by the first word of the name people give ("Patrick Ahler" -> "Patrick"). */
-const firstWord = (name) => String(name || '').trim().split(/\s+/)[0] || 'there';
+export const firstWord = (name) => String(name || '').trim().split(/\s+/)[0] || 'there';
 
 /** The 6-digit code email. */
-export function codeEmail({ theme, name: fullName, code, hotel }) {
+export function codeEmail({ theme, name: fullName, code, hotel, opens = '' }) {
   const name = firstWord(fullName);
   const t = themeOf(theme);
-  const about = hotel ? `the report card for ${hotel}` : 'your report card';
+  const about = opens || (hotel ? `the report card for ${hotel}` : 'your report card');
   const html = shell(t, `${code} is your hotelgrader code`, `
 <p style="margin:0 0 6px;color:${t.muted};font-size:13px;">${t.scheme === 'dark' ? '<span style="color:' + t.accent + '">$</span> ' : ''}verify</p>
 <p style="margin:0 0 18px;">Hi ${e(name)}, here's your code.</p>

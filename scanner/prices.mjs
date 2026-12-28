@@ -164,9 +164,9 @@ const listRow = (p) => ({
 /** Google's hotel search as a guest in the hotel's own country sees it, in that country's money. */
 const common = (state) => ({ engine: 'google_hotels', adults: '2', currency: localeOf(state).currency, ...googleFor(state) });
 
-/** Rates for one hotel on one stay (one night or more; the stay says how many). Pass the property token when known; otherwise it searches by name. */
-export async function nightQuote({ token, hotel, city, state }, night) {
-  const params = { ...common(state), check_in_date: night.checkIn, check_out_date: night.checkOut };
+/** Rates for one hotel on one stay (one night or more; the stay says how many). Pass the property token when known; otherwise it searches by name. `noCache` skips the search provider's own one-hour copy, for a second look at a rate. */
+export async function nightQuote({ token, hotel, city, state, noCache = false }, night) {
+  const params = { ...common(state), ...(noCache ? { no_cache: 'true' } : {}), check_in_date: night.checkIn, check_out_date: night.checkOut };
   let r = await search(token ? { ...params, property_token: token } : { ...params, q: [hotel, city, state].filter(Boolean).join(', ') });
   let searches = r.ok ? 1 : 0, listed = null;
   // A name search can come back as a list. Take the closest name and read its details.

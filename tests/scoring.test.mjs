@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assess, FUNCTIONS, MIN_COVERAGE, METHOD_VERSION, BIG_PART } from '../shared/assess.mjs';
-import { CHECKS, FIXES, OWNERS, checksIn } from '../shared/checks.mjs';
+import { BASIC_CREDIT, CHECKS, FIXES, OWNERS, checksIn, countsFor } from '../shared/checks.mjs';
 import { softBrandOf, BRAND_RUN_CHECKS } from '../shared/brands.mjs';
 
 const real = JSON.parse(readFileSync(new URL('./fixtures/halekulani-2026-12.json', import.meta.url)));
@@ -25,6 +25,41 @@ test('every part’s checks add up to 100 points, and the parts to 100', () => {
   for (const f of FUNCTIONS) assert.equal(checksIn(f.key).reduce((n, c) => n + c.points, 0), 100, f.key);
   assert.equal(FUNCTIONS.reduce((n, f) => n + f.weight, 0), 100);
   assert.deepEqual(FUNCTIONS.map((f) => f.weight), FUNCTIONS.map((f) => f.weight).sort((a, b) => b - a), 'the report says the parts are in order of weight');
+});
+
+test('a basic earns half its points when passed and costs all of them when failed', () => {
+  assert.equal(BASIC_CREDIT, 0.5);
+  const basic = { max: 20, basic: true }, other = { max: 20 };
+  assert.equal(countsFor({ ...basic, earned: 1 }), 10);
+  assert.equal(countsFor({ ...basic, earned: 0 }), 20);
+  assert.equal(countsFor({ ...basic, earned: 0.5 }), 15);
+  for (const earned of [0, 0.5, 1]) assert.equal(countsFor({ ...other, earned }), 20);
+  for (const [key, c] of Object.entries(CHECKS)) if (c.basic) assert.ok(c.points > 0, `${key} is a basic with no points`);
+});
+
+test('the grade is what the checks earned over what they count for', () => {
+  const a = run(full());
+  const seen = a.functions.flatMap((f) => f.checks.filter((c) => c.max > 0 && c.earned != null).map((c) => ({ ...c, share: f.weight / f.checks.reduce((n, x) => n + x.max, 0) })));
+  const by = (of) => seen.reduce((n, c) => n + c.share * of(c), 0);
+  const want = (100 * by((c) => countsFor(c) * c.earned)) / by(countsFor);
+  assert.ok(Math.abs(a.rawScore - want) <= 1, `${a.rawScore} against ${want}`);
+  assert.ok(want < (100 * by((c) => c.max * c.earned)) / by((c) => c.max), 'passed basics lift the grade less than their full points would');
+  // Halving a passed basic isn't a gap in what we read.
+  const booking = part(a, 'booking');
+  assert.equal(booking.coverage, 1);
+  assert.equal(booking.score, 100);
+  assert.equal(booking.counted, 0.5);
+});
+
+test('passing a basic never scores below failing it', () => {
+  const r = full();
+  const good = run(r);
+  r.live.prices.hotel.phone = ''; if (r.live.gbp) r.live.gbp.phone = '';
+  const bad = run(r);
+  assert.equal(find(good, 'profiles', 'gbp-phone').earned, 1);
+  assert.equal(find(bad, 'profiles', 'gbp-phone').earned, 0);
+  assert.equal(part(bad, 'profiles').score, Math.round((100 * 45) / 55), 'the failed 10 points cost in full against 90 halved');
+  assert.ok(bad.rawScore < good.rawScore);
 });
 
 test('the report and the registry describe the same checks', () => {

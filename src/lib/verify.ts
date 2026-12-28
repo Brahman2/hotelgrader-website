@@ -143,13 +143,13 @@ export async function askForAudit(t: Hotel, email: string): Promise<boolean> {
 }
 
 /**
- * Leave an email when we can't scan the hotel right now. It goes to the same Netlify form as every other lead
- * ("report-card", declared in grade.astro), marked as waiting for a person's reply. Nothing is sent to the visitor by this.
+ * Leave an email for a person to follow up: we can't scan the hotel right now, or Pro isn't open yet. It goes to the same Netlify form as every other lead
+ * ("report-card", declared in grade.astro), marked with the reason. Nothing is sent to the visitor by this.
  */
-export async function leaveEmail(t: Hotel, name: string, email: string): Promise<boolean> {
+export async function leaveEmail(t: Hotel, name: string, email: string, reason = 'Scan limit reached. We said a person would follow up.'): Promise<boolean> {
   if (import.meta.env.DEV) return true;
   try {
-    const body = new URLSearchParams({ 'form-name': 'report-card', name, email, hotel: t.hotel, city: t.city, state: t.state, reason: 'Scan limit reached. We said a person would follow up.' });
+    const body = new URLSearchParams({ 'form-name': 'report-card', name, email, hotel: t.hotel, city: t.city, state: t.state, reason });
     const res = await fetch('/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
     return res.ok;
   } catch { return false; }
