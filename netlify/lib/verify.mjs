@@ -36,8 +36,8 @@ export function json(status, body) {
 export const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-/** Send one email through Resend. Returns true when Resend accepted it. */
-export async function sendMail({ to, subject, text, html, headers, once = '' }) {
+/** Send one email through Resend. Returns true when Resend accepted it. `replyTo` is who a reply goes to, when that isn't the team. */
+export async function sendMail({ to, subject, text, html, headers, once = '', replyTo = '' }) {
   // Off the live site (deploy previews, branch deploys) mail goes only to the team's own addresses,
   // so testing can never email a real hotel or contact.
   if (!isProduction()) {
@@ -45,6 +45,7 @@ export async function sendMail({ to, subject, text, html, headers, once = '' }) 
       .join(',').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
     if (!team.includes(String(to).trim().toLowerCase())) { console.log(`mail held off production: ${subject}`); return false; }
   }
+  const answerTo = replyTo || process.env.REPLY_TO || process.env.LEADS_TO;
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json', ...(once ? { 'Idempotency-Key': once } : {}) },
@@ -52,7 +53,7 @@ export async function sendMail({ to, subject, text, html, headers, once = '' }) 
       from: process.env.MAIL_FROM || 'hotelgrader <verify@hotelgrader.com>',
       to: [to],
       // Replies reach the team instead of bouncing off the send-only subdomain.
-      ...(process.env.REPLY_TO || process.env.LEADS_TO ? { reply_to: process.env.REPLY_TO || process.env.LEADS_TO } : {}),
+      ...(answerTo ? { reply_to: answerTo } : {}),
       subject,
       text,
       html,
