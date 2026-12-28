@@ -9,8 +9,12 @@ Who it's for: independent hotel owners, general managers, revenue and marketing 
 - [Methodology](https://hotelgrader.com/methodology/): the published scoring rules, weights and sources.
 - The 100 points are split across eleven areas, weighted by commercial importance: rates and offer, including OTA rate parity (20), website and booking path (19), reputation (14), search and local discovery (12), profiles and listings (10), photos and media (10), social presence (5), page speed (4), brand clarity (3), guest communication (2), AI visibility, sampled (1).
 - Only observed evidence is scored. Missing evidence earns nothing and costs nothing, and the report shows how much of the assessment the grade rests on. Below the coverage floor, no letter is printed.
+- Rates come from three sampled stays: a midweek night, a two-night weekend, and a midweek night about ten weeks out.
+- A website or booking engine with no working secure connection takes 5 points off the total, each. Having one earns nothing.
+- Shown without a grade: cancellation terms and fees by channel, what the booking engine's first page tells a guest, whether contact details agree across listings, accessibility, and other site safety findings.
+- Countries: the US, UK, Canada, Australia, New Zealand and Ireland, each read on its own country's Google with rates in local currency.
 - Grade bands: A 90-100, B 80-89, C 70-79, D 60-69, F below 60.
-- Sources: Google Business Profile, Google hotel price listings, Google search results and Google's hotel list for the town, Google and Tripadvisor reviews, Booking.com, Expedia and Priceline rates, a crawl of the hotel's own site and booking engine, an AI read of the hotel's photos, a Lighthouse speed test, Facebook, Instagram, and a sampled question to AI assistants.
+- Sources: Google Business Profile, Google hotel price listings, Google search results and Google's hotel list for the town, Google and Tripadvisor reviews, Booking.com, Expedia and Priceline rates (Agoda in place of Priceline outside the US and Canada), a crawl of the hotel's own site and the first page of its booking engine, an AI read of the hotel's photos, a Lighthouse speed test, Facebook and Instagram (including the comp set's Instagram followings), the site's security certificates and public email records, and a sampled question to AI assistants.
 
 ## Pages
 

@@ -9,7 +9,7 @@ import { GUIDES } from '../data/guides.mjs';
 
 // The first screen is a name, a search box, one example, and a contour field behind it that rises under
 // the cursor. Below it, in plain words: what gets graded, how, and the guides.
-// Ten independent hotels (7 US, 2 Europe, 1 Asia). One is picked at random per visit.
+// Ten independent hotels, all in countries the grader reads (7 US, 1 each in the UK, Ireland and Canada). One is picked at random per visit.
 const examples = [
   ['Chateau Marmont', 'Los Angeles', 'CA'],
   ['The Bowery Hotel', 'New York', 'NY'],
@@ -18,9 +18,9 @@ const examples = [
   ['The Dewberry Charleston', 'Charleston', 'SC'],
   ['Faena Hotel Miami Beach', 'Miami Beach', 'FL'],
   ['Surfjack Hotel & Swim Club', 'Honolulu', 'HI'],
-  ['Hôtel Costes', 'Paris', 'France'],
-  ['Hotel Il Pellicano', 'Porto Ercole', 'Italy'],
-  ['The Siam', 'Bangkok', 'Thailand'],
+  ['The Goring', 'London', 'UK'],
+  ['The Merrion Hotel', 'Dublin', 'Ireland'],
+  ['Wedgewood Hotel & Spa', 'Vancouver', 'BC, Canada'],
 ].map(([hotel, city, region]) => ({ label: `${hotel}, ${city}`, href: gradeUrl(hotel, city, region) }));
 
 // The guide that explains each part, where there is one.
