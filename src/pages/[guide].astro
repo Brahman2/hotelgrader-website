@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import HeroForm from '../components/HeroForm.tsx';
 import { FUNCTIONS, assess } from '../../shared/assess.mjs';
-import { OWNERS, checksIn } from '../../shared/checks.mjs';
+import { BASIC_CREDIT, OWNERS, checksIn } from '../../shared/checks.mjs';
 import { freshSample } from '../data/sample.mjs';
 import { CHECKED, GUIDES, UPDATED, guideBySlug } from '../data/guides.mjs';
 
@@ -24,6 +24,9 @@ const shown = g.example.map((key) => {
   if (!c) throw new Error(`${g.slug}: the sample report has no check called ${key}`);
   return c;
 });
+/** What sets a check apart from the ones graded in full, or nothing. */
+const aside = (c) => (c.deducts ? `${c.deducts} points off the total if missing` : c.shownOnly ? 'shown, not graded' : c.basic ? 'basic' : '');
+const hasBasics = !g.summaryOnly && parts.some((f) => checksIn(f.key).some((c) => c.basic));
 const setRows = scored.choice.rows;
 const RESULT = { pass: 'Good', partial: 'Could be better', fail: 'Needs work', unknown: 'Not scored', na: 'Not scored' };
 
@@ -145,7 +148,7 @@ const jsonLd = {
               {checksIn(f.key).filter((c) => !c.notBuilt).map((c) => (
                 <li class="py-3 border-b border-edge">
                   <span class="text-[15px]">{c.label}</span>
-                  {(c.deducts || c.shownOnly) && <span class="meta"> ({c.deducts ? `${c.deducts} points off the total if missing` : 'shown, not graded'})</span>}
+                  {aside(c) && <span class="meta"> ({aside(c)})</span>}
                   <p class="text-[14px] text-ink-60 leading-relaxed mt-0.5">{c.why} <span class="meta">Who fixes it: {OWNERS[c.owner].toLowerCase()}.</span></p>
                 </li>
               ))}
@@ -153,7 +156,7 @@ const jsonLd = {
             <p class="meta mt-3 leading-relaxed"><span class="text-ink">Not assessed yet:</span> {f.notYet}</p>
           </div>
         ))}
-        <p class="text-[14px] text-ink-60 mt-5">How much each check counts is in the <a href="/methodology/">methodology</a>.</p>
+        <p class="text-[14px] text-ink-60 mt-5">{hasBasics && `A check marked basic is one nearly every hotel passes. Passing it earns ${BASIC_CREDIT * 100}% of its points, and failing it costs all of them. `}How much each check counts is in the <a href="/methodology/">methodology</a>.</p>
       </section>
     )}
 

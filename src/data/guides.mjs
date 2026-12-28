@@ -48,7 +48,7 @@ export const GUIDES = [
         head: 'What to fix first',
         body: [
           'Start at the end of the path and work back. A broken booking link costs you the guests who had already decided. A thin Instagram account rarely does.',
-          'That is why the grade gives rates and the booking path 39 of its 100 points and social presence 5. Those weights are our working estimate of commercial importance, published in the [methodology](/methodology/). They aren’t measured revenue figures.',
+          'That is why the grade gives rates and the booking path 39 of its 100 points and social presence 5. Those weights are our working estimate of commercial importance, published in the [methodology](/methodology/). They aren’t measured revenue figures. Basics that nearly every hotel passes, such as having a booking link, earn half their points. Failing one costs all of them.',
         ],
       },
       {
@@ -127,7 +127,7 @@ export const GUIDES = [
     ],
     example: ['rates.parity', 'rates.direct-listed'],
     faqs: [
-      ['Is this a continuous rate shopper?', 'No. The report samples three stays on the day you run it. It shows whether you have a problem worth chasing, and daily monitoring is a separate job. Prices are the ones Google’s hotel listing shows for two adults in your hotel’s own country, in local currency. We read hotels in the US, UK, Canada, Australia, New Zealand and Ireland. We don’t open each OTA’s own site.'],
+      ['Is this a continuous rate shopper?', 'No. The report samples three stays on the day you run it. It shows whether you have a problem worth chasing, and watching rates over time is a separate job. [HotelGrader Pro](/pro/), our paid plan, prices the same kinds of stay once a week. Its page says whether sign-ups are open. Prices are the ones Google’s hotel listing shows for two adults in your hotel’s own country, in local currency. We read hotels in the US, UK, Canada, Australia, New Zealand and Ireland. We don’t open each OTA’s own site.'],
       ['Why don’t you count Expedia at 10% below as a loss?', 'A gap of almost exactly 10% on Expedia or Hotels.com is most likely the member price, not the public one. We show it and leave it out of the score.'],
       ['Do smaller sites count against me?', 'No. When a smaller site sells below your rate we list it so you can trace it, but only Booking.com, Expedia and Priceline are scored. Outside the US and Canada, Agoda takes Priceline’s place.'],
     ],
