@@ -11,7 +11,7 @@
 // The second kind is named after the hotel, so the page asking five times, or a second visitor, writes the same
 // key again and the hotel still counts once a day. Days are UTC. No personal data is stored.
 
-import { takeSearches } from '../../scanner/serpapi.mjs';
+import { provider, takeSearches } from '../../scanner/serpapi.mjs';
 import { blobStore } from './blobs.mjs';
 import { dayOf, randomId } from './keys.mjs';
 
@@ -25,9 +25,9 @@ const open = () => blobStore({ name: STORE, consistency: 'strong' });
  */
 export const COUNTERS = ['started', 'completed', 'limited', 'failed', 'conflicts', 'searches', 'photoReads', 'themeReads', 'emails'];
 
-// What one of each costs us, in dollars. The two model reads are estimates. Each can be set in Netlify.
+// What one of each costs us, in dollars. A search costs what its provider charges. The two model reads are estimates. Each can be set in Netlify.
 const UNIT_COSTS = {
-  searches: { env: 'COST_PER_SEARCH', usd: 0.015 },
+  searches: { env: 'COST_PER_SEARCH', get usd() { return provider().usdPerSearch; } },
   photoReads: { env: 'COST_PER_PHOTO_READ', usd: 0.08 },
   themeReads: { env: 'COST_PER_THEMES_READ', usd: 0.01 },
 };

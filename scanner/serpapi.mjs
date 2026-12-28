@@ -1,12 +1,24 @@
-// Thin client for SerpApi (search-data provider). The key stays on the server.
-// Every call costs one search from the monthly plan unless SerpApi served it
-// from its own one-hour cache, so callers cache results and check the budget.
-// Swapping provider later means replacing this file and the two normalizers
-// that read its responses (scanner/prices.mjs).
+// Thin client for the search-data provider. The key stays on the server.
+// Every call costs one search from the monthly plan unless the provider served it
+// from its own cache, so callers cache results and check the budget.
+//
+// SerpApi answers unless SEARCH_PROVIDER is "searchapi" and SEARCHAPI_KEY is set. SearchApi.io's answers are put
+// into SerpApi's form by scanner/searchapi.mjs, so every collector reads one form. To go back, unset SEARCH_PROVIDER.
+
+import * as searchapi from './searchapi.mjs';
 
 const BASE = 'https://serpapi.com';
 
-export const hasKey = () => !!process.env.SERPAPI_KEY;
+/** Who answers. Without a SearchApi key it stays SerpApi, so a half-done switch can't stop the scans. */
+export function provider() {
+  return String(process.env.SEARCH_PROVIDER ?? '').trim().toLowerCase() === 'searchapi' && process.env.SEARCHAPI_KEY
+    ? { id: 'searchapi', name: 'SearchApi', dashboard: 'https://www.searchapi.io', key: process.env.SEARCHAPI_KEY, usdPerSearch: 0.004,
+      // SearchApi lists hotels by name but doesn't open the one that matches, so finding a new hotel can take one more search.
+      extraSearches: 1 }
+    : { id: 'serpapi', name: 'SerpAPI', dashboard: 'https://serpapi.com/dashboard', key: process.env.SERPAPI_KEY, usdPerSearch: 0.015, extraSearches: 0 };
+}
+
+export const hasKey = () => !!provider().key;
 
 // Searches spent since the usage meter last asked (netlify/lib/meter.mjs). Every search goes through search(),
 // so this is the one place to count them. SerpApi bills a search that worked, even when Google had nothing to
@@ -18,11 +30,16 @@ export function takeSearches() { const n = spent; spent = 0; return n; }
 
 /** One search. Returns { ok, data, error, ms }. Never throws. */
 export async function search(params, { timeout = 8500 } = {}) {
-  const key = process.env.SERPAPI_KEY;
+  const { id, key } = provider();
   if (!key) return { ok: false, error: 'no-key', data: null, ms: 0 };
-  const q = new URLSearchParams({ ...params, api_key: key, output: 'json' });
   const started = Date.now();
   try {
+    if (id === 'searchapi') {
+      const { billed, ...got } = await searchapi.ask(params, { key, timeout });
+      if (billed) spent += 1;
+      return { ...got, ms: Date.now() - started };
+    }
+    const q = new URLSearchParams({ ...params, api_key: key, output: 'json' });
     const res = await fetch(`${BASE}/search?${q}`, { signal: AbortSignal.timeout(timeout) });
     const data = await res.json().catch(() => null);
     const ms = Date.now() - started;
@@ -37,9 +54,10 @@ export async function search(params, { timeout = 8500 } = {}) {
 
 /** Searches left on the plan this month, or null if it couldn't be read. Free to call. */
 export async function searchesLeft() {
-  const key = process.env.SERPAPI_KEY;
+  const { id, key } = provider();
   if (!key) return null;
   try {
+    if (id === 'searchapi') return await searchapi.left(key);
     const res = await fetch(`${BASE}/account.json?api_key=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(4000) });
     if (!res.ok) return null;
     const a = await res.json();
@@ -49,7 +67,7 @@ export async function searchesLeft() {
 }
 
 const places = new Map();
-/** Google's full name for a town, as the `location` of a search: "Bath,England,United Kingdom". '' when it isn't found. Free, and needs no key. */
+/** Google's full name for a town, as the `location` of a search: "Bath,England,United Kingdom". '' when it isn't found. Free. */
 export function placeNamed(town, country, region = '') {
   const city = String(town ?? '').trim();
   if (!city) return Promise.resolve('');
@@ -58,8 +76,10 @@ export function placeNamed(town, country, region = '') {
     if (places.size > 500) places.clear();
     places.set(key, (async () => {
       try {
-        const res = await fetch(`${BASE}/locations.json?${new URLSearchParams({ q: `${city} ${country.name}`, limit: '10' })}`, { signal: AbortSignal.timeout(2500) });
-        const list = res.ok ? await res.json() : null;
+        const { id, key: secret } = provider();
+        const q = `${city} ${country.name}`;
+        const res = id === 'searchapi' ? null : await fetch(`${BASE}/locations.json?${new URLSearchParams({ q, limit: '10' })}`, { signal: AbortSignal.timeout(2500) });
+        const list = id === 'searchapi' ? await searchapi.locations(q, { key: secret, timeout: 2500 }) : res.ok ? await res.json() : null;
         if (!Array.isArray(list)) { places.delete(key); return ''; }
         const same = list.filter((p) => p.country_code === country.code && String(p.name ?? '').toLowerCase() === city.toLowerCase()
           && (!region || String(p.canonical_name).split(',').includes(region)));

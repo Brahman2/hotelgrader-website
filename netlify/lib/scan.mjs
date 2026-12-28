@@ -18,7 +18,7 @@ import { scanAds } from '../../scanner/ads.mjs';
 import { googleProfile } from '../../scanner/profile.mjs';
 import { peerFollowing, socialProfiles } from '../../scanner/social.mjs';
 import { tripadvisorPage } from '../../scanner/tripadvisor.mjs';
-import { hasKey, searchesLeft } from '../../scanner/serpapi.mjs';
+import { hasKey, provider, searchesLeft } from '../../scanner/serpapi.mjs';
 import { compSet, websiteOf } from '../../shared/assess.mjs';
 import { budgetAlert } from './budget.mjs';
 import { fetchAudit } from './report.mjs';
@@ -151,7 +151,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   let budget; // read once a call, however many readings ask
   const haveBudget = async () => {
     if (!hasKey()) return false;
-    budget ??= searchesLeft().then((left) => (left != null && left < RESERVE + PER_SCAN ? refuse('monthly', left) : null));
+    budget ??= searchesLeft().then((left) => (left != null && left < RESERVE + PER_SCAN + provider().extraSearches ? refuse('monthly', left) : null));
     await budget;
     return !refused;
   };

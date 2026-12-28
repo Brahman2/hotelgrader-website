@@ -1,0 +1,34 @@
+# Search provider: SerpApi or SearchApi
+
+Every search goes through `scanner/serpapi.mjs`. SerpApi answers by default. `scanner/searchapi.mjs` puts
+SearchApi.io's answers into SerpApi's form, so the collectors and the grading don't change.
+
+| Netlify variable | What it does |
+|---|---|
+| `SERPAPI_KEY` | SerpApi's key (in use today) |
+| `SEARCHAPI_KEY` | SearchApi's key. Does nothing on its own |
+| `SEARCH_PROVIDER` | `searchapi` switches over, once `SEARCHAPI_KEY` is set. Anything else, or unset, is SerpApi |
+| `COST_PER_SEARCH` | Overrides the cost used in the usage report ($0.015 for SerpApi, $0.004 for SearchApi) |
+
+Netlify only picks up a changed variable on the next deploy.
+
+**Try it without touching the live site:** set `SEARCHAPI_KEY` and `SEARCH_PROVIDER` for the *Deploy previews* context
+only, then grade hotels on a preview. Previews keep their own cache.
+
+**Switch the live site:** set both for *Production* and redeploy. **Switch back:** remove `SEARCH_PROVIDER` and redeploy.
+
+## Searches per grade
+
+The same as SerpApi (up to 32), plus one when the hotel has no listing id yet: SearchApi lists the hotels matching a
+name but doesn't open the match, so it's opened with a second search.
+
+## Written from the documentation, to check on real hotels
+
+- Response times. A search we wait on for more than 8.5 seconds is dropped and asked for again on the next call.
+- `is_unclaimed_listing`: in SearchApi's specification, not in its examples. Check it on a listing known to be unclaimed.
+- Instagram post dates (`iso_date`): in the specification, not in the examples. Without them "last posted" isn't scored.
+- How many photos and booking sites come back for a hotel.
+- Free cancellation: SearchApi's examples only show it when it's true. A seller without it reads as "not stated".
+- The text of SearchApi's errors, which decides whether we stop, retry or read "no results".
+- SearchApi allows a fifth of the plan's searches in an hour. If that holds for the 100 free ones, it's 20 an hour,
+  less than one full grade.
