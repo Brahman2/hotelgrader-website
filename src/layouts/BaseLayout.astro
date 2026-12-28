@@ -3,7 +3,6 @@ import '@fontsource-variable/schibsted-grotesk';
 import '../styles/global.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
-import { testerAccess } from '../lib/tester.mjs';
 
 interface Props {
   title?: string;
@@ -26,7 +25,6 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
 
 // Google Analytics 4 (property "hotelgrader.com"). Production builds only.
 const GA_ID = import.meta.env.PROD ? 'G-3G3TFQZW00' : '';
-const tester = testerAccess(process.env, import.meta.env.DEV);
 ---
 
 <!doctype html>
@@ -52,7 +50,7 @@ const tester = testerAccess(process.env, import.meta.env.DEV);
     </script>
     {GA_ID && (
       <script is:inline define:vars={{ GA_ID }}>
-        // Skipped for the team's tester browsers (?test=) so our own runs stay out of the numbers.
+        // Skipped for the team's tester browsers (?test=on) so our own runs stay out of the numbers.
         (function () {
           // Only the live site counts: not a preview, and not the team's own admin page.
           if (!/(^|\.)hotelgrader\.com$/.test(location.hostname) || location.pathname.indexOf('/admin') === 0) return;
@@ -152,9 +150,9 @@ const tester = testerAccess(process.env, import.meta.env.DEV);
         });
       })();
     </script>
-    <script is:inline define:vars={{ tester }}>
-      // Tester switch for the team. ?test=on (on the live site, ?test= and the team's key: see src/lib/tester.mjs)
-      // unlocks the email gate in this browser, records no lead and keeps analytics off; ?test=off locks it again.
+    <script is:inline>
+      // Tester switch for the team. ?test=on unlocks the email gate in this browser, records no lead and
+      // keeps analytics off; ?test=off locks it again.
       (function () {
         var q = new URLSearchParams(location.search);
         var mode = q.get('test');
@@ -174,13 +172,9 @@ const tester = testerAccess(process.env, import.meta.env.DEV);
           } catch (e) {}
           location.replace(clean);
         }
+        if (mode === 'on') return set(true);
         if (mode === 'off') return set(false);
-        if (tester.open) return mode === 'on' ? set(true) : location.replace(clean);
-        if (!tester.hash || !window.crypto || !crypto.subtle) return location.replace(clean);
-        crypto.subtle.digest('SHA-256', new TextEncoder().encode(mode)).then(function (d) {
-          var hex = Array.from(new Uint8Array(d)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
-          if (hex === tester.hash) set(true); else location.replace(clean);
-        }, function () { location.replace(clean); });
+        location.replace(clean);
       })();
     </script>
   </body>

@@ -1,27 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import admin from '../netlify/functions/admin.mjs';
 import outreachRun from '../netlify/functions/outreach-batch-background.mjs';
 import { internalToken } from '../netlify/lib/monthly.mjs';
 import { sign } from '../netlify/lib/verify.mjs';
-import { MIN_KEY, testerAccess } from '../src/lib/tester.mjs';
 
-// What a preview may do that the live site may not, and the other way round.
-
-test('the live site has no open tester switch: only the hash of a long enough key', () => {
-  const key = 'a-long-tester-key-1';
-  assert.deepEqual(testerAccess({ CONTEXT: 'production' }), { open: false, hash: '' });
-  assert.deepEqual(testerAccess({ CONTEXT: 'production', TESTER_KEY: key }), { open: false, hash: createHash('sha256').update(key).digest('hex') });
-  assert.deepEqual(testerAccess({ CONTEXT: 'production', TESTER_KEY: 'x'.repeat(MIN_KEY - 1) }), { open: false, hash: '' }, 'a short key could be guessed from its hash');
-  assert.deepEqual(testerAccess({}), { open: false, hash: '' }, 'a build that doesn’t say where it’s going counts as live');
-});
-
-test('previews, branch deploys and local dev keep ?test=on', () => {
-  assert.equal(testerAccess({ CONTEXT: 'deploy-preview' }).open, true);
-  assert.equal(testerAccess({ CONTEXT: 'branch-deploy' }).open, true);
-  assert.equal(testerAccess({}, true).open, true);
-});
+// Outreach batches run on the live site only.
 
 /** Runs with these variables set and every outside call counted. */
 async function on(context, run) {

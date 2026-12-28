@@ -93,8 +93,6 @@ always `123456`.
   hotel's report card without the gate. `check-link.mjs` validates it.
 - The full report is open to every verified visitor. Sharing on LinkedIn is an
   optional button under the report card, not a gate.
-- For testing on a deploy preview, open any page with `?test=on` to skip the gate in
-  that browser (no lead is recorded), and `?test=off` to bring it back.
-- On the live site `?test=on` does nothing. Set `TESTER_KEY` in Netlify (16 characters
-  or more), deploy, then open any page with `?test=<that key>`. With no key set, tester
-  mode can't be turned on there. A browser already in tester mode stays in it.
+- For testing, open any page with `?test=on` to skip the gate in that browser, on the live
+  site too (no lead is recorded), and `?test=off` to bring it back. Anyone who knows the
+  address can use it.
