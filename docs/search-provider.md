@@ -22,13 +22,18 @@ their own cache, apart from the live site's and from other previews'.
 ## Searches per grade
 
 The same as SerpApi (up to 32), plus one when the hotel has no listing id yet: SearchApi lists the hotels matching a
-name but doesn't open the match, so it's opened with a second search.
+name but doesn't open the match, so it's opened with a second search. One more when the hotel's own site is missing from
+the search for its name: `google_rank_tracking` takes a second look before the report calls it missing.
+
+## Found on real answers (December 2026)
+
+- AI Mode and Tripadvisor are slower than at SerpApi. They get 20 and 12 seconds instead of 8.5 and 6.
+- Instagram posts have no date. It's worked out from the post's code, which holds the time the post was made.
+- A hotel's own page can come without its amenities. They're taken from the list the hotel was found in.
 
 ## Written from the documentation, to check on real hotels
 
-- Response times. A search we wait on for more than 8.5 seconds is dropped and asked for again on the next call.
 - `is_unclaimed_listing`: in SearchApi's specification, not in its examples. Check it on a listing known to be unclaimed.
-- Instagram post dates (`iso_date`): in the specification, not in the examples. Without them "last posted" isn't scored.
 - Google ads for a website address over 30 characters: SearchApi's specification doesn't take one, so they'd go unread. Ads aren't graded.
 - How many photos and booking sites come back for a hotel.
 - Free cancellation: SearchApi's examples only show it when it's true. A seller without it reads as "not stated".

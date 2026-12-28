@@ -2,7 +2,7 @@
 // where the hotel's own site ranks, who else ranks for the name, whether a
 // knowledge panel shows, and who is advertising on the name.
 
-import { placeNamed, search } from './serpapi.mjs';
+import { placeNamed, provider, search } from './serpapi.mjs';
 import { googleFor, localeOf, regionOf, searchPlaces } from '../shared/locale.mjs';
 
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
@@ -78,14 +78,22 @@ export async function brandSearch({ hotel, city, state, site }) {
     owner: ownerOf(realHost(x), siteHost),
     snippet: String(x.snippet ?? x.description ?? '').slice(0, 240),
   });
-  const results = (d.organic_results ?? []).slice(0, 10).map(row);
-  const mine = results.find((x) => x.owner === 'you');
+  const rows = (list) => (list ?? []).slice(0, 10).map(row);
+  const own = (x) => x.owner === 'you';
+  let results = rows(d.organic_results), searches = 1;
+  // SearchApi's page can lack a hotel's own site that Google does show. Before the report says it's missing, look
+  // again with the engine SearchApi makes for positions.
+  if (provider().id === 'searchapi' && siteHost && !results.some(own)) {
+    const again = await search({ engine: 'google_rank_tracking', q: query, ...googleFor(state), location: r.location, num: '10' });
+    if (again.ok) { searches += 1; const second = rows(again.data.organic_results); if (second.length >= 5) results = second; }
+  }
+  const mine = results.find(own);
   // Fewer than five results we could attribute to a site means the page was mostly modules; don't call the hotel absent on that.
   const readable = results.filter((x) => x.domain).length >= 5;
   const kg = d.knowledge_graph ?? null;
   const ads = (d.ads ?? []).map(row);
   return {
-    ok: true, error: '', searches: 1,
+    ok: true, error: '', searches,
     query, checkedAt: new Date().toISOString(), siteHost,
     results,
     found: mine ? true : readable ? false : null,

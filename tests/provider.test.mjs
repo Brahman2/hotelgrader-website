@@ -151,6 +151,21 @@ test('the brand search, its ads, panel and map results', async () => {
   assert.match(asked[0].location, /Portland/);
 });
 
+test('a hotel’s own site missing from SearchApi’s page is looked for once more before it’s called missing', async () => {
+  const others = ['booking.com', 'expedia.com', 'yelp.com', 'facebook.com', 'youtube.com'].map((d, i) => ({ position: i + 1, title: d, link: `https://www.${d}/x` }));
+  const mine = [{ position: 1, title: 'The Marlow', link: 'https://themarlow.example/' }, ...others.map((x) => ({ ...x, position: x.position + 1 }))];
+  const run = () => brandSearch({ ...target, site: facts.link });
+  const look = (env, second) => online(env, (q) => ({ body: q.engine === 'google_rank_tracking' ? { organic_results: second } : { organic_results: others, knowledge_graph: { title: 'The Marlow Hotel' } } }), run);
+  const a = await look(SEARCHAPI, mine);
+  assert.deepEqual([a.got.brandRank, a.got.found, a.got.hasKnowledgePanel, a.got.searches, a.spent], [1, true, true, 2, 2]);
+  assert.deepEqual([a.asked[1].q, a.asked[1].location], [a.asked[0].q, a.asked[0].location]);
+  const b = await look(SEARCHAPI, others);
+  assert.deepEqual([b.got.brandRank, b.got.found], [null, false]);
+  // An empty second page isn't evidence of anything.
+  assert.equal((await look(SEARCHAPI, [])).got.results.length, 5);
+  assert.equal((await look(SERP, mine)).asked.length, 1);
+});
+
 test('an AI answer keeps its hotel names and sources', async () => {
   const run = () => aiAnswer({ ...target, hotelClass: 4 });
   const [a, b] = await both(() => ({ reconstructed_markdown: '## Best\n- [The Marlow](https://x.example)', references: [{ link: 'https://www.booking.com/a', source: 'Booking' }] }), () => ({ markdown: '## Best\n- [The Marlow](https://x.example)', reference_links: [{ link: 'https://www.booking.com/a', source: 'Booking' }] }), run);
@@ -193,6 +208,9 @@ test('social profiles, and posts without dates stay undated', async () => {
   assert.deepEqual([asked[0].username, asked[0].profile_id], ['marlow', undefined]);
   const undated = await online(SEARCHAPI, () => ({ body: { profile: { username: 'marlow' }, posts: [{ type: 'image' }] } }), () => instagramProfile('marlow'));
   assert.deepEqual([undated.got.postsSeen, undated.got.postsRead, undated.got.lastPost], [1, 0, null]);
+  // The code in a post's address holds the time it was made. This pair is from SearchApi's own documentation.
+  const coded = await online(SEARCHAPI, () => ({ body: { profile: { username: 'marlow' }, posts: [{ type: 'reel', id: 'DgnVN8gvDk7' }, { type: 'image', id: 'not a code' }] } }), () => instagramProfile('marlow'));
+  assert.deepEqual([coded.got.postsSeen, coded.got.postsRead, coded.got.lastPost, coded.got.videos], [2, 1, '2026-12-06', 1]);
   const fb = await online(SEARCHAPI, () => ({ body: { page: { name: 'Marlow', link: 'https://facebook.com/marlow', is_verified: true, followers: { text: '3.4K followers', count: 3412 } }, about: { category: 'Hotel', website: 'themarlow.example' } } }), () => facebookProfile('marlow'));
   assert.deepEqual([fb.got.followers, fb.got.links, fb.got.verified, fb.asked[0].engine], [3412, ['https://themarlow.example'], true, 'facebook_business_page']);
 });

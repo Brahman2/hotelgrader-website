@@ -14,6 +14,17 @@ const put = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== 
 /** "$1,250" → 1250. */
 const amount = (s) => { const n = parseFloat(String(s ?? '').replace(/[^\d.]/g, '')); return n > 0 ? n : undefined; };
 const seconds = (iso) => { const t = Date.parse(iso ?? ''); return Number.isNaN(t) ? undefined : Math.floor(t / 1000); };
+/**
+ * When an Instagram post was made. SearchApi gives no date, but the code in a post's address is Instagram's own id in
+ * base 64, and the top bits of that id are the milliseconds since Instagram's epoch (24 August 2011).
+ */
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const postedAt = (code) => {
+  if (!/^[\w-]{9,12}$/.test(code ?? '')) return undefined;
+  const id = [...code].reduce((n, c) => n * 64n + BigInt(ALPHABET.indexOf(c)), 0n);
+  const t = Number((id >> 23n) + 1314220021721n);
+  return t <= Date.now() + 864e5 ? Math.floor(t / 1000) : undefined;
+};
 const count = (x) => (x && typeof x === 'object' ? x.count ?? x.text : x);
 
 // ---------- hotels ----------
@@ -79,6 +90,8 @@ const ENGINES = {
     ask: q,
     read: (d) => ({ ...d, local_results: Array.isArray(d.local_results) ? { places: d.local_results } : d.local_results }),
   }),
+  // Positions only, with no panel or ads. Used for a second look when a hotel's own site is missing from the first.
+  google_rank_tracking: ({ google_domain: _d, ...q }) => ({ ask: q, read: (d) => ({ organic_results: list(d.organic_results) }) }),
   google_ai_mode: (q) => ({
     ask: q,
     read: (d) => put({ reconstructed_markdown: d.markdown, text_blocks: list(d.text_blocks).map(block), references: list(d.reference_links) }),
@@ -105,7 +118,7 @@ const ENGINES = {
       const p = obj(d.profile);
       return p.username ? { profile_results: put({
         username: p.username, full_name: p.name, followers: p.followers, is_verified: p.is_verified, is_private: p.is_private, external_url: p.external_link, bio_links: p.bio_links,
-        posts: Array.isArray(d.posts) ? d.posts.map((x) => put({ taken_at: seconds(x.iso_date), is_video: x.type === 'video' || x.type === 'reel' })) : undefined,
+        posts: Array.isArray(d.posts) ? d.posts.map((x) => put({ taken_at: seconds(x.iso_date) ?? postedAt(x.id), is_video: x.type === 'video' || x.type === 'reel' })) : undefined,
       }) } : null;
     },
   }),
@@ -140,13 +153,16 @@ function errorOf(status, message) {
   return (m || `http-${status}`).slice(0, 200);
 }
 
+/** Engines that take longer here than at SerpApi, and how long each gets, in milliseconds. */
+const PATIENCE = { google_ai_mode: 20000, tripadvisor: 12000, tripadvisor_place: 12000 };
+
 const auth = (key) => ({ Authorization: `Bearer ${key}` });
 
 /** One search. Returns { ok, data, error, billed }. Throws only what fetch throws. */
 export async function ask(params, { key, timeout }) {
   const t = translate(params);
   if (!t) return { ok: false, error: `no-engine-${params.engine}`.slice(0, 80), data: null, billed: false };
-  const res = await fetch(`${BASE}/search?${new URLSearchParams(t.ask)}`, { headers: auth(key), signal: AbortSignal.timeout(timeout) });
+  const res = await fetch(`${BASE}/search?${new URLSearchParams(t.ask)}`, { headers: auth(key), signal: AbortSignal.timeout(Math.max(timeout, PATIENCE[params.engine] ?? 0)) });
   const d = await res.json().catch(() => null);
   // 429 is either the hour's limit, which passes, or the month's, which doesn't. The account says which, for free.
   if (res.status === 429) {

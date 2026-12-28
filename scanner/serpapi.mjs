@@ -14,7 +14,8 @@ export function provider() {
   return String(process.env.SEARCH_PROVIDER ?? '').trim().toLowerCase() === 'searchapi' && process.env.SEARCHAPI_KEY
     ? { id: 'searchapi', name: 'SearchApi', dashboard: 'https://www.searchapi.io', key: process.env.SEARCHAPI_KEY, usdPerSearch: 0.004,
       // SearchApi lists hotels by name but doesn't open the one that matches, so finding a new hotel can take one more search.
-      extraSearches: 1 }
+      // The brand search can take a second look (scanner/search.mjs).
+      extraSearches: 2 }
     : { id: 'serpapi', name: 'SerpAPI', dashboard: 'https://serpapi.com/dashboard', key: process.env.SERPAPI_KEY, usdPerSearch: 0.015, extraSearches: 0 };
 }
 
