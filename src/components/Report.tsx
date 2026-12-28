@@ -468,6 +468,7 @@ function Prices({ a }: { a: Assessment }) {
       </>
     );
   };
+  const terms = (c: (typeof tn)[number]['channels'][number]) => (c.listed ? <TermsCell t={c} differs={c.differs} /> : <span className="text-ink-40">no rate shown</span>);
   return (
     <Section fold id="rates" title={pn.length >= 2 ? `Rate parity on ${stays} stays` : 'Rate parity'}
       kicker={`Your own site against ${sites.slice(0, -1).join(', ')} and ${sites.slice(-1)[0]} for the same dates, read from Google’s hotel search: ${pn.length > 2 ? 'a midweek night, a Friday-to-Sunday weekend priced as the whole two-night stay, and a midweek night about ten weeks out' : pn.length === 2 ? 'two of the stays we sample, with a weekend priced as the whole two nights' : 'one stay'}. Within 1% is parity; an OTA below your rate is a parity loss (up to 18% below counts at half weight; beyond that in full), your site below theirs a parity win. Where Google lists rooms we compare the same room; otherwise the lowest rate on each site. A missing rate is never counted as a match.`}>
@@ -543,22 +544,32 @@ function Prices({ a }: { a: Assessment }) {
           {tn.length > 0 && (
             <div className="mt-6 border-t border-edge pt-4">
               <div className="meta mb-2">Cancellation terms and fees, not graded</div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[460px] text-[13px]">
-                  <thead>
-                    <tr className="text-ink-60 text-left align-top"><th className="font-normal py-1.5">channel</th>{tn.map((n) => <th key={n.night ?? n.kind} className="font-normal py-1.5">{n.night ? day(n.night) : ''}</th>)}</tr>
-                  </thead>
-                  <tbody>
-                    <tr className="border-t border-edge align-top"><td className="py-2 font-semibold">Your site</td>{tn.map((n) => <td key={n.night ?? n.kind} className="py-2 pr-3"><TermsCell t={n.own} /></td>)}</tr>
-                    {par.channels.map((ch, i) => (
-                      <tr key={ch} className="border-t border-edge align-top">
-                        <td className="py-2 text-ink-60">{ch}</td>
-                        {tn.map((n) => <td key={n.night ?? n.kind} className="py-2 pr-3">{n.channels[i].listed ? <TermsCell t={n.channels[i]} differs={n.channels[i].differs} /> : <span className="text-ink-40">no rate shown</span>}</td>)}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              {/* One stay under another on a phone, like the parity table above, so nothing scrolls sideways. */}
+              <div className="sm:hidden space-y-4">
+                {tn.map((n) => (
+                  <div key={n.night ?? n.kind} className="border-t border-edge pt-3">
+                    <h4 className="text-[13.5px]">{n.night ? day(n.night) : ''}</h4>
+                    <dl className="m-0 mt-1 text-[13px] divide-y divide-[var(--edge)]">
+                      <div className="grid grid-cols-[92px_1fr] gap-x-3 py-2"><dt className="font-semibold">Your site</dt><dd className="m-0 min-w-0"><TermsCell t={n.own} /></dd></div>
+                      {par.channels.map((ch, i) => <div key={ch} className="grid grid-cols-[92px_1fr] gap-x-3 py-2"><dt className="text-ink-60">{ch}</dt><dd className="m-0 min-w-0">{terms(n.channels[i])}</dd></div>)}
+                    </dl>
+                  </div>
+                ))}
               </div>
+              <table className="hidden sm:table w-full text-[13px]">
+                <thead>
+                  <tr className="text-ink-60 text-left align-top"><th className="font-normal py-1.5">channel</th>{tn.map((n) => <th key={n.night ?? n.kind} className="font-normal py-1.5">{n.night ? day(n.night) : ''}</th>)}</tr>
+                </thead>
+                <tbody>
+                  <tr className="border-t border-edge align-top"><td className="py-2 font-semibold">Your site</td>{tn.map((n) => <td key={n.night ?? n.kind} className="py-2 pr-3"><TermsCell t={n.own} /></td>)}</tr>
+                  {par.channels.map((ch, i) => (
+                    <tr key={ch} className="border-t border-edge align-top">
+                      <td className="py-2 text-ink-60">{ch}</td>
+                      {tn.map((n) => <td key={n.night ?? n.kind} className="py-2 pr-3">{terms(n.channels[i])}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
               <p className="text-ink-60 text-[13.5px] mt-3">As Google shows them for the lowest rate on each site. “Not stated” means Google didn’t say, not that the rate can’t be cancelled. A fee added only at checkout doesn’t show here.</p>
             </div>
           )}
