@@ -175,3 +175,18 @@ test('the probe: plain http on the secure port, nothing listening, silence, and 
   } finally { http.close(); mute.close(); }
   assert.equal((await probeTls('h.example', { port: http.address()?.port ?? 1, lookup: local })).result, 'none');
 });
+
+test('a reply to an audit request goes to whoever asked, and to the team when no address was typed', async (t) => {
+  const { default: correction } = await import('../netlify/functions/correction.mjs');
+  const env = { RESEND_API_KEY: 'x', LEADS_TO: 'team@example.com', REPLY_TO: '', CONTEXT: 'production' };
+  const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  Object.assign(process.env, env);
+  const mails = [];
+  globalThis.fetch = async (url, init) => { if (String(url).includes('resend')) mails.push(JSON.parse(init.body)); return new Response('{}'); };
+  const send = (body) => correction(new Request('https://hotelgrader.com/api/correction', { method: 'POST', body: JSON.stringify({ hotel: 'Hotel Example', message: 'Asked about it.', ...body }) }), {});
+  assert.equal((await send({ finding: 'security-audit', email: 'gm@hotel.example', emailTyped: true })).status, 200);
+  assert.equal((await send({ email: 'signed-in@hotel.example' })).status, 200);
+  assert.deepEqual(mails.map((m) => [m.to, m.reply_to]), [[['team@example.com'], 'gm@hotel.example'], [['team@example.com'], 'team@example.com']]);
+});
