@@ -9,13 +9,20 @@ import * as searchapi from './searchapi.mjs';
 
 const BASE = 'https://serpapi.com';
 
+const onSearchApi = () => String(process.env.SEARCH_PROVIDER ?? '').trim().toLowerCase() === 'searchapi' && !!process.env.SEARCHAPI_KEY;
+const serpapi = () => ({ id: 'serpapi', name: 'SerpAPI', dashboard: 'https://serpapi.com/dashboard', key: process.env.SERPAPI_KEY, usdPerSearch: 0.015, extraSearches: 0 });
+/** The most plain Google searches in one grade: one for the hotel's name, three for its town. */
+export const PLAIN_PER_SCAN = 4;
+/** SerpApi, when it answers the plain Google searches beside SearchApi (see search()). Null when one provider does everything. */
+export const beside = () => (onSearchApi() && process.env.SERPAPI_KEY ? serpapi() : null);
+
 /** Who answers. Without a SearchApi key it stays SerpApi, so a half-done switch can't stop the scans. */
 export function provider() {
-  return String(process.env.SEARCH_PROVIDER ?? '').trim().toLowerCase() === 'searchapi' && process.env.SEARCHAPI_KEY
+  return onSearchApi()
     ? { id: 'searchapi', name: 'SearchApi', dashboard: 'https://www.searchapi.io', key: process.env.SEARCHAPI_KEY, usdPerSearch: 0.004,
       // SearchApi lists hotels by name but doesn't open the one that matches, so finding a new hotel can take one more search.
       extraSearches: 1 }
-    : { id: 'serpapi', name: 'SerpAPI', dashboard: 'https://serpapi.com/dashboard', key: process.env.SERPAPI_KEY, usdPerSearch: 0.015, extraSearches: 0 };
+    : serpapi();
 }
 
 export const hasKey = () => !!provider().key;
@@ -24,9 +31,13 @@ export const hasKey = () => !!provider().key;
 // so this is the one place to count them. SerpApi bills a search that worked, even when Google had nothing to
 // show, and not one that failed. A search we stopped waiting for is counted too, because SerpApi may still
 // finish it. An answer from SerpApi's own cache is free but looks the same, so the count can read a little high.
-let spent = 0;
+let spent = 0, plain = 0, dry = false;
 /** How many searches were spent since this was last called. Starts again from zero. */
 export function takeSearches() { const n = spent; spent = 0; return n; }
+/** How many of them SerpApi answered beside SearchApi, which has its own price. Starts again from zero. */
+export function takePlain() { const n = plain; plain = 0; return n; }
+/** Whether SerpApi, beside SearchApi, has said its plan is used up since this was last called. */
+export function takeDry() { const was = dry; dry = false; return was; }
 
 /**
  * One search. Returns { ok, data, error, ms, by }. Never throws. `by` is who answered.
@@ -37,13 +48,18 @@ export function takeSearches() { const n = spent; spent = 0; return n; }
  */
 export async function search(params, { timeout = 8500 } = {}) {
   const { id, key } = provider();
-  if (id === 'searchapi' && params.engine === 'google' && process.env.SERPAPI_KEY) {
+  if (params.engine === 'google' && beside()) {
     const r = await askOne('serpapi', process.env.SERPAPI_KEY, params, timeout);
+    if (billed(r)) plain += 1;
+    if (/run out of searches/i.test(r.error)) dry = true;
     // A town Google doesn't list, or no results, is SerpApi's answer. Anything else is SerpApi not answering.
     if (r.ok || /unsupported.*location|returned any results/i.test(r.error)) return r;
   }
   return key ? askOne(id, key, params, timeout) : { ok: false, error: 'no-key', data: null, ms: 0, by: id };
 }
+
+/** SerpApi bills an answer, an answer with nothing in it, and perhaps one we stopped waiting for. */
+const billed = (r) => r.ok || r.error === 'timeout' || /returned any results/i.test(r.error);
 
 async function askOne(id, key, params, timeout) {
   return { ...(await send(id, key, params, timeout)), by: id };
@@ -70,9 +86,8 @@ async function send(id, key, params, timeout) {
   }
 }
 
-/** Searches left on the plan this month, or null if it couldn't be read. Free to call. */
-export async function searchesLeft() {
-  const { id, key } = provider();
+/** Searches left on a provider's plan this month, or null if it couldn't be read. Free to call. */
+export async function searchesLeft({ id, key } = provider()) {
   if (!key) return null;
   try {
     if (id === 'searchapi') return await searchapi.left(key);

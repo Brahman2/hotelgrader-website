@@ -2,7 +2,7 @@
 // where the hotel's own site ranks, who else ranks for the name, whether a
 // knowledge panel shows, and who is advertising on the name.
 
-import { placeNamed, search } from './serpapi.mjs';
+import { beside, placeNamed, search } from './serpapi.mjs';
 import { googleFor, localeOf, regionOf, searchPlaces } from '../shared/locale.mjs';
 
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
@@ -40,6 +40,9 @@ function realHost(x) {
   // Social results show a follower count where the address would be ("228.3K+ followers").
   return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(d) ? d : '';
 }
+
+/** With two providers at work, which one a reading came from: they have their own prices. */
+export const answeredBy = (r) => (beside() ? { by: r.by } : {});
 
 /** Who a result belongs to, from the hotel's point of view. */
 export function ownerOf(link, siteHost) {
@@ -87,7 +90,7 @@ export async function brandSearch({ hotel, city, state, site }) {
   const ads = (d.ads ?? []).map(row);
   return {
     ok: true, error: '', searches: 1,
-    query, checkedAt: new Date().toISOString(), siteHost,
+    query, ...answeredBy(r), checkedAt: new Date().toISOString(), siteHost,
     results,
     found: mine ? true : readable ? false : null,
     location: r.location,

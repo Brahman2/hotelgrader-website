@@ -131,7 +131,8 @@ const ENGINES = {
 
 /** The question in SearchApi's words, and how to read its answer. Null for an engine we don't know. */
 export function translate(params) {
-  const { hl, gl, ...rest } = params;
+  // SearchApi documents no copy of its own to skip, so `no_cache` isn't sent.
+  const { hl, gl, no_cache: _c, ...rest } = params;
   const e = Object.hasOwn(ENGINES, rest.engine) ? ENGINES[rest.engine](rest) : null;
   if (!e) return null;
   // English is the default everywhere, and engines spell it differently ("en", "en-US"), so it isn't sent.

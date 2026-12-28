@@ -2,7 +2,7 @@
 // reading. The SearchApi answers here follow its documentation, with a made-up hotel; they aren't recorded calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasKey, placeNamed, provider, search, searchesLeft, takeSearches } from '../scanner/serpapi.mjs';
+import { hasKey, placeNamed, provider, search, searchesLeft, takeDry, takePlain, takeSearches } from '../scanner/serpapi.mjs';
 import { translate } from '../scanner/searchapi.mjs';
 import { nightQuote, scanPrices, townRanking } from '../scanner/prices.mjs';
 import { recentReviews } from '../scanner/reviews.mjs';
@@ -13,10 +13,11 @@ import { googleAds, metaAds } from '../scanner/ads.mjs';
 import { tripadvisorPage } from '../scanner/tripadvisor.mjs';
 import { facebookProfile, instagramProfile } from '../scanner/social.mjs';
 import { storeName } from '../netlify/lib/blobs.mjs';
-import { unitCosts } from '../netlify/lib/meter.mjs';
+import { plainCost, plainIn, searchesUsd, unitCosts, worstSearchesUsd } from '../netlify/lib/meter.mjs';
+import { checkBudget, plainLeft } from '../netlify/lib/budget.mjs';
 import { COUNTRIES } from '../shared/locale.mjs';
 
-const VARS = ['SERPAPI_KEY', 'SEARCHAPI_KEY', 'SEARCH_PROVIDER', 'COST_PER_SEARCH'];
+const VARS = ['SERPAPI_KEY', 'SEARCHAPI_KEY', 'SEARCH_PROVIDER', 'COST_PER_SEARCH', 'COST_PER_PLAIN_SEARCH', 'LEADS_TO', 'RESEND_API_KEY'];
 /** Runs with these settings and this answer to every call, then puts things back. Returns what `run` gave and what was asked. */
 async function online(env, reply, run) {
   const had = { fetch: globalThis.fetch, env: Object.fromEntries(VARS.map((k) => [k, process.env[k]])) };
@@ -249,4 +250,34 @@ test('searches left and town names come from the provider in use', async () => {
   assert.deepEqual([left.got, left.asked[0].path], [5200, '/api/v1/me']);
   const town = await online(SEARCHAPI, () => ({ body: [{ name: 'Wells', country_code: 'GB', target_type: 'City', canonical_name: 'Wells,England,United Kingdom' }] }), () => placeNamed('Wells', COUNTRIES.GB));
   assert.deepEqual([town.got, town.asked[0].path], ['Wells,England,United Kingdom', '/api/v1/locations']);
+});
+
+test('SerpApi beside SearchApi has its own balance, price and alerts', async () => {
+  const balance = (n) => (q) => ({ body: q.host === 'serpapi.com' ? { total_searches_left: n } : { account: { remaining_searches: 9000 } } });
+  const read = await online(SEARCHAPI, balance(212), async () => [await searchesLeft(), await plainLeft()]);
+  assert.deepEqual(read.got, [9000, { name: 'SerpAPI', low: 60, left: 212 }]);
+  assert.deepEqual((await online(SERP, balance(212), async () => [await searchesLeft(), await plainLeft(), plainCost()])).got, [212, null, null]);
+  assert.equal((await online(ALONE, balance(212), plainLeft)).got, null);
+
+  // 29 searches, 4 of them SerpApi's: 25 at $0.004 and 4 at $0.015.
+  const usd = (env) => online(env, () => ({ body: {} }), async () => [searchesUsd(29, 4), worstSearchesUsd(29)].map((x) => Math.round(x * 1000) / 1000));
+  assert.deepEqual((await usd(SEARCHAPI)).got, [0.16, 0.16]);
+  assert.deepEqual((await usd({ ...SEARCHAPI, COST_PER_PLAIN_SEARCH: '0' })).got, [0.1, 0.116]);
+  assert.deepEqual((await usd(SERP)).got, [0.435, 0.435]);
+
+  // What a scan and the meter count as SerpApi's.
+  takePlain();
+  const since = new Date(Date.now() - 1000).toISOString();
+  const one = await online(SEARCHAPI, () => ({ body: { organic_results: [] } }), async () => [await brandSearch({ ...target, site: facts.link }), takePlain()]);
+  assert.deepEqual([one.got[0].by, plainIn({ live: { search: one.got[0] } }, since), one.got[1]], ['serpapi', 1, 1]);
+  const alone = await online(SERP, () => ({ body: { organic_results: [] } }), async () => [await brandSearch({ ...target, site: facts.link }), takePlain()]);
+  assert.deepEqual([Object.hasOwn(alone.got[0], 'by'), alone.got[1]], [false, 0]);
+
+  // Running low is mailed by the daily check, and running out is seen the moment it happens.
+  const mail = { LEADS_TO: 'team@site.example', RESEND_API_KEY: 'made-up' };
+  const sent = async (n) => (await online({ ...SEARCHAPI, ...mail }, balance(n), checkBudget)).asked.filter((q) => q.host === 'api.resend.com').length;
+  assert.deepEqual([await sent(212), await sent(59), await sent(2)], [0, 1, 1]);
+  takeDry();
+  const out = await online(SEARCHAPI, (q) => (q.host === 'serpapi.com' ? { status: 429, body: { error: 'Your account has run out of searches.' } } : { body: { organic_results: [] } }), async () => { await brandSearch({ ...target, site: facts.link }); return [takeDry(), takeDry(), takePlain()]; });
+  assert.deepEqual(out.got, [true, false, 0]);
 });

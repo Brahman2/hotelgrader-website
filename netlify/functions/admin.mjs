@@ -10,6 +10,7 @@ import { TIPS } from '../lib/tips.mjs';
 import { eligibilityReason, eligible, idOf, listContacts } from '../lib/contacts.mjs';
 import { scanFor, scanKey } from '../lib/scan.mjs';
 import { searchesLeft } from '../../scanner/serpapi.mjs';
+import { plainLeft } from '../lib/budget.mjs';
 import {
   buildEmail, getSettings, issueDate, issueMonth, MAX_SEARCHES_PER_HOTEL, previousFor, readiness, runRecord, saveSettings,
   sendMonthlyMail, snapshotOf, trigger,
@@ -102,10 +103,10 @@ const handle = async (req) => {
     const hotels = new Set(contacts.flatMap((c) => (c.hotels ?? []).map((h) => h.key)));
     const [y, m] = label.split('-').map(Number);
     const lastLabel = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
-    const [rescan, rescanPrev, send, sendTest, left] = await Promise.all([runRecord(`rescan-${label}`), runRecord(`rescan-${lastLabel}`), runRecord(`send-${label}`), runRecord(`send-${label}-test`), searchesLeft()]);
+    const [rescan, rescanPrev, send, sendTest, left, plain] = await Promise.all([runRecord(`rescan-${label}`), runRecord(`rescan-${lastLabel}`), runRecord(`send-${label}`), runRecord(`send-${label}-test`), searchesLeft(), plainLeft()]);
     const summarizeRun = (r) => r && { month: r.month, startedAt: r.startedAt, finishedAt: r.finishedAt, total: r.total ?? null, done: Object.values(r.hotels ?? {}).filter((h) => h.status === 'done').length, skippedForCap: Object.values(r.hotels ?? {}).filter((h) => h.status === 'skipped-cap').length, searches: r.searches, usd: r.usd, stoppedForCap: r.stoppedForCap, paused: !!r.paused };
     return json(200, {
-      you: who, searchesLeft: left, templateVersion: TEMPLATE_VERSION, issue: label, settings, readiness: readiness(settings),
+      you: who, searchesLeft: left, plainLeft: plain, templateVersion: TEMPLATE_VERSION, issue: label, settings, readiness: readiness(settings),
       env: { testTo: !!process.env.MONTHLY_TEST_TO, postal: !!process.env.MAIL_POSTAL_ADDRESS, admins: admins().length },
       contacts: { total: contacts.length, eligible: contacts.filter(eligible).length, byReason, hotels: hotels.size, error: contactsError },
       estimate: { hotels: hotels.size, maxSearches: hotels.size * MAX_SEARCHES_PER_HOTEL, maxUsd: Math.round(hotels.size * MAX_SEARCHES_PER_HOTEL * settings.costPerSearch * 100) / 100 },
@@ -170,8 +171,8 @@ const handle = async (req) => {
   // ----- usage, feedback and deletion (see docs/data.md) -----
   if (action === 'usage') {
     try {
-      const [counts, left] = await Promise.all([usage(14), searchesLeft()]);
-      return json(200, { ...counts, searchesLeft: left });
+      const [counts, left, plain] = await Promise.all([usage(14), searchesLeft(), plainLeft()]);
+      return json(200, { ...counts, searchesLeft: left, plainLeft: plain });
     } catch { return json(502, { error: 'The usage counts couldn’t be read. Try again.' }); }
   }
   if (action === 'feedback') {

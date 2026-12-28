@@ -8,6 +8,7 @@ SearchApi.io's answers into SerpApi's form, so the collectors and the grading do
 | `SERPAPI_KEY` | SerpApi's key (in use today) |
 | `SEARCHAPI_KEY` | SearchApi's key. Does nothing on its own |
 | `SEARCH_PROVIDER` | `searchapi` switches over, once `SEARCHAPI_KEY` is set. Anything else, or unset, is SerpApi |
+| `COST_PER_PLAIN_SEARCH` | What a SerpApi search costs in the cost figures when both are in use ($0.015). Set 0 on its free plan |
 | `COST_PER_SEARCH` | Overrides the cost used in the usage report ($0.015 for SerpApi, $0.004 for SearchApi) |
 
 Netlify only picks up a changed variable on the next deploy. The build's tests run with both SearchApi variables blank, so
@@ -27,8 +28,10 @@ name but doesn't open the match, so it's opened with a second search.
 **Keep `SERPAPI_KEY` set.** The plain Google searches (one for the hotel's name, up to three for its town) still go to
 SerpApi, because SearchApi's results left out the hotel's own site on both hotels tried. That's up to 4 searches a
 grade, so SerpApi's free plan (250 a month) covers about 60 new grades. When SerpApi can't answer, SearchApi does, and
-a missing site is then "not scored" instead of a fault. The admin's "searches left" and the usage report's cost are
-SearchApi's only.
+a missing site is then "not scored" instead of a fault.
+
+SerpApi's balance has its own row in `/admin`, and its own emails to `LEADS_TO`: one below 60 left and one when it runs
+out, each once a month. Pro checks draw on the same plan.
 
 ## Found on real answers (December 2026)
 
