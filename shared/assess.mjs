@@ -12,6 +12,8 @@
 //   - Every check is scored from a fact the scan observed. A check with no
 //     evidence is "unknown": it earns nothing and costs nothing, and it lowers
 //     the function's coverage instead of its score.
+//   - A basic nearly every hotel passes earns half its points when passed and costs all of them when failed
+//     (countsFor in checks.mjs). Coverage still counts its full points.
 //   - A check we have never built carries no points. It is listed as not assessed yet, so a full read of a
 //     hotel reads as full, and a low coverage always means we failed to see something this time.
 //   - A few checks are shown and never graded ("shownOnly"): what can be read from outside is partial, or a hotel
@@ -28,14 +30,14 @@
 
 import { pickSet, MIN_SET } from './compset.mjs';
 import { brandOf, softBrandOf, BRAND_RUN_PARTS, BRAND_RUN_CHECKS } from './brands.mjs';
-import { CHECKS, FIXES } from './checks.mjs';
+import { CHECKS, FIXES, countsFor } from './checks.mjs';
 import { digits, leadsHome, markupTypes, namedIn, namesHotel, ownResults, ownSite, profileIn, sameNumber, siteOf } from './match.mjs';
 import { basics, safetyRows } from './safety.mjs';
 import { compareListings } from './listing.mjs';
 import { readPhotos, siteImages } from './photos.mjs';
 import { localeOf, moneyIn, parityChannels, regionOf } from './locale.mjs';
 
-export const METHOD_VERSION = '2.11';
+export const METHOD_VERSION = '2.12';
 
 /** Importance of each function, in points out of 100. Heaviest first: the report and the methodology page list them in this order. */
 export const FUNCTIONS = [
@@ -389,7 +391,7 @@ export function assess(audit, crawl = null, live = null) {
     }
     const status = extra.status ?? (earned == null ? 'unknown' : earned >= 0.85 ? 'pass' : earned >= 0.5 ? 'partial' : 'fail');
     // Doesn't apply to this hotel: no points, so it can't lower coverage either.
-    add(fn, { id, label: def.label, max: status === 'na' ? 0 : def.points, earned: earned == null ? null : Math.max(0, Math.min(1, earned)), status, observed, source, when: extra.when ?? when, note: extra.note, ...(def.deducts ? { deducts: def.deducts } : {}), ...about });
+    add(fn, { id, label: def.label, max: status === 'na' ? 0 : def.points, earned: earned == null ? null : Math.max(0, Math.min(1, earned)), status, observed, source, when: extra.when ?? when, note: extra.note, ...(def.deducts ? { deducts: def.deducts } : {}), ...(def.basic ? { basic: true } : {}), ...about });
   };
 
   // --- Website and booking path (19) ---
@@ -1118,18 +1120,21 @@ export function assess(audit, crawl = null, live = null) {
     const scoredChecks = checks.filter((c) => c.earned != null && c.max > 0);
     const total = checks.reduce((n, c) => n + c.max, 0) || 1;
     const seen = scoredChecks.reduce((n, c) => n + c.max, 0);
-    const got = scoredChecks.reduce((n, c) => n + c.max * c.earned, 0);
+    // What the seen checks count for: a passed basic counts by half, everything else in full.
+    const counted = scoredChecks.reduce((n, c) => n + countsFor(c), 0);
+    const got = scoredChecks.reduce((n, c) => n + countsFor(c) * c.earned, 0);
     // A part with no points left in it is run by the hotel's brand: it sits out of the grade and out of coverage.
     const sitsOut = checks.length > 0 && checks.every((c) => c.max === 0) && checks.some((c) => c.brandRun);
     // One answer from one assistant is reported in words. "Strong" or "Mostly unread" would say too much or too little.
     const word = f.key === 'ai' && oneAnswer ? (mentions ? 'Named in one answer' : 'Not named in one answer') : '';
-    return { ...f, checks, coverage: seen / total, score: seen > 0 ? Math.round((got / seen) * 100) : null, brandRun: sitsOut, word };
+    return { ...f, checks, coverage: seen / total, counted: counted / total, score: counted > 0 ? Math.round((got / counted) * 100) : null, brandRun: sitsOut, word };
   });
   const seenWeight = functions.reduce((n, f) => n + f.weight * f.coverage, 0);
   // Coverage is measured against the parts that apply to this hotel: all of them for an independent.
   const applicable = functions.reduce((n, f) => n + (f.brandRun ? 0 : f.weight), 0) || 100;
   const coverage = seenWeight / applicable;
-  const earned = seenWeight > 0 ? Math.round(functions.reduce((n, f) => n + f.weight * f.coverage * (f.score ?? 0), 0) / seenWeight) : null;
+  const countedWeight = functions.reduce((n, f) => n + f.weight * f.counted, 0);
+  const earned = countedWeight > 0 ? Math.round(functions.reduce((n, f) => n + f.weight * f.counted * (f.score ?? 0), 0) / countedWeight) : null;
   // The missing basics come off the total, each by the same amount.
   const deductions = functions.flatMap((f) => f.checks.filter((c) => c.deducts && c.earned === 0).map((c) => ({ id: `${f.key}.${c.id}`, points: c.deducts, why: c.observed })));
   const score = earned == null ? null : Math.max(0, earned - deductions.reduce((n, d) => n + d.points, 0));
@@ -1539,7 +1544,7 @@ export function assess(audit, crawl = null, live = null) {
 
   // ---------- strengths ----------
   const strengths = functions.flatMap((f) => f.checks.filter((c) => c.earned != null && c.earned >= 0.85 && c.max > 0)
-    .map((c) => ({ label: c.label, observed: c.observed, fn: f.name, value: f.weight * (c.max / 100) })))
+    .map((c) => ({ label: c.label, observed: c.observed, fn: f.name, value: f.weight * (countsFor(c) / 100) })))
     .sort((a, b) => b.value - a.value).slice(0, 4);
 
   // ---------- one improvement example ----------

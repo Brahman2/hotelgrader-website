@@ -40,6 +40,8 @@ export interface Check {
   brandRun?: boolean;
   /** Points this takes off the whole grade when it fails outright. It has no share of its part. */
   deducts?: number;
+  /** True for a basic nearly every hotel passes: passing earns half its points, failing costs all of them. */
+  basic?: boolean;
   /** True for a check we have never built: listed as not assessed yet, with no points. */
   notBuilt?: boolean;
   /** True for a check that is shown and never graded, with no points. */
@@ -58,6 +60,8 @@ export interface FunctionResult extends FunctionDef {
   checks: Check[];
   /** Share of this function's points that had evidence, 0..1. */
   coverage: number;
+  /** Share of this function's points that count toward the grade, 0..1. Lower than coverage when basics passed. */
+  counted: number;
   score: number | null;
   /** True when the whole part is run by the hotel's brand and sits out of the grade. */
   brandRun?: boolean;

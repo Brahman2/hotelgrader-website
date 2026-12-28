@@ -2,7 +2,7 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import HeroForm from '../components/HeroForm.tsx';
 import { FUNCTIONS, METHOD_VERSION, MIN_COVERAGE } from '../../shared/assess.mjs';
-import { OWNERS, checksIn } from '../../shared/checks.mjs';
+import { BASIC_CREDIT, CHECKS, OWNERS, checksIn } from '../../shared/checks.mjs';
 import { BASIC_DEDUCTION } from '../../shared/safety.mjs';
 
 // The weights, the checks and the "not yet" lists on this page are read from shared/assess.mjs and
@@ -10,6 +10,9 @@ import { BASIC_DEDUCTION } from '../../shared/safety.mjs';
 
 const HOW = { direct: 'read directly', sampled: 'sampled', ai: 'AI read' };
 const floor = Math.round(MIN_COVERAGE * 100);
+const basicCount = Object.values(CHECKS).filter((c) => c.basic).length;
+/** What passing a basic is worth, as printed beside it: 10 points earn "5%", 25 earn "12.5%". */
+const passed = (c) => `${c.points * BASIC_CREDIT}%`;
 
 const states = [
   { name: 'A letter', body: 'Every part worth ten points or more was mostly read.' },
@@ -35,10 +38,11 @@ const answers = [
 const rules = [
   { head: 'Importance first', body: 'The 100 points are shared out across eleven parts of the job before any check is written. Checks split their part’s points. Adding small checks never makes a part count for more.' },
   { head: 'Only what was observed', body: 'A check with no evidence this time is left out. It earns nothing and costs nothing. It lowers how much of the assessment the grade rests on, and the report shows that share next to the grade.' },
+  { head: 'Basics earn half', body: `${basicCount} checks are basics that nearly every hotel passes, such as having a Google profile or a booking link. Passing one earns half its points. Failing one costs all of them. A part made up mostly of basics therefore counts for less when they all pass, and the problems elsewhere count for more.` },
   { head: 'One owner per issue', body: 'A problem is scored once, in the part it belongs to. A missing page title counts under brand, not again under search.' },
   { head: 'Hotel rules apply', body: 'Advice that doesn’t apply to hotels is never given. Google doesn’t let hotels edit opening hours, so we don’t check them.' },
   { head: 'Samples are called samples', body: 'Rates come from three sampled stays, and AI visibility from one question. The report says so beside each. An AI answer that leaves you out isn’t held against you, because the next one might name you.' },
-  { head: 'Two basics come off the top', body: `A website or booking engine with no working secure connection takes ${BASIC_DEDUCTION} points off the total, each. Having one earns nothing. If we couldn’t tell, nothing comes off.` },
+  { head: 'Security comes off the top', body: `A website or booking engine with no working secure connection takes ${BASIC_DEDUCTION} points off the total, each. Having one earns nothing. If we couldn’t tell, nothing comes off.` },
   { head: 'Never built, never counted', body: 'Some things we don’t check yet, such as the later steps inside your booking engine. They are listed as not assessed yet. They carry no points, so they can’t raise or lower a grade.' },
   { head: 'Shown, not graded', body: 'Some things we can only partly read from outside, or a hotel can have a good reason for them: cancellation terms and fees by channel, the first page of your booking engine, and whether your details agree across listings. The report shows what we saw. None of it moves the grade.' },
 ];
@@ -96,8 +100,8 @@ const sources = [
       </div>
       <p class="text-[13px] text-ink-60 mt-3 leading-relaxed max-w-[640px]">
         A plus marks the top half of a band. There are no minus grades. The score is the
-        points earned divided by the points we could observe, so an unseen part of the
-        assessment neither helps nor hurts. A missing security basic then comes off the total.
+        points earned divided by the points that counted, so an unseen part of the
+        assessment neither helps nor hurts. A basic that passed counts for half its points. A missing security basic then comes off the total.
       </p>
     </section>
 
@@ -124,7 +128,7 @@ const sources = [
                         <p class="text-[13px] text-ink-60 leading-relaxed mt-0.5">{c.why}</p>
                         <span class="meta">{OWNERS[c.owner]} · {HOW[c.reliability]}</span>
                       </div>
-                      <span class="meta tabular text-ink">{c.deducts ? `${c.deducts} off if missing` : c.shownOnly ? 'not graded' : `${c.points}%`}</span>
+                      <span class="meta tabular text-ink text-right">{c.deducts ? `${c.deducts} off if missing` : c.shownOnly ? 'not graded' : c.basic ? <>{c.points}%<br /><span class="text-ink-60">basic, {passed(c)} if passed</span></> : `${c.points}%`}</span>
                     </li>
                   ))}
                 </ul>
@@ -223,6 +227,10 @@ const sources = [
     <section class="mt-14">
       <h2 class="headline text-[22px] sm:text-[24px] mb-3">Versions</h2>
       <div class="border-t border-edge text-[14px]">
+        <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
+          <span class="meta tabular pt-0.5">2.12</span>
+          <p class="text-ink-60 leading-relaxed">December 2026. Basics that nearly every hotel passes now earn half their points. Failing one still costs all of them. Before this, passing them could hide a real problem, such as an OTA selling below your own rate, behind a high grade. What we check, how each check is read and the letter cutoffs are unchanged. Most grades come out lower, so a grade from 2.12 isn’t comparable with an earlier one.</p>
+        </div>
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
           <span class="meta tabular pt-0.5">2.11</span>
           <div class="text-ink-60 leading-relaxed space-y-3">
