@@ -5,6 +5,7 @@ import { call, day, Row, usd } from './admin-kit';
 
 type Status = {
   settings: { live: boolean; open: boolean; billingLive: boolean; capUsd: number; sampleSentVersion: string | null; approvedVersion: string | null };
+  searches: { left: number; reserve: number; checks: number } | null;
   readiness: { ready: boolean; missing: string[]; warnings: string[] };
   templateVersion: string; stripe: '' | 'test' | 'live'; webhook: boolean; lastRun: { at: string; checked: number; failed: number; alerts: number } | null; spend: { checks: number; searches: number; usd: number };
   counts: { trial: number; withCard: number; paid: number; pastDue: number; stopped: number };
@@ -47,6 +48,7 @@ export default function ProAdmin() {
           <Row label="Stopped">{s.counts.stopped}</Row>
           <Row label="Last daily run">{s.lastRun ? `${day(s.lastRun.at)}: ${s.lastRun.checked} checked, ${s.lastRun.failed} failed, ${s.lastRun.alerts} alerts` : 'not yet'}</Row>
           <Row label="Checks this month">{s.spend.checks} run, {s.spend.searches} searches, {usd(s.spend.usd)} of {usd(s.settings.capUsd)}</Row>
+          <Row label="Search plan">{s.searches ? `${s.searches.left} searches left this month. ${s.searches.reserve} are kept for free report cards, so there’s room for at least ${s.searches.checks} more checks` : 'couldn’t be read'}</Row>
           {[...s.readiness.missing.map((m) => `Before it can open: ${m}.`), ...s.readiness.warnings].map((m) => <p key={m} className="text-[13px] text-ink-60 mt-2">{m}</p>)}
 
           <div className="flex flex-wrap gap-2 mt-4">

@@ -307,9 +307,9 @@ test('revenue manager: each loss with its dates, rooms and tax basis, and the me
   const { body, subject, items } = to(kitsFor(busyDesk()), 'revenue');
   assert.equal(subject, 'Example Harbor Hotel: two rate questions');
   assert.match(body, /1\. Booking\.com was cheaper than our own site:\n- Booking\.com, the night of Jan 5, 2027: \$250 there and \$280 with us \(“Deluxe King Room” on both, before tax\)\.\n- Booking\.com, two nights from Jan 22, 2027: \$580 there and \$640 with us for the stay \(lowest rate on each site, before tax\)\.\nDone when: /);
-  assert.match(body, /Outside the major OTAs, two sites showed a lower rate than our own site\. For the night of Jan 5, 2027: Super\.com \$199 and Vio\.com \$214, against our \$280/);
+  assert.match(body, /Besides Booking\.com, Expedia and Priceline, two sites showed a lower rate than our own site\. For the night of Jan 5, 2027: Super\.com \$199 and Vio\.com \$214, against our \$280/);
   assert.match(body, /Expedia showed \$252 against our \$280 for the night of Jan 5, 2027\. At 10% lower, that is most likely its One Key member price, so I haven’t counted it\./);
-  assert.ok(!items.some((i) => /Expedia/.test(i.saw)));
+  assert.ok(!items.some((i) => /Expedia (was|showed)|\$252/.test(i.saw)));
   assert.match(body, /While you’re in there: none of our rates on Google was marked free cancellation\. Is that on purpose\?/);
   assert.doesNotMatch(body, /^Confirmed$/m);
 });
@@ -331,7 +331,7 @@ test('a low price on a small site is a question about contracts, never an accusa
   const kits = kitsFor(r);
   assert.deepEqual(kits.map((k) => k.id), ['revenue']);
   assert.equal(kits[0].subject, 'Example Harbor Hotel: a rate question');
-  assert.match(kits[0].body, /Please check\n1\. Outside the major OTAs, four sites showed a lower rate than our own site\. For the night of Jan 5, 2027: Super\.com \$187, Vio\.com \$206 and Traveluro \$214, against our \$280 .+Which contract feeds these\?/);
+  assert.match(kits[0].body, /Please check\n1\. Besides Booking\.com, Expedia and Priceline, four sites showed a lower rate than our own site\. For the night of Jan 5, 2027: Super\.com \$187, Vio\.com \$206 and Traveluro \$214, against our \$280 .+Which contract feeds these\?/);
   assert.doesNotMatch(kits[0].body, /unauthori[sz]ed|undercut|violat|illegal/i);
 });
 

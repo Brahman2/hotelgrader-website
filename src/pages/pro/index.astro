@@ -5,16 +5,16 @@ import { PRICE_USD } from '../../../netlify/lib/stripe.mjs';
 import { TRIAL_DAYS } from '../../../netlify/lib/pro.mjs';
 
 const does = [
-  { head: 'When a booking site undercuts you', body: 'We compare your own rate with Booking.com, Expedia and Priceline for the same stay. Each check prices two stays: a midweek night about three weeks out and a weekend about five weeks out. If one of them is lower, we read it a second time, then email you the dates, both prices and who to call.' },
+  { head: 'When a booking site undercuts you', body: 'We compare your own rate with Booking.com, Expedia and Priceline (Agoda outside the US and Canada) for the same stay, in your local currency. Each check prices three stays: a midweek night about three weeks out, a weekend about five weeks out and a midweek night about ten weeks out. If one of them is lower, we read it a second time, then email you the dates, both prices and who to call.' },
   { head: 'When a hotel nearby passes you', body: 'We follow the Google ratings and review counts of the hotels you compete with. If one was level with you or behind and is now ahead, you hear about it, with what to do next.' },
   { head: 'When a fix has worked', body: 'Your fix list stays on your Pro page. Mark one done and the next check tells you if it holds.' },
 ];
 const asked = [
-  { q: 'What happens after the free trial?', a: `It stops, unless you add a card. With a card it’s $${PRICE_USD} a month for each hotel, plus any tax that applies, until you cancel. We email you about two weeks before the trial ends either way.` },
+  { q: 'What happens after the free trial?', a: `It stops, unless you add a card. With a card it’s $${PRICE_USD} a month for each hotel, in US dollars, plus any tax that applies, until you cancel. We email you about two weeks before the trial ends either way.` },
   { q: 'How do I cancel?', a: 'On your Pro page, online, in one step. You keep the checks until the end of what you’ve paid for.' },
   { q: 'What if nothing changes?', a: 'You don’t get an email. Your Pro page shows every check we ran, and we write to you if two in a row fail.' },
   { q: 'What do you need from me?', a: 'Your hotel’s name and an email address. We read public data only, and never ask for a login to your systems.' },
-  { q: 'What can’t you see?', a: 'Undercuts on dates other than the two stays we price, and rates Google doesn’t show: member prices, packages and phone rates. When we can’t read your own rate, your Pro page says so.' },
+  { q: 'What can’t you see?', a: 'Undercuts on dates other than the three stays we price, and rates Google doesn’t show: member prices, packages and phone rates. When we can’t read your own rate, your Pro page says so.' },
   { q: 'Is the report card still free?', a: 'Yes. The full report stays free, with or without Pro.' },
 ];
 ---

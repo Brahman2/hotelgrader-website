@@ -100,7 +100,7 @@ export default function Pro({ price, trialDays }: { price: number; trialDays: nu
       ) : (
         <ProSignIn askName name={name} action="start free" blocked={agreed ? '' : 'Tick the box to agree to the terms first.'} onIn={start}>{terms}</ProSignIn>
       )}
-      <p className="meta mt-3">No card needed. After {trialDays} days it stops unless you add one: ${price} a month for each hotel, until you cancel.</p>
+      <p className="meta mt-3">No card needed. After {trialDays} days it stops unless you add one: ${price} a month for each hotel, in US dollars, until you cancel.</p>
     </>
   );
 }

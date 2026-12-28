@@ -34,13 +34,16 @@ async function view(s, settings, { sub, billing }) {
   const [cur] = checks;
   const at = standing(sub, billing);
   const found = cur ? alertsIn(checks) : { undercuts: [], passes: [] };
+  const problem = tried && !tried.ok && tried.why !== 'running' && !(cur && cur.at > tried.at) ? tried.why : '';
+  // Held back rather than failed: the month's money or searches ran short, so nothing was tried.
+  const late = Date.now() - Date.parse(cur?.at ?? sub.createdAt) > (cur ? 8 * 864e5 : 30 * 6e4);
   return {
     key: sub.key, hotel: sub.hotel, city: sub.city, state: sub.state, alerts: !sub.alertsOff, standing: at,
     cards: cardsFor(sub.email, settings), hasBilling: !!billing,
-    latest: cur ? { at: cur.at, letter: cur.letter, score: cur.graded ? cur.score : null, rank: cur.rank, compared: cur.compared, ...found } : null,
+    latest: cur ? { at: cur.at, currency: cur.currency, letter: cur.letter, score: cur.graded ? cur.score : null, rank: cur.rank, compared: cur.compared, ...found } : null,
     history: checks.map((c) => ({ at: c.at, version: c.version, letter: c.letter, score: c.graded ? c.score : null, undercuts: [...new Set(c.undercuts.map((u) => u.channel))] })),
     fixes: fixList(checks, marks),
-    problem: tried && !tried.ok && tried.why !== 'running' && !(cur && cur.at > tried.at) ? tried.why : '',
+    problem: problem || (late && at.access ? 'queued' : ''),
   };
 }
 
@@ -175,7 +178,7 @@ const handle = async (req, context) => {
       line_items: [{ price: await priceId(), quantity: 1 }],
       ...(usable ? { customer: billing.customer } : { customer_email: email }),
       subscription_data: { metadata: { pro: id }, description: `HotelGrader Pro for ${sub.hotel}`.slice(0, 500), ...(trialEnd ? { trial_end: trialEnd } : {}) },
-      custom_text: { submit: { message: `${until ? `Free until ${until}, then ` : ''}$${PRICE_USD} a month until you cancel. Cancel online at any time from your Pro page.` } },
+      custom_text: { submit: { message: `${until ? `Free until ${until}, then ` : ''}$${PRICE_USD} a month in US dollars until you cancel. Cancel online at any time from your Pro page.` } },
       success_url: `${origin}/pro/account/?card={CHECKOUT_SESSION_ID}`, cancel_url: `${origin}/pro/account/`,
     });
     await s.setJSON(`checkout/${id}`, { id: page.id });

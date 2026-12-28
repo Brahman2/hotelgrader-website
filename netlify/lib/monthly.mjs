@@ -31,8 +31,8 @@ export const DEFAULTS = {
   templateApprovedVersion: null, templateApprovedAt: null, templateApprovedBy: null,
   sampleSentAt: null, sampleSentVersion: null, sampleApprovedAt: null, sampleApprovedBy: null,
 };
-// The most one hotel's re-scan can spend (prices with the class search, five competitors' own rates, Instagram and Facebook, profile, brand search, AI, reviews, two ad searches).
-export const MAX_SEARCHES_PER_HOTEL = 24;
+// The most one hotel's re-scan can spend (three stays and the hotels nearby, five competitors' own rates and their Instagram, the hotel's Instagram and Facebook, Google profile, Tripadvisor, brand search, AI, reviews, two ad searches).
+export const MAX_SEARCHES_PER_HOTEL = 32;
 export const TEST_LIMIT = 3;
 
 /** The settings. If they can't be read, the safe defaults (off, test mode) apply. */
@@ -111,6 +111,7 @@ export function snapshotOf(target, scan) {
   return {
     hotel: target.hotel, city: target.city, state: target.state,
     at: new Date().toISOString(), version: a.version,
+    country: a.country, currency: a.currency,
     score: a.score, letter: a.letter, coverage: Math.round(a.coverage * 100),
     // The big parts that went unread, when the grade is partial. Empty for a full grade.
     unread: a.gaps.map((g) => g.name),
@@ -164,9 +165,13 @@ const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 export function changesBetween(prev, cur, since = 'last month') {
   if (!prev || !cur) return { first: true, since: '', items: [] };
   const items = [];
-  const sameMethod = prev.version === cur.version;
+  // Before December 2026 every hotel was read as a US visitor would see it, and the reading didn't say so.
+  const sameView = (prev.country ?? 'US') === (cur.country ?? 'US') && (prev.currency ?? 'USD') === (cur.currency ?? 'USD');
+  const sameMethod = prev.version === cur.version && sameView;
   const sameReach = prev.coverage != null && cur.coverage != null && Math.abs(prev.coverage - cur.coverage) <= 3;
-  if (!sameMethod) {
+  if (!sameView) {
+    items.push({ tone: 'neutral', text: `We now read your hotel on your own country’s Google, in local currency, so your score isn’t directly comparable to last time. You’re ${article(cur.letter)} ${cur.letter} (${cur.score}).` });
+  } else if (!sameMethod) {
     items.push({ tone: 'neutral', text: `We improved how we grade (method v${prev.version} to v${cur.version}), so your score isn’t directly comparable to last time. Under the new method you’re ${article(cur.letter)} ${cur.letter} (${cur.score}).` });
   } else if (!sameReach) {
     items.push({ tone: 'neutral', text: `We could read ${cur.coverage > prev.coverage ? 'more' : 'less'} of your hotel’s online presence this time (${prev.coverage}% to ${cur.coverage}% of the checks), so the score isn’t directly comparable. You’re ${article(cur.letter)} ${cur.letter} (${cur.score}).` });
@@ -180,7 +185,7 @@ export function changesBetween(prev, cur, since = 'last month') {
       .sort((a, b) => Math.abs(b.score - b.was) - Math.abs(a.score - a.was)).slice(0, 2);
     for (const s of moved) items.push({ tone: s.score > s.was ? 'good' : 'bad', text: `${s.name}: ${s.was} to ${s.score} (${signed(s.score - s.was)}).` });
   }
-  if (prev.rank && cur.rank && prev.rank.basis === cur.rank.basis && prev.rank.total === cur.rank.total && prev.rank.place !== cur.rank.place) {
+  if (sameView && prev.rank && cur.rank && prev.rank.basis === cur.rank.basis && prev.rank.total === cur.rank.total && prev.rank.place !== cur.rank.place) {
     items.push({ tone: cur.rank.place < prev.rank.place ? 'good' : 'bad', text: `You moved from #${prev.rank.place} to #${cur.rank.place} of ${cur.rank.total} on Google rating among the hotels you compete with.` });
   }
   if (prev.reviews != null && cur.reviews != null && cur.reviews > prev.reviews) {
@@ -247,8 +252,8 @@ export function spentSince(scan, sinceIso) {
   if (!scan) return 0;
   const fresh = (x) => !!x && (x.fetchedAt ?? x.checkedAt ?? '') >= sinceIso;
   const live = scan.live ?? {};
-  const readings = [live.prices, live.rivals, live.search, live.ai, live.reviews, live.ads, live.gbp, ...(live.market?.readings ?? [])];
-  return readings.filter(fresh).reduce((n, x) => n + (Number(x.searches) || 1), 0);
+  const readings = [live.prices, live.rivals, live.search, live.ai, live.reviews, live.ads, live.gbp, live.social, live.tripadvisor, ...(live.peers?.hotels ?? []), ...(live.market?.readings ?? [])];
+  return readings.filter(fresh).reduce((n, x) => n + Number(x.searches ?? 1), 0);
 }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

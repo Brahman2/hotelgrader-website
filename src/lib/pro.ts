@@ -10,9 +10,9 @@ export type Fix = {
 export type Undercut = { channel: string; weeks: number; rows: { night: string; nights: number; per: string; rate: number; direct: number; diff: number; room: string; beforeTax: boolean }[] };
 export type Pass = { name: string; on: 'rating' | 'reviews'; was: number; now: number; ownWas: number; ownNow: number };
 export type Hotel = {
-  key: string; hotel: string; city: string; state: string; alerts: boolean; cards: '' | 'test' | 'live'; hasBilling: boolean; problem: '' | 'conflict' | 'limited' | 'not-found';
+  key: string; hotel: string; city: string; state: string; alerts: boolean; cards: '' | 'test' | 'live'; hasBilling: boolean; problem: '' | 'conflict' | 'limited' | 'not-found' | 'queued';
   standing: { access: boolean; card: boolean; state: 'trial' | 'paid' | 'past-due' | 'cancelled' | 'over'; until: string | null; ending: boolean; resumable?: boolean };
-  latest: { at: string; letter: string; score: number | null; rank: { place: number; total: number } | null; compared: number; undercuts: Undercut[]; passes: Pass[] } | null;
+  latest: { at: string; currency: string; letter: string; score: number | null; rank: { place: number; total: number } | null; compared: number; undercuts: Undercut[]; passes: Pass[] } | null;
   history: { at: string; version: string; letter: string; score: number | null; undercuts: string[] }[];
   fixes: Fix[];
 };

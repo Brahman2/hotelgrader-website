@@ -21,7 +21,7 @@
 //   settings                        the program's switches
 
 import { nightQuote } from '../../scanner/prices.mjs';
-import { hasKey } from '../../scanner/serpapi.mjs';
+import { hasKey, searchesLeft } from '../../scanner/serpapi.mjs';
 import { finishScan } from './assessments.mjs';
 import { blobStore, isProduction } from './blobs.mjs';
 import { idOf } from './contacts.mjs';
@@ -48,6 +48,10 @@ const STALE_DAYS = 7;
 const UNPAID_DAYS = 21;
 const NOTICE_DAYS = 14;
 const HISTORY = 14;
+// Searches a month's plan keeps back from Pro, so its checks never use up the ones free report cards need.
+export const searchReserve = () => { const v = process.env.PRO_SEARCH_RESERVE, n = Number(v); return v && n >= 0 ? n : 300; };
+// The most searches one check can use: a full scan, and a second reading of each of the three stays.
+export const MAX_SEARCHES_PER_CHECK = MAX_SEARCHES_PER_HOTEL + 3;
 
 export const openStore = () => blobStore({ name: STORE, consistency: 'strong' });
 const get = async (s, key) => (await s.get(key, { type: 'json' })) ?? null;
@@ -237,7 +241,11 @@ export async function resumeBilling(s, billing, now = new Date()) {
 
 // ---------- mail ----------
 
-const site = () => (process.env.URL || 'https://hotelgrader.com').replace(/\/$/, '');
+/** Where links in emails go: the live site, or on a preview the preview itself, which is the only place its data is. */
+function site() {
+  if (!isProduction()) try { return new URL(globalThis.Netlify.context.url).origin; } catch { /* no request to read it from */ }
+  return (process.env.URL || 'https://hotelgrader.com').replace(/\/$/, '');
+}
 export const stopToken = (secret, email) => sign(secret, 'unsubscribe-pro', String(email).trim().toLowerCase()).slice(0, 32);
 export const stopLink = (secret, email) => `${site()}/api/unsubscribe?${new URLSearchParams({ l: 'pro', e: String(email).trim().toLowerCase(), t: stopToken(secret, email) })}`;
 
@@ -314,12 +322,12 @@ export async function spentIn(s, month) {
  * A rate can move between two readings, and a wrong alert costs more than a late one. When the second reading fails,
  * the first stands. Returns { check, searches }.
  */
-async function recheck(scan, check, quote, now) {
+async function recheck(target, scan, check, quote, now) {
   const nights = [...new Set(check.undercuts.map((r) => r.night))];
   if (!nights.length) return { check, searches: 0 };
   const { prices } = scan.live;
   const again = await Promise.all(prices.nights.map((n) => (nights.includes(n.checkIn)
-    ? quote({ token: prices.hotel.token, hotel: prices.hotel.name, noCache: true }, { kind: n.kind, nights: n.nights, checkIn: n.checkIn, checkOut: n.checkOut }).catch(() => ({ ok: false }))
+    ? quote({ token: prices.hotel.token, hotel: prices.hotel.name, city: target.city, state: target.state, noCache: true }, { kind: n.kind, nights: n.nights, checkIn: n.checkIn, checkOut: n.checkOut }).catch(() => ({ ok: false }))
     : null)));
   const read = again.map((q) => !!(q?.ok && q.rates.length));
   const second = checkOf({ ...scan, live: { ...scan.live, prices: { ...prices, nights: prices.nights.map((n, i) => (read[i] ? again[i] : n)) } } }, now);
@@ -336,7 +344,7 @@ export async function checkHotel(s, target, { scan: scanWith = fullScan, quote =
   const scan = await scanWith({ hotel: target.hotel, city: target.city, state: target.state, pid: target.pid ?? '' }).catch(() => null);
   await finishScan(target, scan);
   const first = checkOf(scan, now);
-  const { check, searches: more } = first ? await recheck(scan, first, quote, now) : { check: null, searches: 0 };
+  const { check, searches: more } = first ? await recheck(target, scan, first, quote, now) : { check: null, searches: 0 };
   const searches = spentSince(scan, since) + more;
   const usd = searches * unitCosts().searches + readsUsd(scan, since);
   await s.setJSON(`spend/${dayOf(now).slice(0, 7)}/${dayOf(now).slice(8)}-${randomId()}_${searches}_${Math.round(usd * 1000)}`, { hotel: target.key });
@@ -378,12 +386,12 @@ async function failing(s, settings, sub, tried, now) {
  * it does is marked as it goes, so a run cut short carries on where it stopped. `only` is one subscription's id: the
  * first check, right after sign-up.
  */
-export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, now = new Date(), scan, quote } = {}) {
+export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, now = new Date(), scan, quote, searches = searchesLeft } = {}) {
   const started = Date.now();
   const s = store ?? (await openStore());
   if (!s) return { error: 'no store' };
   const settings = await getSettings(s);
-  const out = { checked: 0, failed: 0, alerts: 0, capped: false, paused: false };
+  const out = { checked: 0, failed: 0, alerts: 0, capped: false, low: false, paused: false };
   let subs = (await listSubs(s)).filter((x) => !only || x.sub.id === only);
 
   if (!only) {
@@ -408,7 +416,7 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
   const hotels = new Map(watching.map((x) => [x.sub.key, x.sub]).reverse());
   const order = [...new Set(watching.map((x) => x.sub.key))];
   const month = dayOf(now).slice(0, 7);
-  const worst = (MAX_SEARCHES_PER_HOTEL + 2) * unitCosts().searches + unitCosts().photoReads + unitCosts().themeReads;
+  const worst = MAX_SEARCHES_PER_CHECK * unitCosts().searches + unitCosts().photoReads + unitCosts().themeReads;
   for (const key of order) {
     const [checks, tried] = await Promise.all([checksFor(s, key), attemptFor(s, key)]);
     const due = !checks[0] || now.getTime() - Date.parse(checks[0].at) >= EVERY;
@@ -416,6 +424,8 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
     if (due && !resting && (scan || hasKey())) {
       if (Date.now() - started > deadlineMs) { out.paused = true; break; }
       if ((await spentIn(s, month)).usd + worst > settings.capUsd) out.capped = true;
+      // When the plan can't be read, go ahead: the scan checks its own, smaller reserve before each search.
+      else if (((await searches()) ?? Infinity) < searchReserve() + MAX_SEARCHES_PER_CHECK) out.low = true;
       else {
         const got = await checkHotel(s, hotels.get(key), { scan, quote, now });
         await flush();
@@ -434,6 +444,10 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
   if (out.capped) {
     const key = `note/cap/${dayOf(now)}`;
     if (!(await get(s, key)) && await team('Pro checks stopped at the spend cap', `This month’s Pro checks reached the $${settings.capUsd} cap, so some hotels weren’t checked. Raise it in /admin.`)) await s.setJSON(key, { at: now.toISOString() });
+  }
+  if (out.low) {
+    const key = `note/low/${dayOf(now)}`;
+    if (!(await get(s, key)) && await team('Pro checks stopped: searches are running low', `The search plan is down to the ${searchReserve()} searches kept for free report cards, so some Pro hotels weren’t checked. Upgrade the plan at https://serpapi.com/dashboard, or wait for it to reset.`)) await s.setJSON(key, { at: now.toISOString() });
   }
   if (!only && !out.paused) await s.setJSON('run', { at: new Date().toISOString(), ...out });
   return out;

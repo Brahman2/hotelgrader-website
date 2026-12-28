@@ -2,6 +2,8 @@
 // name the hotel?" and "does this link lead to its site?" Each has a careful answer and a wrong one, so the rules live
 // here once, for the report and the notes alike. Runs in the browser, on the server and in the tests.
 
+import { brandOf } from './brands.mjs';
+
 /** A phone number's digits, without leading zeros. */
 export const digits = (p) => String(p ?? '').replace(/\D/g, '').replace(/^0+/, '');
 
@@ -18,16 +20,57 @@ export function siteOf(u) {
   return p.length <= 2 ? host : p.slice(/^(co|com|org|net|gov|ac)$/.test(p[p.length - 2]) ? -3 : -2).join('.');
 }
 
+const pathOf = (u) => { try { return new URL(/^https?:/i.test(u) ? u : `https://${u}`).pathname.toLowerCase().replace(/\.s?html?$/, '').split('/').filter(Boolean); } catch { return []; } };
+// Parts of a brand's address shaped like a hotel's code that aren't one.
+const NOT_CODE = new Set(['hotel', 'hotels', 'resort', 'resorts', 'rooms', 'suites', 'photos', 'gallery', 'dining', 'offers', 'deals', 'events', 'index', 'about', 'travel', 'reviews', 'default']);
+/** The code a brand gives one hotel, from its page's address: "abcdehx" in "/hotels/abcdehx-harbor-inn/", "abcde" in "/exampleton/abcde/hoteldetail". The last one counts, because a town can look like a code. Letters alone are a code only on a hotel's page: "/destinations/texas" is a guide. */
+const codeIn = (path, name) => path.map((s, i) => { const t = s.split('-')[0]; return /\d/.test(t) || path[i + 1] === 'hoteldetail' || path.slice(0, i).some((p) => p === 'hotel' || p === 'hotels') ? t : ''; }).filter((t) => (/^[a-z]{5}([a-z]{2})?$/.test(t) || /^[a-z]{2}\d{3}$/.test(t)) && !NOT_CODE.has(t) && !name.includes(t)).pop() ?? '';
+/**
+ * On a brand's website, whether a link is this hotel's own page or another hotel's: true, false, or null when the
+ * addresses don't say. `page` is the address on the hotel's Google listing. The words in an address change when a hotel
+ * is renamed or a brand rebuilds its site, so only a code or a number that differs makes it another hotel.
+ */
+export function samePage(link, page, hotel = '') {
+  const a = pathOf(page), b = pathOf(link), name = words(hotel);
+  const numbers = (p) => p.join('/').match(/\d{4,}/g) ?? [];
+  const na = numbers(a), nb = numbers(b);
+  if (na.length && nb.length) return na.some((n) => nb.includes(n));
+  const ca = codeIn(a, name), cb = codeIn(b, name);
+  if (ca && b.some((s) => s.split('-')[0] === ca)) return true;
+  if (ca && cb && ca.length === cb.length) return false;
+  return a.length > 0 && a.join('/') === b.join('/') ? true : null;
+}
+
+/**
+ * A brand search as the report reads it. On a brand's website every sister hotel has a page too, so a result there that
+ * is another hotel's is "sister", not "you". When only sister pages came up we can't say the hotel is absent: `found` is
+ * null and nothing is scored. Applied when a report is drawn, so saved readings get it as well.
+ */
+export function ownResults(s, site, hotel) {
+  if (!s?.ok || !brandOf(site)) return s;
+  let moved = false;
+  const results = s.results.map((r) => {
+    if (r.owner !== 'you' || !brandOf(r.link) || samePage(r.link, site, hotel) !== false) return r;
+    moved = true;
+    return { ...r, owner: 'sister' };
+  });
+  if (!moved) return s;
+  const mine = results.find((r) => r.owner === 'you');
+  return { ...s, results, found: mine ? true : null, brandRank: mine?.position ?? null };
+}
+
 // Services that turn a profile's one link into a page of links. The hotel's own site may be on it, but we don't open it.
 const LINK_PAGES = new Set(['linktr.ee', 'linkin.bio', 'lnk.bio', 'beacons.ai', 'beacons.page', 'campsite.bio', 'campsite.to', 'bio.site', 'bio.link', 'later.com', 'flow.page', 'taplink.cc', 'msha.ke', 'milkshake.app', 'hoo.be', 'solo.to', 'tap.bio', 'allmylinks.com', 'linkpop.com', 'instabio.cc', 'koji.to', 'sprout.link', 'shor.by', 'direct.me', 'snipfeed.co', 'stan.store', 'carrd.co', 'bit.ly', 'fb.me', 'instagram.com', 'facebook.com']);
 
 // Addresses some hotels give Google in place of a website: a social page, or their page on a booking or review site.
 const ELSEWHERE = new Set(['facebook.com', 'fb.com', 'fb.me', 'instagram.com', 'twitter.com', 'x.com', 'tiktok.com', 'youtube.com', 'linkedin.com', 'wa.me', 'whatsapp.com', 'booking.com', 'expedia.com', 'hotels.com', 'agoda.com', 'priceline.com', 'trip.com', 'airbnb.com', 'vrbo.com', 'hostelworld.com', 'tripadvisor.com', 'yelp.com', 'google.com', 'goo.gl']);
+// The same sites under a country's own ending: expedia.co.uk, tripadvisor.com.au.
+const ELSEWHERE_ABROAD = /^(expedia|agoda|airbnb|tripadvisor|yelp|google|wotif|laterooms|lastminute)\.(ca|ie|co\.uk|com\.au|co\.nz)$/;
 /** A web address, if it can be the hotel's own site. '' for a page on someone else's: a social network, a booking site, a page of links. */
 export function ownSite(url) {
   const at = siteOf(url);
   if (/^(https?:\/\/)?sites\.google\.com\//i.test(String(url ?? '').trim())) return String(url).trim();
-  return !at.includes('.') || ELSEWHERE.has(at) || LINK_PAGES.has(at) ? '' : String(url).trim();
+  return !at.includes('.') || ELSEWHERE.has(at) || ELSEWHERE_ABROAD.test(at) || LINK_PAGES.has(at) ? '' : String(url).trim();
 }
 
 /**

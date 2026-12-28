@@ -55,6 +55,7 @@ export function summarize(audit, crawl = null, live = null) {
       const score = f.coverage < 0.5 ? null : f.score;
       return { name: f.name, score, word: f.word ? f.word.toLowerCase() : 'mostly unread', letter: score == null ? '' : letterFor(score), weight: f.weight, seen: Math.round(f.coverage * 100) };
     }),
+    currency: a.currency,
     fixes: a.priorities.map((x) => ({ name: x.title, kind: x.type === 'fix' ? 'Fix' : x.type === 'investigate' ? 'Check first' : 'Operations', step: x.evidence, owner: x.owner })),
     prices: p ? {
       direct: p.direct ? p.direct.rate : null,

@@ -129,6 +129,19 @@ export type Verdict = 'wrong' | 'intentional' | 'fixed';
 /** Feedback on one finding: a check ("rates.parity") or a recommendation ("stale-buttons"). The note is optional. */
 export const sendFeedback = (t: Hotel, finding: string, verdict: Verdict, message = ''): Promise<boolean> => correct(t, { finding, verdict, message });
 
+/** Ask about an in-depth security audit. The address is the one on that form, so it's kept with the request. */
+export async function askForAudit(t: Hotel, email: string): Promise<boolean> {
+  if (import.meta.env.DEV) return true;
+  try {
+    const res = await fetch('/api/correction', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...t, name: loadUser()?.name ?? '', email, emailTyped: true, finding: 'security-audit', message: 'Asked about a full security audit.' }),
+    });
+    return res.ok;
+  } catch { return false; }
+}
+
 /**
  * Leave an email for a person to follow up: we can't scan the hotel right now, or Pro isn't open yet. It goes to the same Netlify form as every other lead
  * ("report-card", declared in grade.astro), marked with the reason. Nothing is sent to the visitor by this.

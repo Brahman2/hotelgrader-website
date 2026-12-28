@@ -38,8 +38,16 @@ export interface Check {
   note?: string;
   /** True when the check reads the brand's website for a flagged hotel: shown, with no points. */
   brandRun?: boolean;
+  /** Points this takes off the whole grade when it fails outright. It has no share of its part. */
+  deducts?: number;
   /** True for a check we have never built: listed as not assessed yet, with no points. */
   notBuilt?: boolean;
+  /** True for a check that is shown and never graded, with no points. */
+  shownOnly?: boolean;
+  /** With shownOnly: false when there was nothing to see this time. */
+  seen?: boolean;
+  /** With shownOnly: true when two sources disagree, so it's worth a look. */
+  differs?: boolean;
   owner?: OwnerKey;
   /** Why a hotel should care, in one sentence. */
   why?: string;
@@ -88,6 +96,9 @@ export interface Rate { rate: number; source: string; mine?: boolean; official?:
 /** One OTA on one night against your own site. status: in parity, under (the OTA is cheaper), over, or null when not compared. */
 export interface ParityRow { channel: string; listed: boolean; status: 'in' | 'ota-cheaper' | 'direct-cheaper' | 'not-comparable' | 'ota-unavailable' | 'direct-unavailable'; why?: 'tax' | 'room' | 'member'; taxBasis?: 'before-tax' | 'shown'; rate?: number; direct?: number; diff?: number; room?: string; basis?: 'room' | 'lowest'; per?: 'night' | 'stay'; nights?: number; night?: string | null }
 export interface ParityView { channels: string[]; tolerance: number; compared: number; broken: number; directCheaper?: number; notComparable?: number; roomMatched: boolean; nights: { night: string | null; kind: string; nights?: number; per?: 'night' | 'stay'; direct: number | null; beforeTax?: number | null; channels: ParityRow[] }[] }
+/** What one seller says about a rate: free cancellation (null when Google doesn't say), its deadline, and taxes and fees as a share of the price before them. */
+export interface Terms { free: boolean | null; by: string; fees: number | null }
+export interface TermsView { differs: number; nights: { night: string | null; kind: string; nights?: number; own: Terms; channels: (Terms & { channel: string; listed: boolean; differs: ('cancel' | 'deadline' | 'fees')[] })[] }[] }
 export interface Leak { source: string; rate: number; direct: number; diff: number; night: string | null }
 export interface NightPrices { night: string | null; kind: string; nights?: number; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number }
 
@@ -97,6 +108,9 @@ export interface FieldMetric { value: number; rating: string }
 export interface ListedSite { name: string; listed: boolean; nights: number; low: number | null }
 
 export interface Assessment {
+  /** What the rates in this report are in, and the hotel's country (two letters). */
+  currency: string;
+  country: string;
   version: string;
   scannedAt: string | null;
   siteRead: boolean;
@@ -105,6 +119,8 @@ export interface Assessment {
   score: number | null;
   rawScore: number | null;
   letter: string;
+  /** Missing basics, already taken off the score. Empty for nearly every hotel. */
+  deductions: { id: string; points: number; why: string }[];
   graded: boolean;
   /** Share of the whole assessment that had evidence, weighted by importance, 0..1. */
   coverage: number;
@@ -188,6 +204,8 @@ export interface Assessment {
     lab: { score: number; ran: number; failedCount: number; when: string; failed: { id: string; what: string; elements: number | null }[] } | null;
     page: { unsure: boolean; link: string; linkText: string; pageRead: boolean; readFrom: string; named: string[]; missing: string[]; widget: string; when: string } | null;
   } | null;
+  /** Guest trust and site safety, from outside. Only a row with `deducts` that fails touches the grade. Not a security audit. */
+  security: { when: string; rows: { id: string; status: CheckStatus; title: string; text: string; fix: string; deducts?: number }[] } | null;
   /** Our own page speed run. Timings are milliseconds. Null when it hasn't run. */
   speed: {
     when: string;
@@ -198,10 +216,14 @@ export interface Assessment {
   } | null;
   /** The photo read: what each photo shows and any problem. Null until the read is in. */
   media: { when: string; photos: { n: number; src: 'listing' | 'site'; url: string; w: number | null; subject: string; issues: string[]; note: string }[]; missing: string[]; missingText: string; shows: string; flawed: number; read: number; judged: number; positioning: { suits: string; reasons: string[]; clarity: 'clear' | 'vague' | 'missing' } | null } | null;
-  prices: { night: string | null; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number; rows: Rate[]; ours: boolean; nights: NightPrices[]; rooms: { name: string; rate: number }[]; parity: ParityView; leakage: Leak[] } | null;
+  prices: { night: string | null; direct: Rate | null; lowest: Rate | null; gap: number | null; cheaper: number; others: number; rows: Rate[]; ours: boolean; nights: NightPrices[]; rooms: { name: string; rate: number }[]; parity: ParityView; leakage: Leak[]; terms: TermsView | null } | null;
+  /** The hotel's basic details side by side, from every place that gave them. Shown, not scored. */
+  facts: { key: string; label: string; state: 'same' | 'differs' | 'unsure'; values: { source: string; value: string; /** How the first source to give this same detail wrote it. */ as: string }[] }[];
+  /** Instagram followers against the comp set, most followed first. Null when fewer than three could be compared. */
+  followers: { own: { username: string; followers: number }; hotels: { name: string; username: string; followers: number }[]; median: number; rank: number } | null;
   headline: string;
   ai: { samples: { surface: string; query: string; mentioned: boolean | null; valid: boolean; when?: string; why: string; named: string[]; sources: string[] }[]; queries: string[] };
-  counts: { checks: number; observed: number; needWork: number; brandRun: number; notBuilt: number };
+  counts: { checks: number; observed: number; needWork: number; brandRun: number; shownOnly: number; notBuilt: number };
 }
 
 export function assess(audit: unknown, crawl?: unknown, live?: unknown): Assessment;

@@ -3,6 +3,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import HeroForm from '../components/HeroForm.tsx';
 import { FUNCTIONS, METHOD_VERSION, MIN_COVERAGE } from '../../shared/assess.mjs';
 import { OWNERS, checksIn } from '../../shared/checks.mjs';
+import { BASIC_DEDUCTION } from '../../shared/safety.mjs';
 
 // The weights, the checks and the "not yet" lists on this page are read from shared/assess.mjs and
 // shared/checks.mjs, the same files that score the report. They can't drift apart.
@@ -36,15 +37,18 @@ const rules = [
   { head: 'Only what was observed', body: 'A check with no evidence this time is left out. It earns nothing and costs nothing. It lowers how much of the assessment the grade rests on, and the report shows that share next to the grade.' },
   { head: 'One owner per issue', body: 'A problem is scored once, in the part it belongs to. A missing page title counts under brand, not again under search.' },
   { head: 'Hotel rules apply', body: 'Advice that doesn’t apply to hotels is never given. Google doesn’t let hotels edit opening hours, so we don’t check them.' },
-  { head: 'Samples are called samples', body: 'Rates come from two sampled dates, and AI visibility from one question. The report says so beside each. An AI answer that leaves you out isn’t held against you, because the next one might name you.' },
-  { head: 'Never built, never counted', body: 'Some things we don’t check yet, such as the steps inside your booking engine. They are listed as not assessed yet. They carry no points, so they can’t raise or lower a grade.' },
+  { head: 'Samples are called samples', body: 'Rates come from three sampled stays, and AI visibility from one question. The report says so beside each. An AI answer that leaves you out isn’t held against you, because the next one might name you.' },
+  { head: 'Two basics come off the top', body: `A website or booking engine with no working secure connection takes ${BASIC_DEDUCTION} points off the total, each. Having one earns nothing. If we couldn’t tell, nothing comes off.` },
+  { head: 'Never built, never counted', body: 'Some things we don’t check yet, such as the later steps inside your booking engine. They are listed as not assessed yet. They carry no points, so they can’t raise or lower a grade.' },
+  { head: 'Shown, not graded', body: 'Some things we can only partly read from outside, or a hotel can have a good reason for them: cancellation terms and fees by channel, the first page of your booking engine, and whether your details agree across listings. The report shows what we saw. None of it moves the grade.' },
 ];
 
 const sources = [
   { name: 'Google', items: 'Business Profile · hotel price listings · search results for your name' },
   { name: 'Reviews', items: 'Google · Tripadvisor · the most recent reviews on each' },
-  { name: 'Your website', items: 'Our own crawl of the home page, photo gallery, accessibility page, robots.txt and sitemap · the first page of your booking engine · Lighthouse lab speed test' },
-  { name: 'Social', items: 'Facebook · Instagram' },
+  { name: 'Listing details, not graded', items: 'Google’s hotel listing · Google Maps · your website’s structured data · Tripadvisor' },
+  { name: 'Your website', items: 'Our own crawl of the home page, photo gallery, accessibility page, robots.txt and sitemap · the first page of your booking engine · the security certificates of both · your domain’s public email records · Lighthouse lab speed test' },
+  { name: 'Social', items: 'Facebook · Instagram, for you and the hotels in your comp set' },
   { name: 'Advertising, not graded', items: 'Google Ads Transparency Center · Meta Ad Library' },
   { name: 'AI assistants', items: 'Google’s AI Mode, one question at present' },
 ];
@@ -93,7 +97,7 @@ const sources = [
       <p class="text-[13px] text-ink-60 mt-3 leading-relaxed max-w-[640px]">
         A plus marks the top half of a band. There are no minus grades. The score is the
         points earned divided by the points we could observe, so an unseen part of the
-        assessment neither helps nor hurts.
+        assessment neither helps nor hurts. A missing security basic then comes off the total.
       </p>
     </section>
 
@@ -120,7 +124,7 @@ const sources = [
                         <p class="text-[13px] text-ink-60 leading-relaxed mt-0.5">{c.why}</p>
                         <span class="meta">{OWNERS[c.owner]} · {HOW[c.reliability]}</span>
                       </div>
-                      <span class="meta tabular text-ink">{c.points}%</span>
+                      <span class="meta tabular text-ink">{c.deducts ? `${c.deducts} off if missing` : c.shownOnly ? 'not graded' : `${c.points}%`}</span>
                     </li>
                   ))}
                 </ul>
@@ -173,9 +177,10 @@ const sources = [
       <div>
         <h2 class="headline text-[22px] sm:text-[24px] mb-3">What isn’t graded</h2>
         <p class="text-[14px] text-ink-60 leading-relaxed">
-          Advertising and email. Public ad libraries show whether ads exist, not whether
+          Advertising, email and most of site safety. Public ad libraries show whether ads exist, not whether
           they pay back. An email programme can’t be seen from outside at all. The report
-          shows what we observed and says plainly that the rest is unassessed. Occupancy,
+          shows what we observed and says plainly that the rest is unassessed. Safety checks read
+          only what is public. They aren’t a security audit. Occupancy,
           ADR, RevPAR and direct-booking share are also outside any public scan.
         </p>
       </div>
@@ -218,6 +223,31 @@ const sources = [
     <section class="mt-14">
       <h2 class="headline text-[22px] sm:text-[24px] mb-3">Versions</h2>
       <div class="border-t border-edge text-[14px]">
+        <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
+          <span class="meta tabular pt-0.5">2.11</span>
+          <div class="text-ink-60 leading-relaxed space-y-3">
+            <p>December 2026. Corrections from checking reports against Google and the booking sites. A grade from 2.11 isn’t comparable with an earlier one.</p>
+            <p><span class="text-ink">Rate parity.</span> Shortened room names, such as “2QN”, are now read as the beds they stand for, and a hearing-accessible room is no longer matched with a mobility-accessible one. Before this, two different rooms could be compared and reported as a parity loss.</p>
+            <p><span class="text-ink">Rate leakage.</span> Hotels.com and Expedia’s other sister sites are no longer listed as leaks when they show Expedia’s own rate or a higher one.</p>
+            <p><span class="text-ink">Google’s description of the hotel.</span> Google writes it and hotels can’t edit it, so it no longer carries points. Its 20 points inside Brand clarity moved to the page title and to how clearly the home page says who the hotel suits.</p>
+            <p><span class="text-ink">Branded hotels in search.</span> On a brand’s website, another hotel’s page no longer counts as yours when its address shows a different hotel code. Some brands’ addresses carry no code, and there we can’t tell them apart. When two hotels of one brand answer to the same search, a missing knowledge panel isn’t scored.</p>
+            <p><span class="text-ink">Finding the right listing.</span> When Google matches a hotel’s name to a bare listing, such as its café, we now look for the hotel’s own listing at the same spot and read that one. A link to a booking engine maker’s own website, often a credit in the footer, is no longer taken for the hotel’s booking engine. Booking sites’ country versions, such as “Expedia.mx”, count as the same seller.</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
+          <span class="meta tabular pt-0.5">2.10</span>
+          <p class="text-ink-60 leading-relaxed">December 2026. The report now shows guest trust and site safety: whether your website and booking engine have a working secure connection, whether anything on your home page loads insecurely, and whether your domain’s public records help stop fake email in your name. None of it is scored, with one exception. A website or booking engine with no working secure connection takes {BASIC_DEDUCTION} points off the total, each. An answer we couldn’t get costs nothing. Every other grade is worked out as in 2.9.</p>
+        </div>
+        <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
+          <span class="meta tabular pt-0.5">2.9</span>
+          <div class="text-ink-60 leading-relaxed space-y-3">
+            <p>December 2026. Two changes move a grade everywhere: a third sampled stay, and Instagram followers. Hotels outside the US are also read differently.</p>
+            <p><span class="text-ink">A third stay.</span> We now also price one midweek night about ten weeks out, next to the midweek night and the two-night weekend. Parity, your own rate and free cancellation are judged on all three. When your own rate is missing on most of the stays, that costs a little more than missing on one.</p>
+            <p><span class="text-ink">Followers against your comp set.</span> We compare your Instagram following with the middle of the hotels in your comp set, using the account each hotel’s own website links to. Brand and group accounts are left out. With fewer than three hotels to compare, it isn’t scored. It carries 15% of Social presence, and the other checks there gave up the room.</p>
+            <p><span class="text-ink">Outside the US.</span> Hotels in the UK, Canada, Australia, New Zealand and Ireland are now read on their own country’s Google, with rates in local currency and sample dates that avoid national holidays there. They used to be read as a US visitor would see them, in dollars. The checks and points are the same everywhere, with one swap: outside North America, rate parity is judged against Agoda in place of Priceline.</p>
+            <p><span class="text-ink">Shown, not graded.</span> The report now sets your cancellation terms and fees beside the same three booking sites, says what the first page of your booking engine tells a guest, and compares your name, address, phone and check-in times across Google, your website and Tripadvisor.</p>
+          </div>
+        </div>
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
           <span class="meta tabular pt-0.5">2.8</span>
           <div class="text-ink-60 leading-relaxed space-y-3">

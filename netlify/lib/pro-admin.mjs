@@ -4,7 +4,8 @@ import { json } from './verify.mjs';
 import { trigger } from './monthly.mjs';
 import { alertEmail, noticeEmail, NOTICES, PRO_TEMPLATE_VERSION } from './pro-email.mjs';
 import { passFix } from './pro-alerts.mjs';
-import { deliver, frame, getSettings, listSubs, openStore, readiness, saveSettings, spentIn, standing } from './pro.mjs';
+import { deliver, frame, getSettings, listSubs, MAX_SEARCHES_PER_CHECK, openStore, readiness, saveSettings, searchReserve, spentIn, standing } from './pro.mjs';
+import { searchesLeft } from '../../scanner/serpapi.mjs';
 import { keyMode } from './stripe.mjs';
 
 /** Every Pro email, filled in for a made-up hotel, exactly as the code would send it. */
@@ -35,9 +36,11 @@ export async function proAdmin(action, body, who, origin) {
 
   if (action === 'pro-status') {
     const subs = (await listSubs(s)).map(({ sub, billing }) => ({ sub, at: standing(sub, billing), test: !!billing && !billing.live }));
+    const left = await searchesLeft();
     const count = (f) => subs.filter(f).length;
     return json(200, {
       settings, readiness: readiness(settings), templateVersion: PRO_TEMPLATE_VERSION, stripe: keyMode(), webhook: !!process.env.STRIPE_WEBHOOK_SECRET, lastRun: await s.get('run', { type: 'json' }), spend: await spentIn(s, month),
+      searches: left == null ? null : { left, reserve: searchReserve(), checks: Math.max(0, Math.floor((left - searchReserve()) / MAX_SEARCHES_PER_CHECK)) },
       counts: { trial: count((x) => x.at.state === 'trial'), withCard: count((x) => x.at.card && !x.test), paid: count((x) => x.at.state === 'paid' && !x.test), pastDue: count((x) => x.at.state === 'past-due'), stopped: count((x) => !x.at.access) },
       subs: subs.sort((a, b) => (a.sub.createdAt < b.sub.createdAt ? 1 : -1)).slice(0, 100).map(({ sub, at, test }) => ({ id: sub.id, email: sub.email, hotel: sub.hotel, city: sub.city, state: at.state, card: at.card, test, until: at.until })),
     });

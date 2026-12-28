@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ProSignIn from './ProSignIn';
+import { moneyIn } from '../../shared/locale.mjs';
 import { call, keepSession, longDay, session, shortDay, SignedOut, type Account, type Fix, type FixState, type Hotel, type Pass, type Undercut } from '../lib/pro';
 
 // A subscriber's own page: what this week's check found, the fixes they're working through, and their plan.
 
-const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 const STATES: [FixState, string][] = [['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done'], ['skipped', 'Not doing']];
 const SEEN: Record<Fix['seen'], string> = {
   open: '', waiting: 'We’ll look again in the next check.', still: 'Marked done, but the latest check still sees it.',
   confirmed: 'The latest check passes.', unread: 'Off the list. The latest check couldn’t read this one.', dropped: 'Off the list: other fixes matter more now.',
 };
 
-const UndercutRows = ({ u }: { u: Undercut }) => (
+const UndercutRows = ({ u, money }: { u: Undercut; money: (n: number) => string }) => (
   <div className="py-3 border-b border-edge">
     <p className="font-semibold">{u.channel} is below your own rate{u.weeks > 1 ? `, ${u.weeks} checks in a row` : ''}</p>
     <ul className="text-[14px] text-ink-60 mt-1">
-      {u.rows.map((r) => <li key={r.night}>{shortDay(r.night)}{r.nights > 1 ? `, ${r.nights} nights` : ''}: <span className="num">{usd(r.rate)}</span> there, <span className="num">{usd(r.direct)}</span> on your site{r.nights > 1 && r.per !== 'stay' ? ', a night' : ''}{r.room ? ` (${r.room})` : ''}{r.beforeTax ? ', before taxes and fees' : ''}</li>)}
+      {u.rows.map((r) => <li key={r.night}>{shortDay(r.night)}{r.nights > 1 ? `, ${r.nights} nights` : ''}: <span className="num">{money(r.rate)}</span> there, <span className="num">{money(r.direct)}</span> on your site{r.nights > 1 && r.per !== 'stay' ? ', a night' : ''}{r.room ? ` (${r.room})` : ''}{r.beforeTax ? ', before taxes and fees' : ''}</li>)}
     </ul>
   </div>
 );
@@ -54,9 +54,9 @@ function HotelPanel({ h, price, act, busy }: { h: Hotel; price: number; act: (ac
 
       <section className="mt-7">
         <h3 className="label label--ink mb-1">This week</h3>
-        {h.problem && <p className="text-[14px] text-attention">{{ conflict: 'We found two different hotels under this name, so we stopped. Write to hello@hotelgrader.com and we’ll sort it out.', limited: 'We couldn’t run the last check. We’ll try again tomorrow.', 'not-found': 'Google’s hotel search didn’t answer for this hotel. We’ll try again tomorrow.' }[h.problem]}</p>}
+        {h.problem && <p className="text-[14px] text-attention">{{ conflict: 'We found two different hotels under this name, so we stopped. Write to hello@hotelgrader.com and we’ll sort it out.', limited: 'We couldn’t run the last check. We’ll try again tomorrow.', 'not-found': 'Google’s hotel search didn’t answer for this hotel. We’ll try again tomorrow.', queued: latest ? 'This week’s check is running late. It’s in the queue, and we try every day.' : 'Your first check is waiting in the queue. We try every day, and you don’t need to do anything.' }[h.problem]}</p>}
         {!latest && !h.problem && <p className="text-[14px] text-ink-60">{s.access ? 'The first check is running. It takes a few minutes: refresh this page then.' : 'No check ran.'}</p>}
-        {latest?.undercuts.map((u) => <UndercutRows key={u.channel} u={u} />)}
+        {latest?.undercuts.map((u) => <UndercutRows money={moneyIn(latest.currency)} key={u.channel} u={u} />)}
         {latest?.passes.map((p) => <PassRow key={p.name} p={p} />)}
         {quiet && <p className="text-[14px] text-ink-60">{latest.compared ? 'No booking site was below your own rate on the stays we could compare' : 'We couldn’t compare your own rate with a booking site’s this time'}{h.history.length > 1 ? ', and no nearby hotel passed you.' : '. We’ll compare you with nearby hotels from the next check on.'}</p>}
       </section>

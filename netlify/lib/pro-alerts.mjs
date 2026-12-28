@@ -4,7 +4,7 @@
 //   an undercut  a booking site sells the same stay below the hotel's own site. The report's own parity rules decide.
 //   a pass       a hotel in the comp set was level with or behind this one last time, and is ahead now.
 
-import { assess, compSet, PARITY_CHANNELS } from '../../shared/assess.mjs';
+import { assess, compSet } from '../../shared/assess.mjs';
 import { unquoted } from './assessments.mjs';
 
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -19,7 +19,8 @@ export function checkOf(scan, now = new Date()) {
   const rows = (a.prices?.parity?.nights ?? []).flatMap((n) => n.channels);
   const near = (h) => ({ token: h.token || '', name: h.name, rating: h.rating ?? null, reviews: h.reviews ?? null });
   return {
-    at: now.toISOString(), version: a.version,
+    // Every rate in this check is in this currency.
+    at: now.toISOString(), version: a.version, currency: a.currency,
     graded: a.graded, score: a.score, letter: a.graded ? a.letter : '', coverage: Math.round(a.coverage * 100),
     own: { token: own.token || '', name: own.name || scan.base.hotelName, rating: own.rating ?? null, reviews: own.reviews ?? null },
     rank: c?.rating_rank != null ? { place: c.rating_rank, total: c.total_in_set } : null,
@@ -46,13 +47,13 @@ export const confirmed = (first, again) => first.flatMap((r) => again.filter((x)
  */
 export function undercutsIn(checks) {
   const [cur, ...older] = checks;
-  return PARITY_CHANNELS.map((channel) => {
-    const rows = (cur?.undercuts ?? []).filter((r) => r.channel === channel).sort((a, b) => a.diff - b.diff);
-    if (!rows.length) return null;
+  // The channels come from the check: which sites count depends on the hotel's country.
+  return [...new Set((cur?.undercuts ?? []).map((r) => r.channel))].map((channel) => {
+    const rows = cur.undercuts.filter((r) => r.channel === channel).sort((a, b) => a.diff - b.diff);
     let weeks = 1;
     for (const c of older) { if (!c.undercuts.some((r) => r.channel === channel)) break; weeks += 1; }
     return { channel, rows, worst: rows[0], weeks };
-  }).filter(Boolean).sort((a, b) => a.worst.diff - b.worst.diff);
+  }).sort((a, b) => a.worst.diff - b.worst.diff);
 }
 
 // ---------- passes ----------

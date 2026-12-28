@@ -15,12 +15,12 @@ A check every week, an email when a booking site undercuts the hotel's own rate 
 
 Both come from `netlify/lib/pro-alerts.mjs`.
 
-- **An undercut.** Booking.com, Expedia or Priceline is below the hotel's own rate for the same stay, by the report's own parity rules (`shared/assess.mjs`). Each one is read a second time, past the search provider's cache, before it's sent. If the second read fails, the first stands.
+- **An undercut.** Booking.com, Expedia or Priceline (Agoda outside the US and Canada) is below the hotel's own rate for the same stay, by the report's own parity rules (`shared/assess.mjs`). Each one is read a second time, past the search provider's cache, before it's sent. If the second read fails, the first stands.
 - **A pass.** A hotel in the comp set was level or behind on Google rating or review count at the last check, and is ahead now. A hotel with no earlier reading never counts.
 
 An undercut that stays is sent again each week, with how many checks in a row.
 
-Each check prices two stays, the same two as the report: a midweek night about three weeks out, and a weekend about five weeks out. An undercut on another date isn't seen, and `/pro/` and the terms say so. More dates mean more searches.
+Each check prices three stays, the same three as the report: a midweek night about three weeks out, a weekend about five weeks out, and a midweek night about ten weeks out. Rates are read on the Google of the hotel's own country, in its currency, and alerts are written in it. The Pro price is in US dollars everywhere. An undercut on another date isn't seen, and `/pro/` and the terms say so. More dates mean more searches.
 
 A check that fails is tried again the next day. After two failures in a row the subscriber and the team are emailed, and from the third it waits a week.
 
@@ -47,6 +47,7 @@ Fixes come from the report's priorities. The subscriber marks each one to do, in
 | Real cards | admin | Needs a live key, the webhook secret and open sign-ups. Only ever on the live site |
 | Test cards | automatic | A test key works only for admins on the live site, and for anyone on a preview |
 | Spend cap | admin | $60 a month by default. Paying hotels are checked first. The team is emailed when it's reached |
+| Search reserve | `PRO_SEARCH_RESERVE` | 300 by default. Pro shares the search plan with the free report cards, and stops checking when only this many are left. The team is emailed. At up to 35 searches a check, a hotel can use about 150 a month: size the plan before opening |
 | No double sends | automatic | Each alert and notice is marked once sent, and Resend gets an idempotency key |
 | One subscription | automatic | An older card page is closed before a new one opens. If a second one is still bought, it's ended in Stripe and the team is emailed to refund it |
 
@@ -70,5 +71,5 @@ A restricted key works too. It needs write access to Checkout Sessions, Customer
 - `pro-cron.mjs`: daily at 14:00 UTC, starts `pro-run-background.mjs`.
 - `pro-run-background.mjs`: reads each subscription back from Stripe, finds any card saved without the webhook reaching us, sends the notices that are due, checks the hotels a week past their last check, and sends the alerts. Out of time, it starts itself again and skips what's done.
 - `/api/pro`: sign-in and everything the pages do. `/api/stripe-webhook`: news from Stripe.
-- A check is a full scan, up to 24 searches, and one more for each stay with an undercut. At $0.015 a search that's up to about $0.40 a week for a hotel. Two people watching one hotel share it.
+- A check is a full scan, up to 32 searches, and one more for each stay with an undercut. At $0.015 a search that's up to about $0.53 a week, plus the model reads, for a hotel. Two people watching one hotel share it.
 - Everything is in the `pro-v1` store. `netlify/lib/pro.mjs` lists the keys.

@@ -10,7 +10,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 async function store() {
   try {
-    return blobStore('site-scans-v9');
+    return blobStore('site-scans-v11');
   } catch { return null; } // not on Netlify (local runs): no cache
 }
 

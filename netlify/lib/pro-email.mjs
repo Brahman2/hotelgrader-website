@@ -7,16 +7,16 @@ import { createHash } from 'node:crypto';
 import { escapeHtml as e } from './verify.mjs';
 import { button, firstWord, shell, themeOf } from './email.mjs';
 import { PRICE_USD } from './stripe.mjs';
+import { localeOf, moneyIn, parityChannels } from '../../shared/locale.mjs';
 
 const t = themeOf('light');
-const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 /** "January 6, 2027", or "Jan 6" when short. A plain date and a full time both read as the UTC day. */
 export const longDay = (d) => new Date(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const shortDay = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
-/** One undercut on one stay, in a sentence. */
-export const undercutLine = (r) => `${r.nights > 1 ? `${r.nights} nights from ${shortDay(r.night)}` : shortDay(r.night)}: ${usd(r.rate)} on ${r.channel}, ${usd(r.direct)} on your site${r.nights > 1 && r.per !== 'stay' ? ', a night' : ''} (${Math.max(1, Math.round(-r.diff * 100))}% lower)${r.room ? `, for the ${r.room}` : ''}${r.beforeTax ? '. Before taxes and fees' : ''}.`;
+/** One undercut on one stay, in a sentence. `money` writes an amount in the hotel's currency. */
+export const undercutLine = (r, money) => `${r.nights > 1 ? `${r.nights} nights from ${shortDay(r.night)}` : shortDay(r.night)}: ${money(r.rate)} on ${r.channel}, ${money(r.direct)} on your site${r.nights > 1 && r.per !== 'stay' ? ', a night' : ''} (${Math.max(1, Math.round(-r.diff * 100))}% lower)${r.room ? `, for the ${r.room}` : ''}${r.beforeTax ? '. Before taxes and fees' : ''}.`;
 /** What a pass was on, and by how much. */
 export const passLine = (p) => (p.on === 'rating'
   ? `${p.name} is at ${p.now.toFixed(1)} on Google and you’re at ${p.ownNow.toFixed(1)}. Last time it was ${p.was.toFixed(1)} against your ${p.ownWas.toFixed(1)}.`
@@ -51,10 +51,11 @@ ${after ? `<p style="margin:16px 0 0;font-size:13px;color:${t.muted};">${e(after
 /** The alert: who is below your rate, who passed you, and what to do about each. */
 export function alertEmail({ sub, check, undercuts, passes, fixFor, ...rest }) {
   const channels = undercuts.map((u) => u.channel);
+  const money = moneyIn(check.currency);
   const blocks = [
     ...undercuts.map((u) => ({
       head: `${u.channel} is below your own rate`,
-      lines: [...u.rows.map(undercutLine), ...(u.weeks > 1 ? [`That’s ${u.weeks} checks in a row.`] : [])],
+      lines: [...u.rows.map((r) => undercutLine(r, money)), ...(u.weeks > 1 ? [`That’s ${u.weeks} checks in a row.`] : [])],
       steps: [
         `Open your site and ${u.channel} for ${shortDay(u.worst.night)} and compare the same room, rate plan and cancellation terms.`,
         `If ${u.channel} is still lower, look at its promotions, member and mobile rates in the extranet, then its rate rules in your channel manager.`,
@@ -81,23 +82,23 @@ export function alertEmail({ sub, check, undercuts, passes, fixFor, ...rest }) {
 }
 
 const CANCEL = 'You can cancel online at any time from your Pro page, in one step.';
-const terms = (date) => `$${PRICE_USD} a month from ${longDay(date)}, plus any tax that applies, until you cancel. ${CANCEL}`;
+const terms = (date) => `$${PRICE_USD} a month in US dollars from ${longDay(date)}, plus any tax that applies, until you cancel. ${CANCEL}`;
 
 /** The notices. `kind` is one of the keys below; `date` is the day it's about. */
 export const NOTICES = {
-  welcome: ({ hotel, date }) => ({
+  welcome: ({ hotel, date, sites }) => ({
     subject: `Pro is watching ${hotel}`, title: 'Your free trial has started',
     intro: `we’re watching ${hotel} from today, and we’ll check it every week. Your Pro page has each check.`,
     blocks: [
-      { head: 'What you’ll hear from us', lines: ['An email when Booking.com, Expedia or Priceline sells below your own site, or a hotel you compete with passes you on Google, with what to do about it. A quiet week means no email.'] },
-      { head: 'What it costs', lines: [`Nothing until ${longDay(date)}. We don’t have a card for you, so nothing can be charged. To keep Pro after that, add a card: it’s $${PRICE_USD} a month until you cancel.`] },
+      { head: 'What you’ll hear from us', lines: [`An email when ${sites.slice(0, -1).join(', ')} or ${sites[sites.length - 1]} sells below your own site, or a hotel you compete with passes you on Google, with what to do about it. A quiet week means no email.`] },
+      { head: 'What it costs', lines: [`Nothing until ${longDay(date)}. We don’t have a card for you, so nothing can be charged. To keep Pro after that, add a card: it’s $${PRICE_USD} a month in US dollars until you cancel.`] },
     ],
   }),
   // `charged` is true when there was no free time left, so the first month was paid today.
   'card-saved': ({ hotel, date, charged }) => ({
     subject: `${charged ? 'Pro is on' : 'Card saved'} for ${hotel}`, title: charged ? 'You’re on Pro' : 'Your card is saved',
     intro: charged ? `your card was charged $${PRICE_USD} today for Pro at ${hotel}.` : `Pro will carry on for ${hotel}.`,
-    blocks: [{ head: 'What you agreed to', lines: [charged ? `$${PRICE_USD} a month, plus any tax that applies, until you cancel. The next charge is on ${longDay(date)}. ${CANCEL}` : terms(date)] }],
+    blocks: [{ head: 'What you agreed to', lines: [charged ? `$${PRICE_USD} a month in US dollars, plus any tax that applies, until you cancel. The next charge is on ${longDay(date)}. ${CANCEL}` : terms(date)] }],
   }),
   'trial-card': ({ hotel, date }) => ({
     subject: `Your free trial ends ${shortDay(date)}`, title: `Your first charge is on ${longDay(date)}`,
@@ -108,7 +109,7 @@ export const NOTICES = {
   'trial-no-card': ({ hotel, date, cards = true }) => ({
     subject: `Your free trial ends ${shortDay(date)}`, title: `Your free trial ends on ${longDay(date)}`,
     intro: `the weekly checks on ${hotel} stop on ${longDay(date)}${cards ? ' unless you add a card' : ''}.`,
-    blocks: [!cards ? { head: 'If you’d like to keep it', lines: ['We aren’t taking cards yet, so nothing will be charged. Reply to this email and we’ll write when we are.'] } : { head: 'Your choice', lines: [`To keep going, add a card: $${PRICE_USD} a month from ${longDay(date)} until you cancel.`, 'To stop, do nothing. We have no card for you, so nothing will be charged.'] }],
+    blocks: [!cards ? { head: 'If you’d like to keep it', lines: ['We aren’t taking cards yet, so nothing will be charged. Reply to this email and we’ll write when we are.'] } : { head: 'Your choice', lines: [`To keep going, add a card: $${PRICE_USD} a month in US dollars from ${longDay(date)} until you cancel.`, 'To stop, do nothing. We have no card for you, so nothing will be charged.'] }],
   }),
   over: ({ hotel, cards = true }) => ({
     subject: `Pro has stopped for ${hotel}`, title: 'Your free trial is over',
@@ -126,9 +127,9 @@ export const NOTICES = {
     blocks: [{ head: 'What to do', lines: ['Update your card from your Pro page. We’ll keep checking your hotel for up to three weeks while the payment is retried.'] }],
   }),
 };
-export const noticeEmail = (kind, { sub, date, charged, cards, conflict, ...rest }) => compose({ ...rest, ...NOTICES[kind]({ hotel: sub.hotel, date, charged, cards, conflict }), hotel: sub.hotel, name: sub.name, cta: ['Open your Pro page', rest.account] });
+export const noticeEmail = (kind, { sub, date, charged, cards, conflict, ...rest }) => compose({ ...rest, ...NOTICES[kind]({ hotel: sub.hotel, date, charged, cards, conflict, sites: parityChannels(localeOf(sub.state).code) }), hotel: sub.hotel, name: sub.name, cta: ['Open your Pro page', rest.account] });
 
 /** A fingerprint of every template, so the admin can tell when one changed since it was approved. */
 export const PRO_TEMPLATE_VERSION = `pro-${createHash('sha256')
-  .update([compose, alertEmail, undercutLine, passLine, terms, noticeEmail, shell, button, ...Object.values(NOTICES)].map((f) => f.toString()).join('\n') + PRICE_USD + CANCEL)
+  .update([compose, alertEmail, undercutLine, passLine, terms, noticeEmail, moneyIn, shell, button, ...Object.values(NOTICES)].map((f) => f.toString()).join('\n') + PRICE_USD + CANCEL)
   .digest('hex').slice(0, 10)}`;

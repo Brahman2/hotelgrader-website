@@ -9,7 +9,7 @@ None of this reaches a grade. Scoring reads only what was observed about the hot
 | Store | Key | What's in it | Kept for |
 |---|---|---|---|
 | `assessments-v1` | `<hotel>/<YYYY-MM-DD>_<method version>` | One finished scan: identity, score, letter, coverage, every check, comp set, parity rows, priorities, and the readings behind them | 24 months |
-| `feedback-v1` | `<YYYY-MM-DD>/<HHMMSSmmm>-<random>` | One correction: hotel, finding, verdict, note, time, method version. The visitor's email only if they typed it on that form | 24 months |
+| `feedback-v1` | `<YYYY-MM-DD>/<HHMMSSmmm>-<random>` | One correction, or one request for a security audit: hotel, finding, verdict, note, time, method version. The visitor's email only if they typed it on that form | 24 months |
 | `meter-v1` | `<YYYY-MM-DD>/<random>.<counter>-<n>` or `<YYYY-MM-DD>/<hotel>.<step>-1` | Counts of scans, searches, model reads and emails. The counts are in the key. No personal data | 13 months |
 | `limits-v1` | `<YYYY-MM-DD>/<limit>/<hash>/<ms>-<random>`, and `<YYYY-MM-DD>/new-hotels/<ms>-<random>_<scan key>` | One key for each use of something we limit: codes and tries, report emails, corrections, hotel lookups, new hotels. Who it was is a keyed hash, never the address or the email | Two to three days |
 | `contacts` | A hash of the email address | Name, email, country, up to 5 hotels, consent, unsubscribed | Until deleted |
@@ -24,7 +24,7 @@ None of this reaches a grade. Scoring reads only what was observed about the hot
 Caches hold the latest reading of each hotel, town or search, and the next reading replaces it. Their names end in a version number that changes when the reader does.
 
 - Used for a day: `price-scans`, `rival-rates`, `brand-searches`, `ai-answers`, `review-reads`, `site-scans`, `speed-scans`.
-- Used for a week: `ad-reads`, `gbp-reads`, `market-searches`, `social-reads`, `review-themes`, `site-looks`, `suggest`.
+- Used for a week: `ad-reads`, `gbp-reads`, `market-searches`, `social-reads`, `review-themes`, `site-looks`, `suggest`, `tripadvisor-reads`, `peer-social` (kept by hotel, so hotels in one town share it).
 
 Two small working stores: `alerts` (which budget emails went out) and `admin-attempts` (tries on each sign-in code).
 

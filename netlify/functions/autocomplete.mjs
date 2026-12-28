@@ -6,16 +6,20 @@
 
 import { json } from '../lib/verify.mjs';
 import { allow, callerOf } from '../lib/limits.mjs';
+import { COUNTRIES, regionOf, stateFor } from '../../shared/locale.mjs';
 
-const STATES = { alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE', 'district of columbia': 'DC', florida: 'FL', georgia: 'GA', hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA', kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD', massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ', 'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH', oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC', 'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT', virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY', 'puerto rico': 'PR' };
-
-async function google(q, key) {
-  const res = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
+/** Google leans toward wherever our server is, which is the US. A visitor from another country we read is leant toward theirs. */
+async function google(q, key, c) {
+  const [south, west, north, east] = c.box ?? [];
+  const lean = c.box ? { locationBias: { rectangle: { low: { latitude: south, longitude: west }, high: { latitude: north, longitude: east } } } } : {};
+  const ask = (extra) => fetch('https://places.googleapis.com/v1/places:autocomplete', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key },
-    body: JSON.stringify({ input: q, includedPrimaryTypes: ['lodging'], languageCode: 'en' }),
+    body: JSON.stringify({ input: q, includedPrimaryTypes: ['lodging'], languageCode: 'en', ...extra }),
     signal: AbortSignal.timeout(4000),
   });
+  let res = await ask(lean);
+  if (res.status === 400 && c.box) res = await ask({}); // it wouldn't take the area: ask without it
   if (!res.ok) return null;
   const data = await res.json();
   return (data.suggestions ?? []).map((s) => s.placePrediction).filter(Boolean).slice(0, 6).map((p) => ({
@@ -26,14 +30,15 @@ async function google(q, key) {
   })).filter((s) => s.name);
 }
 
-async function photon(q) {
+async function photon(q, c) {
   const tags = ['tourism:hotel', 'tourism:motel', 'tourism:guest_house', 'tourism:hostel', 'tourism:apartment', 'tourism:chalet'];
   const u = new URL('https://photon.komoot.io/api/');
   u.searchParams.set('q', q);
   u.searchParams.set('limit', '15');
-  // Lean toward US hotels (centre of the US), then list US results first.
-  u.searchParams.set('lat', '39.5');
-  u.searchParams.set('lon', '-98.35');
+  // Lean toward the middle of the visitor's country, then list its hotels first.
+  const [lat, lon] = c.ll.slice(1).split(',');
+  u.searchParams.set('lat', lat);
+  u.searchParams.set('lon', lon);
   u.searchParams.set('location_bias_scale', '0.5');
   u.searchParams.set('lang', 'en');
   tags.forEach((t) => u.searchParams.append('osm_tag', t));
@@ -42,12 +47,13 @@ async function photon(q) {
   const data = await res.json();
   const seen = new Set();
   return (data.features ?? []).map((f) => f.properties ?? {}).filter((p) => p.name)
-    .sort((a, b) => (b.countrycode === 'US') - (a.countrycode === 'US')).map((p) => {
+    .sort((a, b) => (b.countrycode === c.code) - (a.countrycode === c.code)).map((p) => {
     const street = [p.housenumber, p.street].filter(Boolean).join(' ');
     const city = p.city || p.town || p.village || p.county || '';
-    const us = p.countrycode === 'US';
-    const region = us ? (STATES[String(p.state ?? '').toLowerCase()] ?? p.state ?? '') : '';
-    const secondary = [street, city, us ? region : '', us ? 'USA' : p.country].filter(Boolean).join(', ');
+    const at = COUNTRIES[p.countrycode];
+    // Only where people write it: "Austin, TX", "Toronto, ON", and not "London, England".
+    const region = at && Object.keys(at.regions).length ? regionOf(stateFor(p.state, at.code)) : '';
+    const secondary = [street, city, region, at?.label ?? p.country].filter(Boolean).join(', ');
     return { name: p.name, place_id: `osm-${p.osm_type ?? ''}${p.osm_id ?? ''}`, description: `${p.name}, ${secondary}`, secondary_text: secondary };
   }).filter((s) => !seen.has(s.description) && seen.add(s.description)).slice(0, 6);
 }
@@ -56,10 +62,11 @@ export default async (req, context) => {
   const q = String(new URL(req.url).searchParams.get('query') ?? new URL(req.url).searchParams.get('q') ?? '').trim().slice(0, 100);
   if (q.length < 2) return json(200, { success: true, suggestions: [] });
   const key = process.env.GOOGLE_PLACES_KEY;
+  const c = COUNTRIES[context?.geo?.country?.code] ?? COUNTRIES.US;
   let list = null;
   // Each Google lookup is paid for. Past the limit, the free search answers instead.
-  if (key && (await allow('autocomplete-from', callerOf(req, context), [{ max: 60, minutes: 1 }, { max: 600 }], { ifDown: false }))) list = await google(q, key).catch(() => null);
-  if (!list?.length) list = await photon(q).catch(() => null);
+  if (key && (await allow('autocomplete-from', callerOf(req, context), [{ max: 60, minutes: 1 }, { max: 600 }], { ifDown: false }))) list = await google(q, key, c).catch(() => null);
+  if (!list?.length) list = await photon(q, c).catch(() => null);
   return json(200, { success: true, suggestions: list ?? [], source: key && list ? 'google-or-osm' : 'osm' });
 };
 

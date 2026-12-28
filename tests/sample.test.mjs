@@ -27,6 +27,7 @@ test('it reads like a real report: a middling grade, a comp set, rate parity and
   assert.deepEqual(nights.map((n) => n.channels.map((c) => `${c.channel} ${c.status}`)), [
     ['Booking.com in', 'Expedia ota-unavailable', 'Priceline direct-cheaper'],
     ['Booking.com not-comparable', 'Expedia ota-cheaper', 'Priceline ota-unavailable'],
+    ['Booking.com in', 'Expedia ota-cheaper', 'Priceline direct-cheaper'],
   ]);
   assert.equal(Math.round(nights[1].channels[1].diff * 100), -7);
 
@@ -46,9 +47,9 @@ test('whenever it is opened, the scan is days old, the stays are ahead and the r
     const age = daysAgo(fresh.audit._meta.generatedAt);
     assert.ok(age >= 0 && age < 7, `${at}: scanned ${age} days ago`);
 
-    // A Tuesday night, and a weekend from a Friday.
+    // A Tuesday night, a weekend from a Friday, and a Wednesday night further out.
     const { nights } = fresh.live.prices;
-    assert.deepEqual(nights.map((n) => [new Date(n.checkIn).getUTCDay(), n.nights]), [[2, 1], [5, 2]]);
+    assert.deepEqual(nights.map((n) => [new Date(n.checkIn).getUTCDay(), n.nights]), [[2, 1], [5, 2], [3, 1]]);
     assert.ok(nights.every((n) => daysAgo(n.checkIn) < -7), at);
 
     // The site's photo files are meant to be old. Every other date is upcoming or from the last few months.
@@ -56,7 +57,7 @@ test('whenever it is opened, the scan is days old, the stays are ahead and the r
     assert.ok(Math.abs(daysAgo(media.medianDate) / 30.4 - media.medianMonths) < 1, `${at}: photos from ${media.medianDate}`);
     const dates = JSON.stringify({ ...fresh, crawl: { ...fresh.crawl, media: null } }).match(/20\d\d-\d\d-\d\d/g);
     assert.ok(dates.length > 20);
-    for (const date of dates) assert.ok(daysAgo(date) > -60 && daysAgo(date) < 120, `${at}: ${date}`);
+    for (const date of dates) assert.ok(daysAgo(date) > -80 && daysAgo(date) < 120, `${at}: ${date}`);
   }
 });
 

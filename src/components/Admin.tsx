@@ -168,7 +168,7 @@ function Outreach() {
   const run = async (fn: () => Promise<void>) => { setBusy(true); setMsg(''); try { await fn(); } catch (err) { setMsg((err as Error).message); } finally { setBusy(false); } };
   const create = (e: FormEvent) => { e.preventDefault(); void run(async () => {
     const r = await call('outreach-create', { name, csv, capUsd: Number(cap) });
-    setMsg(`Batch started: ${r.batch.total} rows${r.truncated ? ' (cut to the first 500)' : ''}. Non-US rows are skipped until the scanner is localized. Refresh in a few minutes.`);
+    setMsg(`Batch started: ${r.batch.total} rows${r.truncated ? ' (cut to the first 500)' : ''}. Hotels outside the US, UK, Canada, Australia, New Zealand and Ireland are skipped. Refresh in a few minutes.`);
     setCsv(''); await load();
   }); };
   const download = (id: string) => void run(async () => {
@@ -186,7 +186,7 @@ function Outreach() {
   return (
     <section className="panel p-5">
       <h2 className="headline text-[17px] mb-2">Outreach batches</h2>
-      <p className="text-[13px] text-ink-60">Upload a prospect CSV (Grok’s sheet exported as CSV works as is). Each US hotel is scanned and gets one outreach row: grade, rank, a strength, a safe fix for email 1, a fix for email 2 and a signed report link. Nothing is emailed from here.</p>
+      <p className="text-[13px] text-ink-60">Upload a prospect CSV (Grok’s sheet exported as CSV works as is). Each hotel in the US, UK, Canada, Australia, New Zealand or Ireland is scanned and gets one outreach row: grade, rank, a strength, a safe fix for email 1, a fix for email 2 and a signed report link. Nothing is emailed from here.</p>
       {msg && <p className="text-[14px] mt-3">{msg}</p>}
       <form onSubmit={create} className="grid gap-2 mt-3">
         <div className="grid sm:grid-cols-3 gap-2">
@@ -195,7 +195,7 @@ function Outreach() {
           <input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0])} className="text-[13px]" />
         </div>
         <textarea className="input font-mono text-[12px]" rows={4} placeholder="…or paste CSV here" value={csv} onChange={(e) => setCsv(e.target.value)} />
-        {queued > 0 && <p className="text-[13px] text-ink-60">{queued} rows. Worst case {queued * 24} searches, {usd(queued * 24 * cps)}. Usually 17-21 a hotel.</p>}
+        {queued > 0 && <p className="text-[13px] text-ink-60">{queued} rows. Worst case {queued * 32} searches, {usd(queued * 32 * cps)}. Usually 20-29 a hotel.</p>}
         <button className="btn btn--primary justify-self-start" type="submit" disabled={busy || !csv}>scan batch</button>
       </form>
       {batches.length > 0 && (

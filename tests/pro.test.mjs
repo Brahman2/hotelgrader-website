@@ -15,6 +15,7 @@ import {
   cancelBilling, cardsFor, DEFAULTS, dueNotices, erasePro, frame, getBilling, getSettings, getSub, openStore, readiness, runPro, saveSettings,
   endTrial, markFix, marksOf, readCheckout, resumeBilling, spentIn, standing, startTrial, stopAlerts, subId, syncBilling,
 } from '../netlify/lib/pro.mjs';
+import { nightQuote } from '../scanner/prices.mjs';
 import pro from '../netlify/functions/pro.mjs';
 import webhook from '../netlify/functions/stripe-webhook.mjs';
 import unsubscribe from '../netlify/functions/unsubscribe.mjs';
@@ -228,6 +229,56 @@ test('an undercut gone on the second reading isn’t sent, and a failed second r
   assert.equal((await run(b.s, low, NOW, { quote: async () => { throw new Error('down'); } })).alerts, 1);
 });
 
+test('a hotel outside the US is read and written to in its own country and currency', async () => {
+  const s = memory();
+  await saveSettings(s, { live: true, open: true });
+  const { sub } = await startTrial(s, { email: 'gm@example.com', name: 'Sam Reed', hotel: 'Example House', city: 'London', state: 'UK' }, NOW);
+  const uk = scanOf();
+  Object.assign(uk.base, { city: 'London', state: 'UK' });
+  uk.live.prices.currency = 'GBP';
+  // Agoda counts there and Priceline doesn't.
+  for (const r of uk.live.prices.nights[0].rates) if (r.source === 'Booking.com') Object.assign(r, { source: 'Agoda', beforeTax: 760, rooms: [] });
+  const asked = [];
+  await run(s, uk, NOW, { quote: async (who, stay) => { asked.push(who); return quoteOf(uk)(who, stay); } });
+  assert.ok(asked.length);
+  for (const who of asked) assert.deepEqual([who.city, who.state, who.noCache], ['London', 'UK', true]);
+  const [m] = sentTo('gm@example.com');
+  assert.match(m.subject, /^Agoda below your rate/);
+  assert.match(m.text, /£760 on Agoda, £885 on your site/);
+  assert.doesNotMatch(m.text + m.html, /\$\d/);
+  assert.equal((await s.get(s.keys('check/')[0])).currency, 'GBP');
+  const welcome = noticeEmail('welcome', { sub, date: sub.trialEndsAt, ...frame(sub, { live: true }) });
+  assert.match(welcome.text, /Booking\.com, Expedia or Agoda sells below/);
+  assert.match(welcome.text, /\$199 a month in US dollars/);
+});
+
+test('a second reading asks Google in the hotel’s own country and skips the saved copy', async () => {
+  const mocked = globalThis.fetch;
+  const urls = [];
+  process.env.SERPAPI_KEY = 'x';
+  globalThis.fetch = async (u) => { urls.push(new URL(String(u))); return new Response(JSON.stringify({ property_token: 't', name: 'Example House' })); };
+  try {
+    await nightQuote({ token: 't', hotel: 'Example House', city: 'Toronto', state: 'ON, Canada', noCache: true }, { checkIn: '2027-01-19', checkOut: '2027-01-20' });
+  } finally { globalThis.fetch = mocked; process.env.SERPAPI_KEY = ''; }
+  assert.deepEqual(['gl', 'currency', 'no_cache'].map((k) => urls[0].searchParams.get(k)), ['ca', 'CAD', 'true']);
+});
+
+test('Pro leaves the free report cards their searches', async () => {
+  const a = await withSub();
+  const out = await run(a.s, low, NOW, { searches: async () => 334 });
+  assert.deepEqual([out.checked, out.low], [0, true]);
+  assert.match(sentTo('team@example.com')[0].text, /300 searches kept for free report cards/);
+  assert.deepEqual([(await run(a.s, low, NOW, { searches: async () => 335 })).checked, sentTo('team@example.com').length], [1, 1]);
+});
+
+test('on a preview, emails link to the preview', () => {
+  process.env.CONTEXT = 'deploy-preview';
+  globalThis.Netlify = { context: { url: new URL('https://preview.example/api/pro') } };
+  try { assert.equal(frame({ id: 'a/b', email: 'x@example.com' }, { live: false }).account, 'https://preview.example/pro/account/'); }
+  finally { process.env.CONTEXT = 'production'; globalThis.Netlify = undefined; }
+  assert.equal(frame({ id: 'a/b', email: 'x@example.com' }, { live: false }).account, 'https://site.example/pro/account/');
+});
+
 test('until it’s live, every email goes to the test address', async () => {
   const { s } = await withSub({ live: false });
   await run(s, low);
@@ -275,8 +326,8 @@ test('someone who joins later isn’t sent an older check', async () => {
 
 test('at the spend cap the paying hotel goes first, and the team hears about the rest', async () => {
   const s = memory();
-  // Room for one more check: the worst case is 26 searches and two model reads.
-  await saveSettings(s, { live: true, capUsd: 0.5 });
+  // Room for one more check: the worst case is 35 searches and two model reads.
+  await saveSettings(s, { live: true, capUsd: 0.65 });
   await startTrial(s, { email: 'trial@example.com', name: 'T', hotel: 'A Trial Inn', city: 'Honolulu', state: 'HI' }, NOW);
   const { sub } = await startTrial(s, { email: 'pays@example.com', name: 'P', hotel: 'Z Paid Inn', city: 'Honolulu', state: 'HI' }, NOW);
   await s.setJSON(`billing/${sub.id}`, { ...billingOf(stripeSub(sub.id, { status: 'active' }), NOW), live: true });
@@ -300,7 +351,7 @@ test('a carded trial and an uncarded one each get one notice, 14 days ahead', as
   assert.match(mail[0].text, /We have no card for you, so nothing will be charged/);
   const billing = billingOf(stripeSub(sub.id, { livemode: true }), NOW);
   await dueNotices(s, settings, { sub, billing }, plus(78));
-  assert.match(mail[1].text, /\$199 a month from March 28, 2027.*cancel online/is);
+  assert.match(mail[1].text, /\$199 a month in US dollars from March 28, 2027.*cancel online/is);
   await dueNotices(s, settings, { sub, billing: { ...billing, ending: true } }, plus(79));
   await dueNotices(s, settings, { sub, billing: null }, plus(91));
   await dueNotices(s, settings, { sub, billing: null }, plus(92));
@@ -485,6 +536,18 @@ test('one subscriber can’t reach another’s hotel', async () => {
   for (const action of ['cancel', 'checkout', 'portal', 'fix', 'alerts', 'resume']) assert.equal((await post({ action, key: h.key }, b.session)).status, 404, action);
   for (const key of ['../x', '', `x/../../${h.key}`]) assert.equal((await post({ action: 'cancel', key }, a.session)).status, 404);
   assert.equal(sentTo('a@example.com').length, 2); // the code and the welcome
+});
+
+test('a first check that was held back says so, and only while there is access', async () => {
+  const { session } = await signIn('queue@example.com');
+  const { hotels: [h] } = await post({ action: 'start', name: 'Q', ...HOTEL, hotel: 'Queue Inn' }, session);
+  assert.equal(h.problem, '');
+  const s = await openStore();
+  const sub = await getSub(s, subId('queue@example.com', h.key));
+  await s.setJSON(`sub/${sub.id}`, { ...sub, createdAt: new Date(Date.now() - 36e5).toISOString() });
+  assert.equal((await post({ action: 'me' }, session)).hotels[0].problem, 'queued');
+  await post({ action: 'cancel', key: h.key }, session);
+  assert.equal((await post({ action: 'me' }, session)).hotels[0].problem, '');
 });
 
 test('cancelling and carrying on, without a card', async () => {
