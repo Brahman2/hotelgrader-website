@@ -14,7 +14,8 @@ Netlify only picks up a changed variable on the next deploy. The build's tests r
 they test the same thing whichever provider the site uses.
 
 **Try it without touching the live site:** set `SEARCHAPI_KEY` and `SEARCH_PROVIDER` for the *Deploy previews* context
-only, then grade hotels on a preview. Previews keep their own cache.
+only, then grade hotels on a preview. Previews on SearchApi keep
+their own cache, apart from the live site's and from other previews'.
 
 **Switch the live site:** set both for *Production* and redeploy. **Switch back:** remove `SEARCH_PROVIDER` and redeploy.
 

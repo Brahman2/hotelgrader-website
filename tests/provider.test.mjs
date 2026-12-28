@@ -12,6 +12,7 @@ import { aiAnswer } from '../scanner/ai.mjs';
 import { googleAds, metaAds } from '../scanner/ads.mjs';
 import { tripadvisorPage } from '../scanner/tripadvisor.mjs';
 import { facebookProfile, instagramProfile } from '../scanner/social.mjs';
+import { storeName } from '../netlify/lib/blobs.mjs';
 import { unitCosts } from '../netlify/lib/meter.mjs';
 import { COUNTRIES } from '../shared/locale.mjs';
 
@@ -53,6 +54,16 @@ test('SerpApi answers until both the setting and the key say otherwise', async (
   assert.deepEqual((await id({ ...SERP, SEARCH_PROVIDER: 'searchapi' })).got, ['serpapi', true, 0.015]);
   assert.deepEqual((await id(SEARCHAPI)).got, ['searchapi', true, 0.004]);
   assert.deepEqual((await id({ SEARCHAPI_KEY: 'sa', SEARCH_PROVIDER: ' SearchApi ' })).got, ['searchapi', true, 0.004]);
+});
+
+test('a preview on SearchApi doesn’t read SerpApi’s saved answers, and the live site’s stores keep their names', async () => {
+  const was = process.env.CONTEXT;
+  try {
+    for (const [context, env, want] of [['production', SEARCHAPI, 'site'], ['deploy-preview', SERP, 'deploy-preview--site'], ['deploy-preview', SEARCHAPI, 'deploy-preview--searchapi--site']]) {
+      process.env.CONTEXT = context;
+      assert.equal((await online(env, () => ({ body: {} }), async () => storeName('site'))).got, want);
+    }
+  } finally { if (was == null) delete process.env.CONTEXT; else process.env.CONTEXT = was; }
 });
 
 const night = { kind: 'midweek', nights: 1, checkIn: '2027-01-26', checkOut: '2027-01-27' };
