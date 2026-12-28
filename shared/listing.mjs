@@ -22,14 +22,22 @@ export function clock(t) {
 const clockText = (n) => `${Math.floor(n / 60) % 12 || 12}:${String(n % 60).padStart(2, '0')} ${n >= 720 ? 'PM' : 'AM'}`;
 
 // Numbers that aren't a house number: a road's, a kilometre or mile marker, a PO box, a suite.
-const NOT_HOUSE = /\b(?:highway|hwy|route|rte|road no|us|sr|cr|km|mile(?:\s*marker)?|mm|p\.?\s?o\.?\s*box|box|suite|ste|unit|apt|floor|building|bldg)\b\.?[\s#-]*\d+(?:[.,]\d+)?|#\s*\d+/gi;
+const NOT_HOUSE = /\b(?:highway|hwy|route|rte|road no|us|sr|cr|km|mile(?:\s*marker)?|mm|p\.?\s?o\.?\s*box|box|suite|ste|unit|apt|level|floor|building|bldg)\b\.?[\s#-]*\d+(?:[.,]\d+)?|#\s*\d+/gi;
 
-/** The numbers that place an address: its US ZIP, and its house numbers. Streets that are numbers ("5th Ave") are left out. */
+// Postcodes outside the US. The British, Irish and Canadian ones cover a building or a few doors, so they place a hotel on
+// their own. An Australian or New Zealand one is four digits for a whole district, and must not pass for a house number.
+const DOOR_CODE = /\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}|[A-Z]\d[A-Z]\s*\d[A-Z]\d|(?:D6W|[AC-FHKNPRTV-Y]\d\d)\s*[AC-FHKNPRTV-Y0-9]{4})\b(?=\s*(?:,[^\d]*)?$)/i;
+const DISTRICT = /\b(?:NSW|VIC|QLD|TAS|ACT|SA|WA|NT)\.?,?\s+(\d{4})\b|\b(\d{4})(?=\s*,?\s*(?:New Zealand|NZ|Australia|AU)\s*$)|(?<=\d.*[A-Za-z]\s*)\b(\d{4})\s*$/;
+
+/** The numbers that place an address: its postcode, and its house numbers. Streets that are numbers ("5th Ave") are left out. */
 function addressParts(address) {
   const s = String(address ?? '').trim();
   // A house number can have five digits too, so a ZIP is one that follows a state, or ends an address that has a house number.
   const zip = s.match(/\b[A-Z]{2}\.?,?\s+(\d{5})(?:-\d{4})?\b/) ?? s.match(/(?<=\d.*\D)\b(\d{5})(?:-\d{4})?$/);
-  const rest = (zip ? s.replace(zip[0], ' ') : s).replace(NOT_HOUSE, ' ');
+  const door = zip ? null : s.match(DOOR_CODE), district = zip || door ? null : s.match(DISTRICT);
+  const code = zip ?? door ?? district;
+  // "Dublin 2" is a district, not a door.
+  const rest = (code ? s.replace(code[0], ' ') : s).replace(/\bDublin \d+W?\b/gi, ' ').replace(NOT_HOUSE, ' ');
   const house = [];
   for (const m of rest.matchAll(/\b(\d+)(?:\s?[-–]\s?(\d+))?\b/g)) {
     const [from, to] = [Number(m[1]), Number(m[2] ?? NaN)];
@@ -37,7 +45,8 @@ function addressParts(address) {
     if (to > from && to - from <= 50) for (let n = from; n <= to; n++) house.push(n);
     else house.push(from, ...(to >= 0 ? [to] : []));
   }
-  return { zip: zip?.[1] ?? '', house };
+  // A bare four digits at the end can be a district or something else, so it's dropped and never compared.
+  return { zip: (zip?.[1] ?? door?.[1] ?? district?.[1] ?? district?.[2] ?? '').replace(/\s+/g, '').toUpperCase(), door: !!door, house };
 }
 
 /** Whether two addresses are one place: true, false, or null when there isn't enough in both to say. */
@@ -45,7 +54,8 @@ export function sameAddress(a, b) {
   const x = addressParts(a), y = addressParts(b);
   if (x.zip && y.zip && x.zip !== y.zip) return false;
   if (x.house.length && y.house.length) return x.house.some((n) => y.house.includes(n));
-  return null;
+  // Many British and Irish hotels have no street number: "The Savoy, Strand, London WC2R 0EZ".
+  return x.door && y.door ? true : null;
 }
 
 /** Whether two names are one hotel's. False only when neither names the other. */

@@ -295,5 +295,16 @@ test('on a page in another language, a word we didn’t find is not a fault', ()
 test('how long ago Instagram posted is counted from the day it was read', () => {
   const r = full();
   r.live.social = { ok: true, checkedAt: '2026-12-16T00:00:00Z', instagram: { username: 'hoteltest', lastPost: '2026-12-13T00:00:00Z', posts90: 9, link: '', checkedAt: '2026-12-16T00:00:00Z' }, facebook: null };
-  assert.match(find(run(r), 'social', 'current').observed, /last posted 3 days ago/);
+  assert.match(find(run(r), 'social', 'current').observed, /last posted on Dec 13, 2026, 3 days before we looked/);
+  r.live.social.instagram.lastPost = '2021-12-10T00:00:00Z';
+  assert.match(find(run(r), 'social', 'current').observed, /last posted on Dec 10, 2021, more than 5 years before we looked/);
+  r.live.social.instagram.lastPost = '2024-12-16T00:00:00Z';
+  assert.match(find(run(r), 'social', 'current').observed, /about 2 years before we looked/);
+});
+
+test('the description Google writes for a hotel is never scored or turned into advice', () => {
+  const c = find(run(real), 'brand', 'listing-desc');
+  assert.equal(c.status, 'na');
+  assert.equal(c.max, 0);
+  assert.match(c.observed, /Google writes the description/);
 });

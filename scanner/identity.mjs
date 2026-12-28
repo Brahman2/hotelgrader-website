@@ -5,6 +5,8 @@
 // Pure functions: no searches here. scan.mjs supplies the two readings.
 
 import { sameHotel } from './prices.mjs';
+import { sameNumber } from '../shared/match.mjs';
+import { localeOf, regionOf } from '../shared/locale.mjs';
 
 /** Distance in metres between two points, or null when either is missing. */
 export function metres(a, b) {
@@ -20,7 +22,9 @@ export function domainOf(url) {
   try { return new URL(/^https?:/.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; }
 }
 
-const digits = (p) => String(p ?? '').replace(/\D/g, '').slice(-10);
+const digits = (p) => String(p ?? '').replace(/\D/g, '');
+/** Google writes a number with its country code on one page and without on another, and outside the US they aren't all ten digits. */
+const onePhone = (a, b) => digits(a).length >= 8 && digits(b).length >= 8 && sameNumber(a, b);
 
 // Words that say what kind of place or where, not which hotel. "Courtyard Downtown" and "Residence Inn
 // Downtown" share only "downtown", so they must not count as the same name.
@@ -42,7 +46,8 @@ function namesAgree(a, b) {
  */
 export function stripPlace(hotel, city, state) {
   let name = String(hotel ?? '').trim().replace(/\s+/g, ' ');
-  const tails = [city, state, [city, state].filter(Boolean).join(' '), [city, state].filter(Boolean).join(', ')].filter(Boolean).sort((a, b) => b.length - a.length);
+  const c = localeOf(state);
+  const tails = [city, state, ...(c.code === 'US' ? [] : [regionOf(state), c.regions[regionOf(state)], c.label, c.name]), [city, state].filter(Boolean).join(' '), [city, state].filter(Boolean).join(', ')].filter(Boolean).sort((a, b) => b.length - a.length);
   for (let i = 0; i < 3; i++) {
     const before = name;
     for (const t of tails) {
@@ -72,7 +77,7 @@ export function matchIdentity(listing, place) {
   // its "X by Brand" rule as a veto: Halepuna Waikiki by Halekulani is not Halekulani.
   const named = namesAgree(listing.name, place.name) && sameHotel(listing.name, place.name);
   const sameDomain = !!domainOf(listing.link) && domainOf(listing.link) === domainOf(place.website);
-  const samePhone = digits(listing.phone).length === 10 && digits(listing.phone) === digits(place.phone);
+  const samePhone = onePhone(listing.phone, place.phone);
   if (d == null) return named ? { status: 'unverified', distance: null, reason: 'no-coordinates' } : { status: 'conflict', distance: null, reason: 'name' };
   if (named && d <= 300) return { status: 'confirmed', distance: d, reason: 'name-and-location' };
   // A different name at the same address is a rename, a rebrand, or a different hotel in the same

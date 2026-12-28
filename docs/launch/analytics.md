@@ -40,6 +40,8 @@ The site uses one Google Analytics 4 property. Events go through `track()` in `s
 | `copy_example` | The example markup is copied. Only offered when the report has markup and no website note to carry it | `hotel` |
 | `feedback_sent` | "This is wrong" is sent about a finding | `finding`, `verdict`: `wrong`, `intentional` or `fixed` |
 | `correction_sent` | The correction form is sent | `hotel` |
+| `audit_open` | "Request a full security audit" is pressed | `hotel` |
+| `audit_request` | That form is sent | `hotel` |
 | `recheck` | A new reading is asked for | hotel details |
 | `print_report` | Print or save as PDF | `hotel` |
 

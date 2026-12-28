@@ -47,3 +47,25 @@ export async function searchesLeft() {
     return typeof left === 'number' ? left : null;
   } catch { return null; }
 }
+
+const places = new Map();
+/** Google's full name for a town, as the `location` of a search: "Bath,England,United Kingdom". '' when it isn't found. Free, and needs no key. */
+export function placeNamed(town, country, region = '') {
+  const city = String(town ?? '').trim();
+  if (!city) return Promise.resolve('');
+  const key = [city, region, country.code].join('|').toLowerCase();
+  if (!places.has(key)) {
+    if (places.size > 500) places.clear();
+    places.set(key, (async () => {
+      try {
+        const res = await fetch(`${BASE}/locations.json?${new URLSearchParams({ q: `${city} ${country.name}`, limit: '10' })}`, { signal: AbortSignal.timeout(2500) });
+        const list = res.ok ? await res.json() : null;
+        if (!Array.isArray(list)) { places.delete(key); return ''; }
+        const same = list.filter((p) => p.country_code === country.code && String(p.name ?? '').toLowerCase() === city.toLowerCase()
+          && (!region || String(p.canonical_name).split(',').includes(region)));
+        return String((same.find((p) => p.target_type === 'City') ?? same[0])?.canonical_name ?? '');
+      } catch { places.delete(key); return ''; }
+    })());
+  }
+  return places.get(key);
+}

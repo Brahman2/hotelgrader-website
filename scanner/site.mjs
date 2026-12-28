@@ -1,7 +1,7 @@
 // Collector: the hotel's own website.
 //
 // Reads what any visitor's browser is sent: the home page, robots.txt, the
-// sitemap, and the first page of the booking engine. It never submits a form,
+// sitemap, the first page of the booking engine, and what security.mjs reads. It never submits a form,
 // never enters guest details and never makes a booking. Needs no API key.
 //
 // Limit worth knowing: this reads the HTML the server sends. A site that
@@ -10,7 +10,9 @@
 
 import { parse } from 'node-html-parser';
 import { readMedia, isJunkImage } from './media.mjs';
+import { siteOf } from '../shared/match.mjs';
 import { publicUrl, openPublic } from './net.mjs';
+import { emailSafety, insecureParts, probeTls, secureState } from './security.mjs';
 export { publicUrl };
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 hotelgrader/2.0 (+https://hotelgrader.com/methodology)';
@@ -79,12 +81,26 @@ async function get(url, { timeout = 7000, text = true } = {}) {
     const frameable = !res.headers.get('x-frame-options') && !/frame-ancestors/i.test(res.headers.get('content-security-policy') || '');
     return { ok: res.ok, status: res.status, url: res.url, body, type: res.headers.get('content-type') || '', frameable, ms: Date.now() - started };
   } catch (e) {
-    return { ok: false, status: 0, error: e?.name === 'TimeoutError' ? 'timed out' : 'could not connect', ms: Date.now() - started };
+    return { ok: false, status: 0, error: e?.name === 'TimeoutError' ? 'timed out' : 'could not connect', failedAt: e?.failedAt ?? '', ms: Date.now() - started };
   }
 }
 
 // Icon fonts put private characters in the text; they mean nothing outside the page.
 const tidy = (s) => String(s ?? '').replace(/[\uE000-\uF8FF]/g, '').replace(/\s+/g, ' ').trim();
+/**
+ * Booking engine makers' own websites. Hotels link to them in a footer credit ("Website by ..."), and that isn't a way
+ * to book: guests book on a separate address. Only a page under one hotel's name or number there counts.
+ */
+const VENDORS = new Set(['siteminder', 'cloudbeds', 'mews', 'littlehotelier', 'guesty', 'lodgify', 'innroad', 'roomraccoon', 'hotelrunner', 'profitroom', 'eviivo', 'freetobook', 'avvio', 'guestcentric', 'netaffinity', 'stayntouch', 'thinkreservations', 'webrezpro', 'staah', 'rmscloud', 'd-edge', 'bookassist', 'resnexus', 'synxis']);
+const HOTEL_PAGE = /\/(reservations?|properties|property|book|bookings?|hotels?|ibe|affiliates|distributor)\/[^/]+/i;
+/** Whether a link to a booking engine goes to its maker's own pages rather than to one hotel's. `u` is a parsed address. */
+function makersPage(u) {
+  const host = u.hostname.replace(/^www\./, '');
+  if (siteOf(host) !== host) return false;
+  if (VENDORS.has(host.split('.')[0])) return !HOTEL_PAGE.test(u.pathname);
+  // Any other engine's bare front page says nothing about this hotel either.
+  return u.pathname === '/' && ![...u.searchParams.keys()].some((k) => !/^utm_/i.test(k));
+}
 const abs = (href, base) => { try { return new URL(href, base).toString(); } catch { return ''; } };
 const plain = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
@@ -97,7 +113,7 @@ const engineOf = (href) => {
   // On a brand's site only the booking pages count: a link to the brand's home page isn't a way to book this hotel.
   const brand = BRAND_BOOKING.find(([re]) => re.test(host));
   if (brand) return /^book\.|\bres(erv|\.)|\/book|availab/i.test(host + u.pathname) ? brand[1] : '';
-  for (const [re, name] of ENGINES) if (re.test(host)) return name || host;
+  for (const [re, name] of ENGINES) if (re.test(host)) return name && makersPage(u) ? '' : name || host;
   return '';
 };
 /**
@@ -213,6 +229,8 @@ const typesOf = (o) => [].concat(o['@type'] ?? []).map((t) => String(t).trim().r
 const GAP = '[\\s.\\-\\u2010-\\u2015/]';
 // 505-555-0142, (505)555-0142, 505.555.0142
 const US_NUMBER = new RegExp(`(?:^|[^\\d])\\(?\\d{3}\\)?${GAP}{0,3}\\d{3}${GAP}{1,3}\\d{4}(?!\\d)`);
+// Australian business numbers, by the word that calls for one: "Call 1300 555 123", "Phone: 13 12 34"
+const AU_NUMBER = /\b(?:call|phone|ph|tel|telephone|reservations|bookings?|freecall)\b[\s:.]{1,3}(?:us on |on )?1(?:[38]00[ -]?\d{3}[ -]?\d{3}|3[ -]?\d{2}[ -]?\d{2})(?!\d)/i;
 // 800-GO-HOTEL, (888) 555-STAY
 const WORD_NUMBER = new RegExp(`\\b8(?:00|33|44|55|66|77|88)\\)?${GAP}{1,3}(?=[\\dA-Z-]*[A-Z]{3})[\\dA-Z][\\dA-Z-]{5,9}\\b`);
 
@@ -220,7 +238,7 @@ const BLOCK_TAG = /<(?=\/?(?:address|article|aside|blockquote|br|button|dd|div|d
 
 /** Whether the page's words include a phone number: US and Canadian forms, or one that starts with + or 0, as most of the world writes them. */
 export function showsPhone(text) {
-  if (US_NUMBER.test(text) || WORD_NUMBER.test(text)) return true;
+  if (US_NUMBER.test(text) || WORD_NUMBER.test(text) || AU_NUMBER.test(text)) return true;
   return [...text.matchAll(/(?:^|[^\d.,])((?:\+|\(?0)[\d\s().\-\u2010-\u2015/]{7,20}\d)(?!\d)/g)].some(([, m]) => {
     const digits = m.replace(/\D/g, '').length;
     return m[0] === '+' ? digits >= 8 && digits <= 15 : digits >= 9 && digits <= 12;
@@ -267,14 +285,14 @@ export function engineShows(page, text) {
     dates: /\bcheck[\s_-]?in|\barriv(al|e)|\bstart[\s_-]?date|\btype=date\b|(^|\| )date\b/i.test(fields) || /\b(check[\s-]?in|arrival) date\b|\bselect (your )?dates\b/i.test(text),
     rooms: /\b(king|queen|double|twin|single|deluxe|standard|superior|junior|one[- ]bedroom|studio)\b[^.!?]{0,30}\b(room|suite|bed|studio)s?\b/i.test(text),
     // An amount said to be for a night, a room or a stay. "Save $50 on spa" isn't a price for a room.
-    prices: /\b(from|avg|average|total|rates?|nightly)\b[^.!?\d$€£]{0,20}(US)?[$€£]\s?\d{2,}|[$€£]\s?\d[\d,.]*\s?(USD|EUR|GBP)?\s?(\/|per|a|avg\.?|average)?\s?(night|nightly|total|plus tax|\+ tax|excl|incl)/i.test(text),
-    fees: /\btax(es)?\s*(and|&|\+)\s*fees?\b|\b(incl(uding|udes?|\.)?|excl(uding|udes?|\.)?|plus|before)\s+tax(es)?\b|\b(resort|amenity|destination|facility)\s+(fee|charge)\b[^.!?]{0,20}[$€£]\s?\d/i.test(text),
+    prices: /\b(from|avg|average|total|rates?|nightly)\b[^.!?\d$€£]{0,20}([$€£]|\b(?:USD|GBP|EUR|CAD|AUD|NZD))\s?\d{2,}|(?:[$€£]|\b(?:USD|GBP|EUR|CAD|AUD|NZD))\s?\d[\d,.]*\s?(USD|EUR|GBP|CAD|AUD|NZD)?\s?(\/|per|a|avg\.?|average)?\s?(night|nightly|total|plus tax|\+ tax|excl|incl)/i.test(text),
+    fees: /\btax(es)?\s*(and|&|\+)\s*fees?\b|\b(incl(uding|udes?|\.)?|excl(uding|udes?|\.)?|inc\.?|plus|before)\s+(tax(es)?|VAT|GST|HST)\b|\b(resort|amenity|destination|facility)\s+(fee|charge)\b[^.!?]{0,20}[$€£]\s?\d/i.test(text),
     cancel: /\b(cancellation (policy|polic|terms|deadline)|free cancellation|cancel (by|before|up to|free|for free)|(non[- ]?refundable|refundable) (rate|room|booking|reservation))/i.test(text),
   };
 }
 const LODGING = /^(Hotel|LodgingBusiness|Resort|Motel|Hostel|BedAndBreakfast|VacationRental|Campground)$/;
 
-export async function scanSite(rawUrl, { now = new Date() } = {}) {
+export async function scanSite(rawUrl, { now = new Date(), probe = probeTls, email = emailSafety } = {}) {
   const start = publicUrl(rawUrl);
   const fetchedAt = now.toISOString();
   if (!start) return { ok: false, error: 'not a public web address', fetchedAt };
@@ -283,14 +301,44 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   for (const k of [...start.searchParams.keys()]) if (/^(utm_|nck$|gclid$|fbclid$|y_source$)/i.test(k)) start.searchParams.delete(k);
 
   const origin = start.origin;
-  const [home, robotsRes, sitemapRes, llmsRes] = await Promise.all([
+  // Each host's certificate is read once, however many checks ask.
+  const probes = new Map();
+  const ask = (host) => { if (!probes.has(host)) probes.set(host, Promise.resolve(probe(host)).catch(() => ({ result: 'unsure' }))); return probes.get(host); };
+  const mailOf = (host) => email(host).catch(() => null);
+  // Started now, so they add no time to the page's own answer.
+  ask(start.hostname);
+  const startMail = mailOf(start.hostname);
+  const [visit, robotsRes, sitemapRes, llmsRes] = await Promise.all([
     get(start.toString(), { timeout: 6000 }),
     get(`${origin}/robots.txt`, { timeout: 3500 }),
     get(`${origin}/sitemap.xml`, { timeout: 3500 }),
     get(`${origin}/llms.txt`, { timeout: 3500 }),
   ]);
+  let home = visit;
+  let broken = null;
+  if (home.error && start.protocol === 'https:') {
+    // A browser stops a guest at a broken certificate. The insecure address may still open, and then the rest of the
+    // site can be read and graded.
+    const failed = publicUrl(home.failedAt || start.toString());
+    const t = failed ? await ask(failed.hostname) : null;
+    if (t?.result === 'bad' || t?.result === 'none') {
+      if (t.result === 'bad') broken = await secureState(home, start.toString(), ask);
+      const again = await get(start.toString().replace(/^https:/, 'http:'), { timeout: 3000 });
+      if (again.ok) home = again;
+      // An address listed without "https://" opens the insecure way first. If that leads to a secure page, guests never meet the fault.
+      if (again.ok && again.url.startsWith('https:') && !/^\s*https:/i.test(rawUrl)) broken = null;
+    }
+  }
+  const landed = new URL(home.url || start.toString()).hostname;
+  const safetyRun = Promise.all([broken ?? secureState(home, start.toString(), ask), siteOf(landed) === siteOf(start.hostname) ? startMail : mailOf(landed)])
+    .then(([site, mail]) => ({ site, engine: null, insecure: null, email: mail })).catch(() => null);
+  // A page we couldn't read may only be a doorway that forwards by script to a secure one. Insecure there proves nothing.
+  const unread = async () => {
+    const s = await safetyRun;
+    return s && !broken && home.url?.startsWith('http:') ? { ...s, site: { state: 'unknown', host: s.site.host } } : s;
+  };
   if (!home.ok || !/html/i.test(home.type)) {
-    return { ok: false, url: start.toString(), status: home.status, error: home.error || (home.status ? `the site answered ${home.status}` : 'no HTML came back'), fetchedAt };
+    return { ok: false, security: await unread(), url: start.toString(), status: home.status, error: home.error || (home.status ? `the site answered ${home.status}` : 'no HTML came back'), fetchedAt };
   }
 
   const root = parse(home.body, { comment: false });
@@ -320,7 +368,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   for (const n of textRoot.querySelectorAll('script, style, svg, noscript, template')) n.remove();
   const bodyText = tidy((textRoot.querySelector('body') ?? textRoot).text ?? '');
   const rendered = bodyText.length < 400 && scripts > 3 ? 'script' : 'html';
-  if (home.status === 202 || (bodyText.length < 150 && scripts <= 3)) return { ok: false, url: start.toString(), status: home.status, error: 'the page we were sent was nearly empty', fetchedAt };
+  if (home.status === 202 || (bodyText.length < 150 && scripts <= 3)) return { ok: false, security: await unread(), url: start.toString(), status: home.status, error: 'the page we were sent was nearly empty', fetchedAt };
 
   // ---- links ----
   const anchors = root.querySelectorAll('a[href]').map((a) => ({ href: abs(attrUrl(a, 'href'), base), text: saysText(a), title: tidy(a.getAttribute('title') || a.getAttribute('aria-label')) }))
@@ -382,8 +430,11 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
 
   // First page of the booking engine: does it answer?
   let firstStep = null;
+  let engineRun = null;
   if (main && hostOf(main) !== siteHost) {
     const r = await get(main, { timeout: 4500 });
+    // Any outside link with booking words can end up here, a restaurant's too. Only one we know as a booking engine is judged.
+    engineRun = bookLinks.some((l) => l.url === main && l.engine) ? secureState(r, main, ask).catch(() => null) : { state: 'unnamed', host: hostOf(main) };
     const page = r.ok ? parse(r.body, { comment: false }) : null;
     const pageTitle = page ? tidy(page.querySelector('title')?.text) : '';
     if (page) for (const n of page.querySelectorAll('script, style, svg, noscript, template')) n.remove();
@@ -511,7 +562,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
 
   // ---- accessibility: the page a guest with a disability would look for, and what it says about rooms ----
   // The link is usually in the footer: "Accessibility", "Accessibility statement", "ADA".
-  const accessLink = anchors.find((a) => /accessib|\bada\b/i.test(a.text) && hostOf(a.href) === siteHost)
+  const accessLink = anchors.find((a) => /accessib|\bada\b|\baccess (statement|guide)\b|\bdisabled access\b/i.test(a.text) && hostOf(a.href) === siteHost)
     ?? anchors.find((a) => /\/(accessib|ada)[a-z-]*\/?($|[?#])/i.test(a.href) && hostOf(a.href) === siteHost) ?? null;
   let accessText = '';
   if (accessLink && publicUrl(accessLink.href) && accessLink.href.split('#')[0] !== home.url.split('#')[0]) {
@@ -524,16 +575,16 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   }
   // Features a guest needs named before booking. Each is a plain phrase we can look for.
   const ACCESS_TERMS = [
-    ['accessible rooms', /\b(accessible|ada)\s+(guest\s*)?(room|suite|king|queen|double)s?\b|\bmobility[- ]accessible\b/i],
-    ['roll-in shower', /\broll[- ]in shower/i],
+    ['accessible rooms', /\b(accessible|ada)\s+(guest\s*|bed)?(room|suite|king|queen|double)s?\b|\bmobility[- ]accessible\b/i],
+    ['roll-in shower', /\b(roll|wheel)[- ]in shower|\bwet ?room|\blevel[- ]access shower/i],
     ['grab bars', /\bgrab (bar|rail)s?\b/i],
     ['accessible tub or shower seat', /\b(accessible|transfer) (tub|bath)|\bshower (seat|bench|chair)/i],
-    ['hearing or visual alarms', /\b(hearing[- ](accessible|impaired)|visual (alarm|alert|notification)|strobe|tty\b|tdd\b|closed caption)/i],
-    ['door or bed measurements', /\b(\d{2})\s?(["”]|in\b|inch(es)?)\s*(wide|clear|doorway|door)|\bdoor(way)? width|\bbed height/i],
+    ['hearing or visual alarms', /\b(hearing[- ](accessible|impaired)|visual (alarm|alert|notification)|strobe|tty\b|tdd\b|closed caption|(hearing|induction) loop|vibrating (pillow|alarm))/i],
+    ['door or bed measurements', /\b(\d{2})\s?(["”]|in\b|inch(es)?)\s*(wide|clear|doorway|door)|\bdoor(way)?s? widths?|\b\d{2,3}\s?cm\s*(wide|clear|door)|\bbed height/i],
     ['wheelchair access', /\bwheelchair/i],
-    ['accessible parking', /\b(accessible|van[- ]accessible|handicap(ped)?) parking/i],
+    ['accessible parking', /\b(accessible|van[- ]accessible|handicap(ped)?|disabled) (parking|car park)|\bblue badge/i],
     ['elevator', /\b(elevator|lift) /i],
-    ['service animals', /\bservice (animal|dog)s?\b/i],
+    ['service animals', /\bservice (animal|dog)s?\b|\b(assistance|guide) dogs?\b/i],
   ];
   const accessSource = accessText || bodyText;
   const WIDGETS = [['accessiBe', /acsbapp|accessibe/i], ['UserWay', /userway/i], ['AudioEye', /audioeye/i], ['EqualWeb', /equalweb/i], ['Level Access', /levelaccess|essentialaccessibility/i]];
@@ -546,6 +597,13 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     // A third-party accessibility widget on the page. Named, never judged.
     widget: WIDGETS.find(([, re]) => re.test(htmlLower))?.[0] ?? '',
   };
+
+  const security = await safetyRun;
+  if (security) {
+    // A booking page on the hotel's own address is as secure as the site: one fault, counted once.
+    security.engine = engineRun ? await engineRun : main ? { state: 'same', host: siteHost } : null;
+    if (home.url.startsWith('https:')) security.insecure = insecureParts(root);
+  }
 
   const images = root.querySelectorAll('img');
   const media = await mediaRun;
@@ -588,7 +646,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     contact: { phones: tel.slice(0, 4), emails: mail.slice(0, 4), page: pages.contact, phoneInText: showsPhone(bodyText) },
     signup: { found: !!(signupForm || signupFrame || signupLink || provider), form: !!signupForm, link: signupLink?.href || '', provider },
     chat: /\/\/[\w.-]*\b(?:intercom(?:cdn)?|driftt?|tawk|livechat(?:inc)?|zendesk|zdassets|usemessages|asksuite|quicktext|whistle|myma)\b/i.test(root.toString()),
-    pages, social, robots, sitemap, access, media, inScripts: hidden,
+    pages, social, robots, sitemap, access, media, security, inScripts: hidden,
     llms: { found: llmsFile.ok && !/<html/i.test(llmsFile.body) && llmsFile.body.trim().length > 20 },
     fetchedAt,
   };

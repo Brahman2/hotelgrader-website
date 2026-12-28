@@ -10,9 +10,13 @@
 //                sampled  true for the dates or questions we tried, not for every one
 //                ai       an AI read of text or photos, which can be wrong
 //   why          why a hotel should care, in one sentence
+//   deducts      points off the whole grade when it fails outright. Such a check has no share of its part (points 0),
+//                so passing it earns nothing and a check we couldn't make costs nothing
 //   shownOnly    built, and shown with what we saw, but never graded: what we can read of it from outside is partial, or a
 //                hotel can have a fair reason for it. No points, and no part in coverage
 //   notBuilt     listed so nobody thinks we checked it; carries no points and never counts as "couldn't see"
+
+import { BASIC_DEDUCTION } from './safety.mjs';
 
 /** Who can change something, and how the report names them. */
 export const OWNERS = {
@@ -33,6 +37,8 @@ export const CHECKS = {
   'booking.buttons': c('Booking buttons open on a usable date', 30, 'web', 'direct', 'Some booking engines open on an error or an empty calendar when the date has passed.'),
   'booking.first-step': c('The booking engine answers', 30, 'engine', 'direct', 'If the first page doesn’t load, nobody can book direct.'),
   'booking.mobile-ready': c('The page is set up for phone screens', 10, 'web', 'direct', 'Without it, a phone shows the desktop page shrunk down.'),
+  'booking.site-secure': c('Your website has a working secure connection', 0, 'web', 'direct', 'Without one, browsers mark the page “Not secure” or stop guests with a warning.', { deducts: BASIC_DEDUCTION }),
+  'booking.engine-secure': c('Your booking engine has a working secure connection', 0, 'engine', 'direct', 'This is where guests type their name and card number.', { deducts: BASIC_DEDUCTION }),
   'booking.journey': c('What the booking engine’s first page tells a guest', 0, 'engine', 'direct', 'A guest who sees dates, rooms, the full price and the cancellation terms early has fewer reasons to go back to an OTA.', { shownOnly: true }),
   'booking.checkout': c('Later booking steps: choosing a room, guest details, checkout', 0, 'engine', 'direct', 'This is where bookings are finished or dropped. Reading it would mean starting a real booking, which we never do.', { notBuilt: true }),
 
@@ -40,7 +46,7 @@ export const CHECKS = {
   'rates.bookable': c('Rates show for the first sampled night', 15, 'revenue', 'sampled', 'A hotel with no rate showing isn’t in the running for that night.'),
   'rates.direct-listed': c('Your own rate appears next to the OTAs on Google', 30, 'engine', 'sampled', 'When your own rate is missing, a guest on Google can only click through to an OTA.'),
   'rates.free-cancel': c('A free-cancellation rate is on offer', 10, 'revenue', 'sampled', 'Many guests filter for it before they compare anything else.'),
-  'rates.parity': c('Rate parity with Booking.com, Expedia and Priceline', 45, 'revenue', 'sampled', 'A guest comparing prices sees the cheaper OTA rate next to yours.'),
+  'rates.parity': c('Rate parity with Booking.com, Expedia and Priceline (Agoda outside North America)', 45, 'revenue', 'sampled', 'A guest comparing prices sees the cheaper OTA rate next to yours.'),
   'rates.terms': c('Same fees and cancellation terms across channels', 0, 'revenue', 'sampled', 'Two equal rates can still differ once fees and terms are added.', { shownOnly: true }),
 
   // Reputation
@@ -87,9 +93,9 @@ export const CHECKS = {
   'speed.field': c('Speed for real visitors', 20, 'web', 'direct', 'It is what your actual visitors had to wait, measured by Chrome.'),
 
   // Brand clarity
-  'brand.name-in-title': c('Your page title carries the hotel’s name', 30, 'web', 'direct', 'The title is the blue link guests see in search results.'),
-  'brand.listing-desc': c('Your Google hotel listing has a description', 20, 'marketing', 'direct', 'It is a free paragraph to say who the hotel suits.'),
-  'brand.positioning': c('A guest can tell who the hotel suits and why to choose it', 50, 'marketing', 'ai', 'It tells a guest whether your hotel fits their trip.'),
+  'brand.name-in-title': c('Your page title carries the hotel’s name', 40, 'web', 'direct', 'The title is the blue link guests see in search results.'),
+  'brand.listing-desc': c('Description on your Google hotel listing', 0, 'marketing', 'direct', 'Google writes it, and hotels can’t edit it.'),
+  'brand.positioning': c('A guest can tell who the hotel suits and why to choose it', 60, 'marketing', 'ai', 'It tells a guest whether your hotel fits their trip.'),
 
   // Social presence
   'social.facebook': c('A Facebook page for this hotel', 20, 'marketing', 'direct', 'Guests check it to see that the hotel is real and open.'),
@@ -111,8 +117,10 @@ export const CHECKS = {
 
 /** The registry entry for one check, by part and id. */
 export const checkInfo = (fn, id) => CHECKS[`${fn}.${id}`] ?? null;
+// Google controls these, so they're shown in the report as not applicable and left off the methodology page.
+const GOOGLES_OWN = ['profiles.gbp-hours', 'brand.listing-desc'];
 /** One part's checks, in order, for the methodology page. */
-export const checksIn = (fn) => Object.entries(CHECKS).filter(([k, v]) => k.startsWith(`${fn}.`) && k !== 'profiles.gbp-hours').map(([k, v]) => ({ id: k.split('.')[1], ...v }));
+export const checksIn = (fn) => Object.entries(CHECKS).filter(([k, v]) => k.startsWith(`${fn}.`) && !GOOGLES_OWN.includes(k)).map(([k, v]) => ({ id: k.split('.')[1], ...v }));
 
 /**
  * The recommendations the report can make: the check each one comes from, who can act on it, and its size
@@ -128,6 +136,8 @@ export const FIXES = {
   positioning: { check: 'brand.positioning', owner: 'marketing', size: 'S' },
   'stale-buttons': { check: 'booking.buttons', owner: 'web', size: 'S' },
   'engine-down': { check: 'booking.first-step', owner: 'web', size: 'S' },
+  'site-secure': { check: 'booking.site-secure', owner: 'web', size: 'S' },
+  'engine-secure': { check: 'booking.engine-secure', owner: 'engine', size: 'S' },
   'no-engine': { check: 'booking.engine', owner: 'web', size: 'S' },
   responses: { check: 'reputation.responses', owner: 'gm', size: 'S' },
   theme: { check: 'reputation.themes', owner: 'gm', size: 'L' },

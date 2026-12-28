@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { escapeHtml as e } from './verify.mjs';
 import { TIPS, tipFor } from './tips.mjs';
 import { ofLow } from '../../shared/assess.mjs';
+import { moneyIn } from '../../shared/locale.mjs';
 
 const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace";
 const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
@@ -77,7 +78,6 @@ function bar(t, score, letter) {
 <td style="background:${t.edge};height:8px;font-size:0;line-height:0;">&nbsp;</td></tr></table>`;
 }
 
-const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const num = (n) => (n == null ? '-' : Number(n).toLocaleString('en-US'));
 /** Names for a sentence that says none of them: “Agoda, Expedia or Trip.com”. */
 const either = (xs) => xs.map((x) => x.name).join(', ').replace(/, ([^,]+)$/, ' or $1');
@@ -95,6 +95,7 @@ function partialNote(s) {
 /** The report card email: the grade, then the same substance as the page. */
 export function reportEmail({ theme, name: fullName, summary: s, link }) {
   const name = firstWord(fullName);
+  const money = moneyIn(s.currency);
   const partial = partialNote(s);
   const t = themeOf(theme);
   const lead = tone(t, s.letter);
@@ -121,14 +122,14 @@ ${x.score == null ? `<td colspan="2" align="right" style="padding:6px 0;font-siz
     const p = s.prices;
     const line = p.direct == null ? ''
       : p.cheaper > 0
-        ? `<p style="margin:0 0 12px;"><span style="font-weight:600;">${p.cheaper} of ${p.total} sites showed a lower rate than your own.</span> <span style="color:${t.muted};">Your site lists the night at ${usd(p.direct)}. The lowest other rate is ${usd(p.lowest.rate)} on ${e(p.lowest.source)}. Rooms and fees aren't matched, so treat this as something to check.</span></p>`
-        : `<p style="margin:0 0 12px;"><span style="font-weight:600;">No other site showed a lower rate than your own.</span> <span style="color:${t.muted};">Your site lists the night at ${usd(p.direct)}.</span></p>`;
+        ? `<p style="margin:0 0 12px;"><span style="font-weight:600;">${p.cheaper} of ${p.total} sites showed a lower rate than your own.</span> <span style="color:${t.muted};">Your site lists the night at ${money(p.direct)}. The lowest other rate is ${money(p.lowest.rate)} on ${e(p.lowest.source)}. Rooms and fees aren't matched, so treat this as something to check.</span></p>`
+        : `<p style="margin:0 0 12px;"><span style="font-weight:600;">No other site showed a lower rate than your own.</span> <span style="color:${t.muted};">Your site lists the night at ${money(p.direct)}.</span></p>`;
     const rows = p.rows.map((r) => `<tr>
 <td style="padding:4px 10px 4px 0;font-size:13px;white-space:nowrap;${r.mine ? 'font-weight:600;' : `color:${t.muted};`}">${r.mine ? 'Your site' : e(r.source)}</td>
 <td width="48%" style="padding:4px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td width="${Math.max(4, Math.round((r.rate / p.max) * 100))}%" style="background:${r.mine ? t.accent : t.faint};height:9px;font-size:0;line-height:0;">&nbsp;</td><td style="font-size:0;line-height:0;">&nbsp;</td></tr></table></td>
-<td align="right" style="padding:4px 0 4px 12px;font-family:${t.num};font-size:13px;white-space:nowrap;${r.mine ? 'font-weight:600;' : ''}">${usd(r.rate)}</td></tr>`).join('');
+<td align="right" style="padding:4px 0 4px 12px;font-family:${t.num};font-size:13px;white-space:nowrap;${r.mine ? 'font-weight:600;' : ''}">${money(r.rate)}</td></tr>`).join('');
     prices = label('One night across the booking sites') + line + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>
-<p style="margin:10px 0 0;font-size:12px;color:${t.faint};">${p.checkIn ? `Check-in ${e(p.checkIn)}. ` : ''}The lowest rate each site showed on Google's hotel search.${p.second && p.second.night ? ` On ${p.second.nights > 1 ? `a ${p.second.nights}-night weekend stay from` : 'a second night,'} ${e(new Date(`${p.second.night}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }))}, ${p.second.direct ? `your site showed ${usd(p.second.direct.rate)}${p.second.nights > 1 ? ' a night' : ''}${p.second.cheaper > 0 && p.second.lowest ? ` and the lowest other rate was ${usd(p.second.lowest.rate)}` : ' and no site was lower'}` : 'your site was not listed'}.` : " One date can't show a lasting pattern."}</p>`;
+<p style="margin:10px 0 0;font-size:12px;color:${t.faint};">${p.checkIn ? `Check-in ${e(p.checkIn)}. ` : ''}The lowest rate each site showed on Google's hotel search.${p.second && p.second.night ? ` On ${p.second.nights > 1 ? `a ${p.second.nights}-night weekend stay from` : 'a second night,'} ${e(new Date(`${p.second.night}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }))}, ${p.second.direct ? `your site showed ${money(p.second.direct.rate)}${p.second.nights > 1 ? ' a night' : ''}${p.second.cheaper > 0 && p.second.lowest ? ` and the lowest other rate was ${money(p.second.lowest.rate)}` : ' and no site was lower'}` : 'your site was not listed'}.` : " One date can't show a lasting pattern."}</p>`;
   }
 
   const adCell = (v) => v == null ? `<span style="color:${t.faint};">couldn't tell</span>` : v ? `<span style="color:${t.accent};">&#9679;</span> seen` : `<span style="color:${t.faint};">none found</span>`;
@@ -212,7 +213,7 @@ ${tile('Page weight', v.bytes ? `${(v.bytes / 1048576).toFixed(1)}MB` : '-', t.i
     const missing = l.majors.filter((x) => !x.listed);
     const cell = (x) => `<td width="50%" style="padding:0 6px 6px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ${t.edge};border-radius:${t.radius}px;"><tr>
 <td style="padding:8px 10px;font-size:13px;${x.listed ? '' : `color:${t.muted};`}"><span style="color:${x.listed ? t.grade.A : t.grade.F};">&#9679;</span> ${e(x.name)}</td>
-<td align="right" style="padding:8px 10px;font-family:${t.num};font-size:12.5px;color:${t.muted};white-space:nowrap;">${x.listed ? (x.low != null ? `from ${usd(x.low)}` : 'rate shown') : 'no rate shown'}</td></tr></table></td>`;
+<td align="right" style="padding:8px 10px;font-family:${t.num};font-size:12.5px;color:${t.muted};white-space:nowrap;">${x.listed ? (x.low != null ? `from ${money(x.low)}` : 'rate shown') : 'no rate shown'}</td></tr></table></td>`;
     const rows = [];
     for (let i = 0; i < l.majors.length; i += 2) rows.push(`<tr>${cell(l.majors[i])}${l.majors[i + 1] ? cell(l.majors[i + 1]) : '<td width="50%"></td>'}</tr>`);
     listings = label('Where guests can find and book you')
@@ -262,7 +263,7 @@ ${market}
     'What the grade is made of:',
     ...s.sections.map((x) => `  ${x.name} (${x.weight} ${x.weight === 1 ? 'pt' : 'pts'}): ${x.score ?? x.word}`),
     '',
-    ...(s.prices && s.prices.direct != null ? [`${s.prices.checkIn ? `For the night of ${s.prices.checkIn}` : 'On the sampled night'}, your site showed ${usd(s.prices.direct)} and ${s.prices.cheaper ? `${s.prices.cheaper} of ${s.prices.total} other sites showed less${s.prices.lowest ? `, from ${usd(s.prices.lowest.rate)} on ${s.prices.lowest.source}` : ''}` : 'no other site showed less'}. Rooms and fees aren't matched.`, ''] : []),
+    ...(s.prices && s.prices.direct != null ? [`${s.prices.checkIn ? `For the night of ${s.prices.checkIn}` : 'On the sampled night'}, your site showed ${money(s.prices.direct)} and ${s.prices.cheaper ? `${s.prices.cheaper} of ${s.prices.total} other sites showed less${s.prices.lowest ? `, from ${money(s.prices.lowest.rate)} on ${s.prices.lowest.source}` : ''}` : 'no other site showed less'}. Rooms and fees aren't matched.`, ''] : []),
     ...(s.reviews ? [`Your newest Google reviews: ${s.reviews.replied} of ${s.reviews.total} have a reply.${s.reviews.low ? ` ${s.reviews.lowUnanswered ? `${ofLow(s.reviews)} at three stars or below ${s.reviews.lowUnanswered === 1 ? 'has' : 'have'} no reply` : 'Every one at three stars or below was answered'}.` : ''}`, ''] : []),
     ...(s.themes ? ['What guests keep saying:', ...(s.themes.positive.length ? [`  They value: ${s.themes.positive.map((x) => `${x.theme} (${x.mentions})`).join(', ')}`] : []), ...(s.themes.negative.length ? [`  They complain about: ${s.themes.negative.map((x) => `${x.theme} (${x.mentions})`).join(', ')}`] : []), ''] : []),
     ...(s.speed ? [`Page speed: ${s.speed.mobile ?? '-'} out of 100 on a phone, ${s.speed.desktop ?? '-'} on a desktop.${s.speed.field ? ` Real visitors: rated ${{ FAST: 'fast', AVERAGE: 'middling', SLOW: 'slow' }[s.speed.field.overall] ?? 'unknown'}.` : ''}`, ''] : []),
