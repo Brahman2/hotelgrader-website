@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { FUNCTIONS } from '../shared/assess.mjs';
 import { CHECKS } from '../shared/checks.mjs';
+import { localeOf } from '../shared/locale.mjs';
+import { BASIC_DEDUCTION } from '../shared/safety.mjs';
 import { GUIDES } from '../src/data/guides.mjs';
 
 const page = (path) => existsSync(new URL(`../src/pages/${path}.astro`, import.meta.url));
@@ -38,6 +40,21 @@ test('the weights quoted in the text match the scoring', () => {
   const text = JSON.stringify(GUIDES);
   assert.ok(text.includes(`rates and the booking path ${w.rates + w.booking} of its 100 points and social presence ${w.social}.`));
   assert.equal(w.ai, 1, 'the SEO guide says AI carries one point');
+});
+
+test('llms.txt quotes the current weights and deduction', () => {
+  const text = readFileSync(new URL('../public/llms.txt', import.meta.url), 'utf8');
+  const line = text.split('\n').find((l) => l.includes('100 points are split'));
+  assert.deepEqual([...line.matchAll(/\((\d+)\)/g)].map((m) => Number(m[1])), FUNCTIONS.map((f) => f.weight));
+  assert.ok(text.includes(`takes ${BASIC_DEDUCTION} points off the total, each`));
+});
+
+test('the homepage examples are in countries the grader reads', () => {
+  const home = readFileSync(new URL('../src/pages/index.astro', import.meta.url), 'utf8');
+  const states = [...home.matchAll(/^  \['[^']+', '[^']+', '([^']+)'\],$/gm)].map((m) => m[1]);
+  assert.equal(states.length, 10);
+  // A state that names no country we read falls back to the US, so a US result has to be a real two-letter state.
+  assert.deepEqual(states.filter((s) => localeOf(s).code === 'US' && !/^[A-Z]{2}$/.test(s)), []);
 });
 
 test('the copy keeps the house rules', () => {
