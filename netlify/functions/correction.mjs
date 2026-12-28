@@ -25,6 +25,7 @@ async function tellTeam(f, from) {
   ].filter(([, v]) => v);
   return sendMail({
     to: process.env.LEADS_TO,
+    replyTo: f.email, // there only when they typed it on this form, to be answered
     subject: `${audit ? 'Security audit request' : 'Report correction'}: ${f.hotel}`,
     text: `${audit ? 'A visitor asked about a full security audit.' : 'A visitor says something about a hotelgrader report.'}\n\n${facts.map(([k, v]) => `${k}: ${v}`).join('\n')}${f.note ? `\n\n${f.note}` : ''}`,
     html: `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.6;color:#14151A">

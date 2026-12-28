@@ -1,11 +1,13 @@
 // POST /.netlify/functions/outreach-batch-background  { id }
 // Scans one outreach batch (see netlify/lib/outreach.mjs). Started from the admin, and by itself when a run
-// nears the time limit. Only internal calls (signed with VERIFY_SECRET) are accepted.
+// nears the time limit. Only internal calls (signed with VERIFY_SECRET) are accepted, and only on the live site.
 
+import { isProduction } from '../lib/blobs.mjs';
 import { validInternal } from '../lib/monthly.mjs';
 import { runBatch } from '../lib/outreach.mjs';
 
 export default async (req) => {
+  if (!isProduction()) return;
   const secret = process.env.VERIFY_SECRET;
   if (!validInternal(secret, req.headers.get('x-hg-internal'))) return;
   let body;
