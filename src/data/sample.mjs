@@ -27,5 +27,7 @@ export function freshSample(sample, now = new Date()) {
   const move = (date) => new Date(Date.parse(date) + weeks * WEEK).toISOString().slice(0, 10);
   const fresh = JSON.parse(JSON.stringify(sample).replace(/\b20\d\d-\d\d-\d\d(?!\d)/g, move));
   for (const p of fresh.live.look.photos) p.url = drawing(p.subject, p.issues.includes('too dark'));
+  // Google words a cancellation deadline as "Jan 10". The file keeps a full date, so it can move with the rest.
+  for (const n of fresh.live.prices.nights) for (const r of n.rates) if (r.freeCancelBy) r.freeCancelBy = new Date(r.freeCancelBy).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   return fresh;
 }

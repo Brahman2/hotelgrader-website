@@ -213,7 +213,7 @@ function Outreach() {
           <input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0])} className="text-[13px]" />
         </div>
         <textarea className="input font-mono text-[12px]" rows={4} placeholder="…or paste CSV here" value={csv} onChange={(e) => setCsv(e.target.value)} />
-        {queued > 0 && <p className="text-[13px] text-ink-60">{queued} rows. Worst case {queued * 24} searches, {usd(queued * 24 * cps)}. Usually 17-21 a hotel.</p>}
+        {queued > 0 && <p className="text-[13px] text-ink-60">{queued} rows. Worst case {queued * 32} searches, {usd(queued * 32 * cps)}. Usually 20-29 a hotel.</p>}
         <button className="btn btn--primary justify-self-start" type="submit" disabled={busy || !csv}>scan batch</button>
       </form>
       {batches.length > 0 && (

@@ -10,6 +10,8 @@
 //                sampled  true for the dates or questions we tried, not for every one
 //                ai       an AI read of text or photos, which can be wrong
 //   why          why a hotel should care, in one sentence
+//   shownOnly    built, and shown with what we saw, but never graded: what we can read of it from outside is partial, or a
+//                hotel can have a fair reason for it. No points, and no part in coverage
 //   notBuilt     listed so nobody thinks we checked it; carries no points and never counts as "couldn't see"
 
 /** Who can change something, and how the report names them. */
@@ -31,14 +33,15 @@ export const CHECKS = {
   'booking.buttons': c('Booking buttons open on a usable date', 30, 'web', 'direct', 'Some booking engines open on an error or an empty calendar when the date has passed.'),
   'booking.first-step': c('The booking engine answers', 30, 'engine', 'direct', 'If the first page doesn’t load, nobody can book direct.'),
   'booking.mobile-ready': c('The page is set up for phone screens', 10, 'web', 'direct', 'Without it, a phone shows the desktop page shrunk down.'),
-  'booking.journey': c('Inside the booking engine: rooms, dates, fees, policies, checkout', 0, 'engine', 'direct', 'This is where bookings are finished or dropped.', { notBuilt: true }),
+  'booking.journey': c('What the booking engine’s first page tells a guest', 0, 'engine', 'direct', 'A guest who sees dates, rooms, the full price and the cancellation terms early has fewer reasons to go back to an OTA.', { shownOnly: true }),
+  'booking.checkout': c('Later booking steps: choosing a room, guest details, checkout', 0, 'engine', 'direct', 'This is where bookings are finished or dropped. Reading it would mean starting a real booking, which we never do.', { notBuilt: true }),
 
   // Rates and offer
-  'rates.bookable': c('Rates show for the sampled night', 15, 'revenue', 'sampled', 'A hotel with no rate showing isn’t in the running for that night.'),
+  'rates.bookable': c('Rates show for the first sampled night', 15, 'revenue', 'sampled', 'A hotel with no rate showing isn’t in the running for that night.'),
   'rates.direct-listed': c('Your own rate appears next to the OTAs on Google', 30, 'engine', 'sampled', 'When your own rate is missing, a guest on Google can only click through to an OTA.'),
   'rates.free-cancel': c('A free-cancellation rate is on offer', 10, 'revenue', 'sampled', 'Many guests filter for it before they compare anything else.'),
   'rates.parity': c('Rate parity with Booking.com, Expedia and Priceline', 45, 'revenue', 'sampled', 'A guest comparing prices sees the cheaper OTA rate next to yours.'),
-  'rates.terms': c('Same fees and cancellation terms across channels', 0, 'revenue', 'sampled', 'Two equal rates can still differ once fees and terms are added.', { notBuilt: true }),
+  'rates.terms': c('Same fees and cancellation terms across channels', 0, 'revenue', 'sampled', 'Two equal rates can still differ once fees and terms are added.', { shownOnly: true }),
 
   // Reputation
   'reputation.google-rating': c('Google rating', 30, 'gm', 'direct', 'It is the first number most guests see next to your name.'),
@@ -66,7 +69,8 @@ export const CHECKS = {
   'profiles.gbp-hours': c('Opening hours', 0, 'marketing', 'direct', 'Google doesn’t let hotels edit opening hours.'),
   'profiles.otas': c('Listed on the major booking sites', 30, 'revenue', 'sampled', 'Guests who start on a booking site can only find you if you’re there.'),
   'profiles.tripadvisor-listed': c('A Tripadvisor listing with reviews', 15, 'marketing', 'direct', 'Guests look you up there whether or not you manage the page.'),
-  'profiles.accuracy': c('Room, amenity and policy details are right on each listing', 0, 'marketing', 'direct', 'Wrong details turn into complaints at the front desk.', { notBuilt: true }),
+  'profiles.accuracy': c('Your name, address, phone and check-in times agree across listings', 0, 'marketing', 'direct', 'A guest who finds two phone numbers or two check-in times has to guess which one is right.', { shownOnly: true }),
+  'profiles.details': c('Room, amenity and policy details are right on each listing', 0, 'marketing', 'direct', 'Wrong details turn into complaints at the front desk.', { notBuilt: true }),
 
   // Photos and media
   'media.gbp-photos': c('Photos on your Google profile', 15, 'marketing', 'direct', 'It is where most guests see the hotel for the first time.'),
@@ -88,10 +92,11 @@ export const CHECKS = {
   'brand.positioning': c('A guest can tell who the hotel suits and why to choose it', 50, 'marketing', 'ai', 'It tells a guest whether your hotel fits their trip.'),
 
   // Social presence
-  'social.facebook': c('A Facebook page for this hotel', 25, 'marketing', 'direct', 'Guests check it to see that the hotel is real and open.'),
-  'social.instagram': c('An Instagram account for this hotel', 25, 'marketing', 'direct', 'Many leisure guests look for recent photos there.'),
+  'social.facebook': c('A Facebook page for this hotel', 20, 'marketing', 'direct', 'Guests check it to see that the hotel is real and open.'),
+  'social.instagram': c('An Instagram account for this hotel', 20, 'marketing', 'direct', 'Many leisure guests look for recent photos there.'),
   'social.current': c('Instagram is posted to regularly', 30, 'marketing', 'direct', 'Guests check it for recent photos, and an old last post tells them little about the hotel today.'),
-  'social.links-home': c('Your profiles send guests to your own site', 20, 'marketing', 'direct', 'The bio link is the one place a follower can start a direct booking.'),
+  'social.links-home': c('Your profiles send guests to your own site', 15, 'marketing', 'direct', 'The bio link is the one place a follower can start a direct booking.'),
+  'social.followers': c('Instagram following against your comp set', 15, 'marketing', 'direct', 'It shows how many people your posts can reach next to the hotels guests compare you with.'),
 
   // Guest communication
   'contact.phone': c('A phone number on your home page', 40, 'web', 'direct', 'A guest with a question calls, or books somewhere that answers it.'),

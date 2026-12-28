@@ -31,8 +31,8 @@ export const DEFAULTS = {
   templateApprovedVersion: null, templateApprovedAt: null, templateApprovedBy: null,
   sampleSentAt: null, sampleSentVersion: null, sampleApprovedAt: null, sampleApprovedBy: null,
 };
-// The most one hotel's re-scan can spend (prices with the class search, five competitors' own rates, Instagram and Facebook, profile, brand search, AI, reviews, two ad searches).
-export const MAX_SEARCHES_PER_HOTEL = 24;
+// The most one hotel's re-scan can spend (three stays and the hotels nearby, five competitors' own rates and their Instagram, the hotel's Instagram and Facebook, Google profile, Tripadvisor, brand search, AI, reviews, two ad searches).
+export const MAX_SEARCHES_PER_HOTEL = 32;
 export const TEST_LIMIT = 3;
 
 /** The settings. If they can't be read, the safe defaults (off, test mode) apply. */
@@ -247,8 +247,8 @@ function spentSince(scan, sinceIso) {
   if (!scan) return 0;
   const fresh = (x) => !!x && (x.fetchedAt ?? x.checkedAt ?? '') >= sinceIso;
   const live = scan.live ?? {};
-  const readings = [live.prices, live.rivals, live.search, live.ai, live.reviews, live.ads, live.gbp, ...(live.market?.readings ?? [])];
-  return readings.filter(fresh).reduce((n, x) => n + (Number(x.searches) || 1), 0);
+  const readings = [live.prices, live.rivals, live.search, live.ai, live.reviews, live.ads, live.gbp, live.social, live.tripadvisor, ...(live.peers?.hotels ?? []), ...(live.market?.readings ?? [])];
+  return readings.filter(fresh).reduce((n, x) => n + Number(x.searches ?? 1), 0);
 }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

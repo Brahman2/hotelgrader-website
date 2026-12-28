@@ -196,6 +196,17 @@ export function shutsOut(txt) {
   const rules = own ? google : star;
   return rules.some((r) => /^disallow \/\*?$/.test(r)) && !rules.some((r) => r.startsWith('allow'));
 }
+/** The address, phone and times in a hotel's structured data, as text. '' for what it leaves out. */
+function lodgingFacts(o) {
+  const text = (v) => (typeof v === 'string' || typeof v === 'number' ? tidy(v) : '');
+  const first = (v) => (Array.isArray(v) ? v[0] : v);
+  const a = first(o.address);
+  const country = first(a?.addressCountry);
+  const address = a && typeof a === 'object' ? [a.streetAddress, a.addressLocality, [text(a.addressRegion), text(a.postalCode)].filter(Boolean).join(' '), country?.name ?? country].map((x) => text(first(x))).filter(Boolean).join(', ') : text(a);
+  // 'set' stands for a tag that is there with nothing readable in it.
+  const said = (v) => (v === 'set' ? '' : v);
+  return { address: said(address).slice(0, 200), telephone: said(text(first(o.telephone))).slice(0, 40), checkIn: said(text(first(o.checkinTime))).slice(0, 30), checkOut: said(text(first(o.checkoutTime))).slice(0, 30) };
+}
 // "Hotel", "schema:Hotel" and "https://schema.org/Hotel" are one type.
 const typesOf = (o) => [].concat(o['@type'] ?? []).map((t) => String(t).trim().replace(/^(https?:\/\/(www\.)?schema\.org\/|schema:)/i, ''));
 
@@ -225,6 +236,41 @@ export function readsEnglish(text, lang = '') {
   const words = text.match(/\p{L}+/gu) ?? [];
   if (words.length < 40) return !lang || /^en/i.test(lang);
   return words.filter((w) => /^(the|and|of|with|your|our|for)$/i.test(w)).length / words.length >= 0.02;
+}
+/** The hotel's profile on each network, from the links on its page and the addresses its structured data names as its own. */
+function profilesIn(anchors, ld) {
+  const social = {};
+  // Profiles named in the page's structured data (sameAs) count as the hotel's own, too.
+  const sameAs = ld.flatMap((o) => [].concat(o.sameAs ?? [])).filter((u) => typeof u === 'string').map((href) => ({ href }));
+  for (const a of [...anchors, ...sameAs]) for (const [name, re] of SOCIAL) { const m = a.href.match(re); if (m && !social[name]) social[name] = { url: a.href.split('?')[0], handle: plain(m[1]).replace(/\/$/, '') }; }
+  return social;
+}
+
+/** Only the social profiles a hotel's home page links to: one quick read, for the hotels in a comp set. Free. */
+export async function socialLinks(rawUrl) {
+  const start = publicUrl(rawUrl);
+  if (!start) return { ok: false, social: {} };
+  const home = await get(start.toString(), { timeout: 4000 });
+  if (!home.ok || !/html/i.test(home.type)) return { ok: false, social: {} };
+  const root = parse(home.body, { comment: false });
+  const anchors = root.querySelectorAll('a[href]').map((a) => ({ href: abs(attrUrl(a, 'href'), home.url) })).filter((a) => /^https?:/i.test(a.href));
+  return { ok: true, social: profilesIn(anchors, jsonLd(root).items) };
+}
+
+/**
+ * What the first page of a booking engine shows a guest, as far as the page we were sent goes. Many engines draw their
+ * calendar and rooms by script, and those pages say almost nothing, so only what is there counts: a miss proves nothing.
+ */
+export function engineShows(page, text) {
+  const fields = page.querySelectorAll('input, select, button').map((f) => ['type', 'name', 'id', 'placeholder', 'aria-label'].map((k) => f.getAttribute(k) ?? '').join(' ')).join(' | ');
+  return {
+    dates: /\bcheck[\s_-]?in|\barriv(al|e)|\bstart[\s_-]?date|\btype=date\b|(^|\| )date\b/i.test(fields) || /\b(check[\s-]?in|arrival) date\b|\bselect (your )?dates\b/i.test(text),
+    rooms: /\b(king|queen|double|twin|single|deluxe|standard|superior|junior|one[- ]bedroom|studio)\b[^.!?]{0,30}\b(room|suite|bed|studio)s?\b/i.test(text),
+    // An amount said to be for a night, a room or a stay. "Save $50 on spa" isn't a price for a room.
+    prices: /\b(from|avg|average|total|rates?|nightly)\b[^.!?\d$€£]{0,20}(US)?[$€£]\s?\d{2,}|[$€£]\s?\d[\d,.]*\s?(USD|EUR|GBP)?\s?(\/|per|a|avg\.?|average)?\s?(night|nightly|total|plus tax|\+ tax|excl|incl)/i.test(text),
+    fees: /\btax(es)?\s*(and|&|\+)\s*fees?\b|\b(incl(uding|udes?|\.)?|excl(uding|udes?|\.)?|plus|before)\s+tax(es)?\b|\b(resort|amenity|destination|facility)\s+(fee|charge)\b[^.!?]{0,20}[$€£]\s?\d/i.test(text),
+    cancel: /\b(cancellation (policy|polic|terms|deadline)|free cancellation|cancel (by|before|up to|free|for free)|(non[- ]?refundable|refundable) (rate|room|booking|reservation))/i.test(text),
+  };
 }
 const LODGING = /^(Hotel|LodgingBusiness|Resort|Motel|Hostel|BedAndBreakfast|VacationRental|Campground)$/;
 
@@ -340,7 +386,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     const r = await get(main, { timeout: 4500 });
     const page = r.ok ? parse(r.body, { comment: false }) : null;
     const pageTitle = page ? tidy(page.querySelector('title')?.text) : '';
-    if (page) for (const n of page.querySelectorAll('script, style, svg')) n.remove();
+    if (page) for (const n of page.querySelectorAll('script, style, svg, noscript, template')) n.remove();
     const txt = page ? tidy((page.querySelector('body') ?? page).text ?? '') : '';
     firstStep = {
       url: main, status: r.status, ok: r.ok, ms: r.ms,
@@ -350,6 +396,10 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
       // Many engines draw their calendar with JavaScript, so an empty page here isn't a fault.
       readable: txt.length >= 200,
       mentionsRooms: /\b(room|suite|rate|night|check.?in|arrival|guests?)\b/i.test(txt),
+      https: String(r.url ?? '').startsWith('https:'),
+      // Its title and headings, to check that it opened on this hotel.
+      heads: page ? tidy([pageTitle, ...page.querySelectorAll('h1, h2').slice(0, 6).map((h) => h.text)].join(' | ')).slice(0, 400) : '',
+      shows: page && txt.length >= 200 ? engineShows(page, txt) : null,
     };
   }
 
@@ -374,6 +424,8 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
     lodging: lodging ? {
       type: typesOf(lodging).find((t) => LODGING.test(t)),
       name: tidy(lodging.name),
+      // What it tells Google about the hotel, to compare with what the listings say.
+      ...lodgingFacts(lodging),
       has: { address: has(lodging, 'address'), telephone: has(lodging, 'telephone'), geo: has(lodging, 'geo'), image: has(lodging, 'image'), priceRange: has(lodging, 'priceRange'),
         amenities: has(lodging, 'amenityFeature'), checkin: has(lodging, 'checkinTime'), rating: has(lodging, 'aggregateRating') || has(lodging, 'starRating') },
     } : null,
@@ -427,10 +479,7 @@ export async function scanSite(rawUrl, { now = new Date() } = {}) {
   hidden.phone ||= ld.some((o) => o.telephone) || /["']telephone["']\s*:\s*["'][^"']{6}/i.test(home.body);
 
   // ---- social profiles the hotel itself links to ----
-  const social = {};
-  // Profiles named in the page's structured data (sameAs) count as the hotel's own, too.
-  const sameAs = ld.flatMap((o) => [].concat(o.sameAs ?? [])).filter((u) => typeof u === 'string').map((href) => ({ href }));
-  for (const a of [...anchors, ...sameAs]) for (const [name, re] of SOCIAL) { const m = a.href.match(re); if (m && !social[name]) social[name] = { url: a.href.split('?')[0], handle: plain(m[1]).replace(/\/$/, '') }; }
+  const social = profilesIn(anchors, ld);
 
   // ---- robots, sitemap, llms.txt ----
   const robotsOk = isRobots(robotsFile);
