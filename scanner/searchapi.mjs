@@ -90,8 +90,6 @@ const ENGINES = {
     ask: q,
     read: (d) => ({ ...d, local_results: Array.isArray(d.local_results) ? { places: d.local_results } : d.local_results }),
   }),
-  // Positions only, with no panel or ads. Used for a second look when a hotel's own site is missing from the first.
-  google_rank_tracking: ({ google_domain: _d, ...q }) => ({ ask: q, read: (d) => ({ organic_results: list(d.organic_results) }) }),
   google_ai_mode: (q) => ({
     ask: q,
     read: (d) => put({ reconstructed_markdown: d.markdown, text_blocks: list(d.text_blocks).map(block), references: list(d.reference_links) }),

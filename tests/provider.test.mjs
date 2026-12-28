@@ -38,9 +38,11 @@ async function online(env, reply, run) {
 }
 const SERP = { SERPAPI_KEY: 'serp' };
 const SEARCHAPI = { SERPAPI_KEY: 'serp', SEARCHAPI_KEY: 'sa', SEARCH_PROVIDER: 'searchapi' };
+/** SearchApi with no SerpApi key beside it, so it answers the plain Google searches too. */
+const ALONE = { SEARCHAPI_KEY: 'sa', SEARCH_PROVIDER: 'searchapi' };
 /** The same reading through both providers, without the time it was taken. */
 async function both(serp, sa, run) {
-  const a = await online(SERP, (q) => ({ body: serp(q) }), run), b = await online(SEARCHAPI, (q) => ({ body: sa(q) }), run);
+  const a = await online(SERP, (q) => ({ body: serp(q) }), run), b = await online(ALONE, (q) => ({ body: sa(q) }), run);
   const still = (x) => JSON.parse(JSON.stringify(x, (k, v) => (/^(checkedAt|fetchedAt|fetched_at|shape)$/.test(k) ? undefined : v)));
   assert.ok(b.asked.every((q) => q.host === 'www.searchapi.io' && q.auth === 'Bearer sa' && !q.api_key));
   assert.ok(a.asked.every((q) => q.host === 'serpapi.com'));
@@ -151,19 +153,19 @@ test('the brand search, its ads, panel and map results', async () => {
   assert.match(asked[0].location, /Portland/);
 });
 
-test('a hotel’s own site missing from SearchApi’s page is looked for once more before it’s called missing', async () => {
-  const others = ['booking.com', 'expedia.com', 'yelp.com', 'facebook.com', 'youtube.com'].map((d, i) => ({ position: i + 1, title: d, link: `https://www.${d}/x` }));
-  const mine = [{ position: 1, title: 'The Marlow', link: 'https://themarlow.example/' }, ...others.map((x) => ({ ...x, position: x.position + 1 }))];
+test('plain Google searches stay with SerpApi, and SearchApi steps in when it can’t answer', async () => {
+  const pageOf = (first) => ({ organic_results: [first, 'booking.com', 'expedia.com', 'yelp.com', 'facebook.com', 'youtube.com'].filter(Boolean).map((d, i) => ({ position: i + 1, title: d, link: `https://${d}/x` })) });
   const run = () => brandSearch({ ...target, site: facts.link });
-  const look = (env, second) => online(env, (q) => ({ body: q.engine === 'google_rank_tracking' ? { organic_results: second } : { organic_results: others, knowledge_graph: { title: 'The Marlow Hotel' } } }), run);
-  const a = await look(SEARCHAPI, mine);
-  assert.deepEqual([a.got.brandRank, a.got.found, a.got.hasKnowledgePanel, a.got.searches, a.spent], [1, true, true, 2, 2]);
-  assert.deepEqual([a.asked[1].q, a.asked[1].location], [a.asked[0].q, a.asked[0].location]);
-  const b = await look(SEARCHAPI, others);
-  assert.deepEqual([b.got.brandRank, b.got.found], [null, false]);
-  // An empty second page isn't evidence of anything.
-  assert.equal((await look(SEARCHAPI, [])).got.results.length, 5);
-  assert.equal((await look(SERP, mine)).asked.length, 1);
+  const a = await online(SEARCHAPI, () => ({ body: pageOf('themarlow.example') }), run);
+  assert.deepEqual([a.asked.map((q) => q.host), a.got.brandRank, a.spent], [['serpapi.com'], 1, 1]);
+  // SerpApi's word that the site is missing counts.
+  assert.equal((await online(SEARCHAPI, () => ({ body: pageOf() }), run)).got.found, false);
+  const dry = (first) => (q) => (q.host === 'serpapi.com' ? { status: 429, body: { error: 'Your account has run out of searches.' } } : { body: pageOf(first) });
+  const b = await online(SEARCHAPI, dry(), run);
+  assert.deepEqual([b.asked.map((q) => q.host), b.got.ok, b.got.found, b.got.brandRank, b.spent], [['serpapi.com', 'www.searchapi.io'], true, null, null, 1]);
+  assert.deepEqual([(await online(SEARCHAPI, dry('themarlow.example'), run)).got.found], [true]);
+  // Everything else goes to SearchApi alone.
+  assert.deepEqual((await online(SEARCHAPI, () => ({ body: { markdown: 'x' } }), () => aiAnswer({ ...target, hotelClass: 4 }))).asked.map((q) => q.host), ['www.searchapi.io']);
 });
 
 test('an AI answer keeps its hotel names and sources', async () => {

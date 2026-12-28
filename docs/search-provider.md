@@ -22,8 +22,13 @@ their own cache, apart from the live site's and from other previews'.
 ## Searches per grade
 
 The same as SerpApi (up to 32), plus one when the hotel has no listing id yet: SearchApi lists the hotels matching a
-name but doesn't open the match, so it's opened with a second search. One more when the hotel's own site is missing from
-the search for its name: `google_rank_tracking` takes a second look before the report calls it missing.
+name but doesn't open the match, so it's opened with a second search.
+
+**Keep `SERPAPI_KEY` set.** The plain Google searches (one for the hotel's name, up to three for its town) still go to
+SerpApi, because SearchApi's results left out the hotel's own site on both hotels tried. That's up to 4 searches a
+grade, so SerpApi's free plan (250 a month) covers about 60 new grades. When SerpApi can't answer, SearchApi does, and
+a missing site is then "not scored" instead of a fault. The admin's "searches left" and the usage report's cost are
+SearchApi's only.
 
 ## Found on real answers (December 2026)
 

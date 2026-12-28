@@ -14,8 +14,7 @@ export function provider() {
   return String(process.env.SEARCH_PROVIDER ?? '').trim().toLowerCase() === 'searchapi' && process.env.SEARCHAPI_KEY
     ? { id: 'searchapi', name: 'SearchApi', dashboard: 'https://www.searchapi.io', key: process.env.SEARCHAPI_KEY, usdPerSearch: 0.004,
       // SearchApi lists hotels by name but doesn't open the one that matches, so finding a new hotel can take one more search.
-      // The brand search can take a second look (scanner/search.mjs).
-      extraSearches: 2 }
+      extraSearches: 1 }
     : { id: 'serpapi', name: 'SerpAPI', dashboard: 'https://serpapi.com/dashboard', key: process.env.SERPAPI_KEY, usdPerSearch: 0.015, extraSearches: 0 };
 }
 
@@ -29,10 +28,28 @@ let spent = 0;
 /** How many searches were spent since this was last called. Starts again from zero. */
 export function takeSearches() { const n = spent; spent = 0; return n; }
 
-/** One search. Returns { ok, data, error, ms }. Never throws. */
+/**
+ * One search. Returns { ok, data, error, ms, by }. Never throws. `by` is who answered.
+ *
+ * Plain Google searches stay with SerpApi even when SearchApi does the rest: on real hotels, SearchApi's results left
+ * out the hotel's own site, which SerpApi shows first. That's up to 4 of a grade's searches. When SerpApi can't
+ * answer (no key, plan used up), SearchApi does, and `by` lets the collector see that a missing site proves nothing.
+ */
 export async function search(params, { timeout = 8500 } = {}) {
   const { id, key } = provider();
-  if (!key) return { ok: false, error: 'no-key', data: null, ms: 0 };
+  if (id === 'searchapi' && params.engine === 'google' && process.env.SERPAPI_KEY) {
+    const r = await askOne('serpapi', process.env.SERPAPI_KEY, params, timeout);
+    // A town Google doesn't list, or no results, is SerpApi's answer. Anything else is SerpApi not answering.
+    if (r.ok || /unsupported.*location|returned any results/i.test(r.error)) return r;
+  }
+  return key ? askOne(id, key, params, timeout) : { ok: false, error: 'no-key', data: null, ms: 0, by: id };
+}
+
+async function askOne(id, key, params, timeout) {
+  return { ...(await send(id, key, params, timeout)), by: id };
+}
+
+async function send(id, key, params, timeout) {
   const started = Date.now();
   try {
     if (id === 'searchapi') {
