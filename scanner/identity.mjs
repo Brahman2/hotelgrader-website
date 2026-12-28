@@ -39,6 +39,12 @@ function namesAgree(a, b) {
   return both === Math.min(x.size, y.size) || both / (x.size + y.size - both) >= 0.5;
 }
 
+/** The same distinctive words in both names, no more and no fewer: "Hotel Emma" and "The Emma Hotel". */
+export function sameWords(a, b) {
+  const x = distinct(a), y = distinct(b);
+  return x.size > 0 && x.size === y.size && [...x].every((w) => y.has(w));
+}
+
 /**
  * Drop a town typed into the hotel's name ("Hotel Emma San Antonio" → "Hotel Emma"), so search checks
  * judge the hotel's own name. Only a trailing town or state that matches the one given is removed, and

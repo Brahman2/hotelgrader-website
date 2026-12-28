@@ -35,6 +35,7 @@ import { blobStore, isProduction } from './blobs.mjs';
 import { hotelKey, scanKey, slug } from './keys.mjs';
 import { takeSlot } from './limits.mjs';
 import { countOnce } from './meter.mjs';
+import { listingKey } from './one-hotel.mjs';
 
 export { scanKey };
 
@@ -50,6 +51,7 @@ const ADS_ON = process.env.SCAN_ADS !== 'off';
 // five for the comp set's Instagram followings (read once a week for each hotel, whoever's comp set it is in) and two for Tripadvisor.
 const PER_SCAN = ADS_ON ? 32 : 30; // +1: the town-wide class search, when the neighbourhood holds no comp set. A bare Google listing can add three more; RESERVE covers those.
 const WEEK = 7 * DAY;
+const PRICES = 'price-scans-v17';
 // New hotels scanned per day before we stop spending and lean on the grading API alone.
 // Test deploys keep their own count (see blobs.mjs) and a higher cap, for QA runs.
 const dailyCap = () => (isProduction() ? Number(process.env.SCAN_DAILY_CAP || 20) : Number(process.env.SCAN_DAILY_CAP_TEST || 60));
@@ -66,17 +68,23 @@ const freshEnough = (x, ttl = DAY) => !!stampOf(x) && Date.now() - Date.parse(st
 /**
  * One cached reading. `read` runs only when the cache is stale and spending is allowed; `allowed` is handed the part
  * already read, if any. `keep` picks out a reading that failed for good, so it isn't paid for again all day.
+ * `key` can be a list: a reading kept under any of them will do, and a new one is kept under the first.
  */
 async function cached(storeName, key, { fresh, allowed, complete = () => true, keep = () => false, ttl = DAY }, read) {
   const s = await store(storeName);
+  const keys = [key].flat();
+  const good = (x) => freshEnough(x, ttl) && x.ok;
   let hit = null;
-  try { hit = s ? await s.get(key, { type: 'json' }) : null; } catch { /* cache miss */ }
-  const usable = freshEnough(hit, ttl) && hit.ok ? hit : null;
+  for (const k of keys) {
+    if (good(hit)) break;
+    try { const x = s ? await s.get(k, { type: 'json' }) : null; if (x && (!hit || good(x))) hit = x; } catch { /* cache miss */ }
+  }
+  const usable = good(hit) ? hit : null;
   if (usable && complete(usable)) return usable;
   if (freshEnough(hit, DAY) && keep(hit)) return hit;
   if (!fresh || !(await allowed(usable))) return usable;
   const got = await read();
-  try { if (s && (got?.ok || keep(got))) await s.setJSON(key, got); } catch { /* cache write failed: the reading still stands */ }
+  try { if (s && (got?.ok || keep(got))) await s.setJSON(keys[0], got); } catch { /* cache write failed: the reading still stands */ }
   return got?.ok ? got : usable ?? got;
 }
 
@@ -137,7 +145,10 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   if (!target.hotel) return empty;
   // A name with no town and no picked place could be any of several hotels. Spend nothing: the page asks which.
   if (!target.city && !pid) return { ...empty, identity: { status: 'need-location' } };
-  const key = scanKey(target);
+  // The hotel as it was typed. Once its listing is known, `key` is that listing, so every way of typing one hotel
+  // shares one set of readings (see one-hotel.mjs).
+  const typed = scanKey(target);
+  let key = typed;
   const started = Date.now();
 
   // A finished grading-API scan, if one is already cached there. It can hand us the hotel's website and
@@ -162,14 +173,34 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     if (partial) return true;
     // The monthly re-scan has its own dollar cap (see netlify/lib/monthly.mjs), so the daily new-hotel cap doesn't apply.
     if (!monthly) {
-      if (!(await takeSlot(key, dailyCap()))) { await refuse('daily'); return false; }
+      if (!(await takeSlot(typed, dailyCap()))) { await refuse('daily'); return false; }
     }
-    countOnce('started', key);
+    countOnce('started', typed);
     return true;
   };
 
   // Round one: find the hotel and read its prices.
-  const prices = await cached('price-scans-v17', key, { fresh, allowed: mayStart, complete: (p) => p.done !== false && (p.currency ?? 'USD') === localeOf(target.state).currency, keep: settledMiss }, () => scanPrices({ ...target, token })).catch(() => null);
+  const currency = localeOf(target.state).currency;
+  const whole = (p) => p.done !== false && (p.currency ?? 'USD') === currency;
+  // Prices already read today for this listing, whatever name was typed.
+  const shared = async (k) => { const p = await cached(PRICES, k, { fresh: false }).catch(() => null); return p?.ok && whole(p) ? p : null; };
+  const names = await store('hotel-keys-v1');
+  const listedAs = (await names?.get(typed, { type: 'json' }).catch(() => null))?.key ?? '';
+  let prices = listedAs ? await shared(listedAs) : null;
+  if (prices) key = listedAs;
+  else {
+    prices = await cached(PRICES, typed, { fresh, allowed: mayStart, complete: whole, keep: settledMiss }, () => scanPrices({ ...target, token })).catch(() => null);
+    const one = prices?.ok ? listingKey(target, prices.hotel) : '';
+    if (one) {
+      key = one;
+      const same = await shared(one);
+      if (same) prices = same;
+      else if (fresh && whole(prices)) await (await store(PRICES))?.setJSON(one, prices).catch(() => null);
+      if (fresh && one !== listedAs) await names?.setJSON(typed, { key: one, at: new Date().toISOString() }).catch(() => null);
+    }
+  }
+  // Readings from before the listing was known are still under the typed name.
+  const keys = key === typed ? [typed] : [key, typed];
   // The plan can run dry between checking what's left and asking: SerpApi says so in its answer.
   if (!prices?.ok && (prices?.errors ?? []).some((e) => /run out of searches/i.test(e))) await refuse('monthly', 0);
   const listed = ownSite(websiteOf(old ?? {})) || ownSite(prices?.hotel?.link);
@@ -184,7 +215,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const asks = known && target.city ? marketQueries({ city: target.city, hotelClass: prices.hotel?.hotelClass ?? null }) : [];
   const listing = prices?.hotel?.token || token;
   // Read even when Google's hotel search can't find the hotel: a missing profile is the finding then.
-  const profile = hasKey() ? cached('gbp-reads-v2', pid ? `${key}_${pid}` : key, { fresh: go, allowed: haveBudget, ttl: WEEK, keep: settledMiss }, () => googleProfile({ ...target, pid })).catch(() => null) : null;
+  const profile = hasKey() ? cached('gbp-reads-v2', pid ? keys.map((k) => `${k}_${pid}`) : keys, { fresh: go, allowed: haveBudget, ttl: WEEK, keep: settledMiss }, () => googleProfile({ ...target, pid })).catch(() => null) : null;
   // Some hotels give their website on Maps and not on the hotel listing. Then everything about the site waits for Maps.
   const onMaps = listed ? null : await profile;
   const site = listed || (onMaps?.ok && onMaps.found ? ownSite(onMaps.website) : '');
@@ -192,13 +223,13 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   // Rates in two currencies can't sit in one table. A reading from before a country was read in its own money is dropped.
   const inMoney = (r) => (r?.currency ?? 'USD') === (prices?.currency ?? 'USD');
   const [rivals0, crawl, search0, ai, reviews, ads, gbp, ...market] = await Promise.all([
-    known && prices.area ? cached('rival-rates-v3', key, { fresh: go, allowed: haveBudget, complete: inMoney }, () => rivalRates(prices, target)).catch(() => null) : null,
+    known && prices.area ? cached('rival-rates-v3', keys, { fresh: go, allowed: haveBudget, complete: inMoney }, () => rivalRates(prices, target)).catch(() => null) : null,
     // A flagged hotel's page is on its brand's website, which blocks readers like ours and which the hotel doesn't run: skip it.
     site && !flagged ? crawlFor(site, { fresh: go, about: target }).catch(() => null) : null,
-    known ? cached('brand-searches-v2', key, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
-    known ? cached('ai-answers-v3', key, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
-    known && listing ? cached('review-reads-v3', key, { fresh: go, allowed: haveBudget }, () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY ? 2 : 1 })).catch(() => null) : null,
-    known && ADS_ON ? cached('ad-reads-v2', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
+    known ? cached('brand-searches-v2', keys, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
+    known ? cached('ai-answers-v3', keys, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
+    known && listing ? cached('review-reads-v3', keys, { fresh: go, allowed: haveBudget }, () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY ? 2 : 1 })).catch(() => null) : null,
+    known && ADS_ON ? cached('ad-reads-v2', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
     profile,
     ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => townRanking(target, sampleNights(new Date(), localeOf(target.state).code)[0])).catch(() => null)] : []),
     ...asks.map((query) => cached('market-searches-v2', `${town}_${slug(query)}`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => marketSearch({ ...target, query })).catch(() => null)),
@@ -223,10 +254,10 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const last = { fresh: go && !late, allowed: haveBudget, ttl: WEEK };
   const [social, peers, tripadvisor] = await Promise.all([
     handles.instagram || handles.facebook
-      ? cached('social-reads-v4', key, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null) : null,
+      ? cached('social-reads-v4', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null) : null,
     // Only worth its searches when there is a following of the hotel's own to compare.
     handles.instagram && rivals?.ok ? peerReads(rivals, last) : null,
-    known ? cached('tripadvisor-reads-v1', key, last, () => tripadvisorPage({ ...target, address: prices.hotel?.address || gbp?.address || '', phone: prices.hotel?.phone || gbp?.phone || '' })).catch(() => null) : null,
+    known ? cached('tripadvisor-reads-v1', keys, last, () => tripadvisorPage({ ...target, address: prices.hotel?.address || gbp?.address || '', phone: prices.hotel?.phone || gbp?.phone || '' })).catch(() => null) : null,
   ]);
   const waiting = known && hasKey() && ((handles.instagram && rivals?.ok && !peers) || !tripadvisor);
   const missing = (site && !flagged && !crawl) || (hasKey() && !gbp) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
