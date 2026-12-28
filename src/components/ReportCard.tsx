@@ -701,7 +701,7 @@ export default function ReportCard() {
   // Log the lead for every hotel an unlocked visitor grades, once there is a reading of it.
   const known = !!audit;
   useEffect(() => {
-    // Testers (see the ?test=on switch in BaseLayout) don't count as leads, and neither does someone who
+    // Testers (see the ?test= switch in BaseLayout) don't count as leads, and neither does someone who
     // opened the list a note links to: they aren't grading this hotel.
     if (known && target && user && !forOwner && !reading && user.proof !== 'tester') recordLead(user, target);
   }, [known, target, user, forOwner, reading]);
