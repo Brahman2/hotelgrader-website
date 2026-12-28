@@ -5,7 +5,7 @@
 // What it can't see: whether two sites are selling the same room, and fees a
 // site adds after the first price. The report says so wherever a gap is shown.
 
-import { search } from './serpapi.mjs';
+import { provider, search } from './serpapi.mjs';
 import { pickSet } from '../shared/compset.mjs';
 import { googleFor, isHoliday, localeOf, placeOf, withCountry } from '../shared/locale.mjs';
 
@@ -172,7 +172,9 @@ export async function nightQuote({ token, hotel, city, state }, night) {
   // A name search can come back as a list. Take the closest name and read its details.
   if (r.ok && !r.data.property_token && Array.isArray(r.data.properties)) {
     const want = norm(hotel);
-    const pick = r.data.properties.find((p) => norm(p.name) === want) ?? r.data.properties.find((p) => norm(p.name).includes(want) || want.includes(norm(p.name)));
+    const pick = r.data.properties.find((p) => norm(p.name) === want) ?? r.data.properties.find((p) => norm(p.name).includes(want) || want.includes(norm(p.name)))
+      // SearchApi always answers a name with a list, so this is where Google's own match would have been taken.
+      ?? (provider().id === 'searchapi' ? r.data.properties.find((p) => sameHotel(p.name, hotel)) : undefined);
     if (!pick?.property_token) return { ...night, ok: false, error: 'not-found', rates: [], searches };
     r = await search({ ...params, property_token: pick.property_token });
     searches += r.ok ? 1 : 0;

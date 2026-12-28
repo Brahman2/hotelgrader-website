@@ -51,7 +51,7 @@ const property = (p) => put({
 
 const review = (r) => put({
   source: r.source, rating: r.rating, best_rating: r.max_rating, date: r.date,
-  snippet: r.text ?? ([r.liked, r.disliked].filter(Boolean).join(' ') || undefined),
+  snippet: r.translated_text ?? r.text ?? ([r.liked, r.disliked].filter(Boolean).join(' ') || undefined),
   response: r.response ? { date: r.response.date, snippet: r.response.text } : undefined,
   subratings: r.rating_details,
 });
@@ -64,7 +64,9 @@ const oneLine = (a) => (typeof a === 'string' ? a : [a?.street, a?.locality, [a?
 const ENGINES = {
   google_hotels: (q) => (q.property_token
     ? { ask: { ...q, engine: 'google_hotels_property' }, read: (d) => (d.property?.name ? property(d.property) : null) }
-    : { ask: q, read: (d) => ({ properties: list(d.properties).map(property) }) }),
+    // With nothing in the area asked for, the list holds hotels from the wider country. For a hotel's neighbours or a
+    // town's hotels that is no answer; for one hotel's name it still is, since the name gets checked.
+    : { ask: q, read: (d) => (d.search_information?.is_location_fallback === true && /^hotels (in|near) /i.test(q.q ?? '') ? null : { properties: list(d.properties).map(property) }) }),
   google_hotels_reviews: ({ sort_by, source_number, ...q }) => ({
     ask: { ...q, sort_by: { 1: 'most_helpful', 2: 'most_recent', 3: 'highest_rating', 4: 'lowest_rating' }[sort_by], source_id: source_number },
     read: (d) => ({ reviews: list(d.reviews).map(review), serpapi_pagination: { next_page_token: d.pagination?.next_page_token } }),
@@ -122,8 +124,9 @@ export function translate(params) {
   const e = Object.hasOwn(ENGINES, rest.engine) ? ENGINES[rest.engine](rest) : null;
   if (!e) return null;
   // English is the default everywhere, and engines spell it differently ("en", "en-US"), so it isn't sent.
-  // The UK is "gb" in every list; only some accept "uk" as well.
-  const ask = put({ ...e.ask, hl: hl === 'en' ? undefined : hl, gl: gl === 'uk' ? 'gb' : gl });
+  // The UK is "gb" in every list; only some accept "uk" as well. The hotel engines list their countries in capitals.
+  const country = gl === 'uk' ? 'gb' : gl;
+  const ask = put({ ...e.ask, hl: hl === 'en' ? undefined : hl, gl: /^google_hotels/.test(e.ask.engine) ? country?.toUpperCase() : country });
   return { ask, read: e.read };
 }
 
@@ -132,8 +135,6 @@ function errorOf(status, message) {
   const m = String(message ?? '');
   // SearchApi gave up after 90 seconds. Asking again later can work, as with a timeout of our own.
   if (status === 503) return 'timeout';
-  // 429 is either the hour's limit, which passes, or the month's, which doesn't.
-  if (status === 429 && !/hour|minute|second|concurren|too many/i.test(m)) return 'Your account has run out of searches.';
   if (status === 400 && /location/i.test(m)) return `Unsupported location: ${m}`.slice(0, 200);
   if ((status === 200 || status === 404) && /(n.t|not|no) (return(ed)?|found?|have)? ?(any )?(results|ads)/i.test(m)) return NO_RESULTS;
   return (m || `http-${status}`).slice(0, 200);
@@ -147,6 +148,11 @@ export async function ask(params, { key, timeout }) {
   if (!t) return { ok: false, error: `no-engine-${params.engine}`.slice(0, 80), data: null, billed: false };
   const res = await fetch(`${BASE}/search?${new URLSearchParams(t.ask)}`, { headers: auth(key), signal: AbortSignal.timeout(timeout) });
   const d = await res.json().catch(() => null);
+  // 429 is either the hour's limit, which passes, or the month's, which doesn't. The account says which, for free.
+  if (res.status === 429) {
+    const out = (await left(key).catch(() => null)) === 0;
+    return { ok: false, error: out ? 'Your account has run out of searches.' : 'rate-limited', data: null, billed: false };
+  }
   if (!res.ok || !d) return { ok: false, error: errorOf(res.status, d?.error), data: null, billed: false };
   // An answer with nothing in it is still an answer, and counts against the plan.
   if (d.error) { const error = errorOf(200, d.error); return { ok: false, error, data: null, billed: error === NO_RESULTS }; }

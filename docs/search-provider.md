@@ -27,6 +27,7 @@ name but doesn't open the match, so it's opened with a second search.
 - Response times. A search we wait on for more than 8.5 seconds is dropped and asked for again on the next call.
 - `is_unclaimed_listing`: in SearchApi's specification, not in its examples. Check it on a listing known to be unclaimed.
 - Instagram post dates (`iso_date`): in the specification, not in the examples. Without them "last posted" isn't scored.
+- Google ads for a website address over 30 characters: SearchApi's specification doesn't take one, so they'd go unread. Ads aren't graded.
 - How many photos and booking sites come back for a hotel.
 - Free cancellation: SearchApi's examples only show it when it's true. A seller without it reads as "not stated".
 - The text of SearchApi's errors, which decides whether we stop, retry or read "no results".

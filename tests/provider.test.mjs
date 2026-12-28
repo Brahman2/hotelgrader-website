@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hasKey, placeNamed, provider, search, searchesLeft, takeSearches } from '../scanner/serpapi.mjs';
 import { translate } from '../scanner/searchapi.mjs';
-import { nightQuote, scanPrices } from '../scanner/prices.mjs';
+import { nightQuote, scanPrices, townRanking } from '../scanner/prices.mjs';
 import { recentReviews } from '../scanner/reviews.mjs';
 import { googleProfile } from '../scanner/profile.mjs';
 import { brandSearch } from '../scanner/search.mjs';
@@ -104,7 +104,7 @@ test('a listing SearchApi can’t open is not found, never a hotel with no rates
 test('the UK is searched as gb, in pounds', async () => {
   for (const c of Object.values(COUNTRIES)) assert.equal(translate({ engine: 'google', q: 'x', gl: c.gl, hl: 'en' }).ask.gl, c.code.toLowerCase());
   const { asked } = await online(SEARCHAPI, () => ({ body: { property: saHotel } }), () => nightQuote({ hotel: 'The Savoy', city: 'London', state: 'UK', token: 't' }, night));
-  assert.deepEqual([asked[0].gl, asked[0].currency], ['gb', 'GBP']);
+  assert.deepEqual([asked[0].gl, asked[0].currency], ['GB', 'GBP']);
 });
 
 test('reviews, the newest first, with the hotel’s replies', async () => {
@@ -188,10 +188,29 @@ test('social profiles, and posts without dates stay undated', async () => {
 
 test('failures aren’t counted, and read as they do from SerpApi', async () => {
   const fail = (status, error, params = { engine: 'google', q: 'x' }) => online(SEARCHAPI, () => ({ status, body: { error } }), () => search(params));
-  const cases = [[503, 'No results were retrieved within 90 seconds.', 'timeout'], [429, 'You have used all of the searches for the month.', 'Your account has run out of searches.'], [429, 'Hourly limit reached.', 'Hourly limit reached.'], [401, 'Invalid API key.', 'Invalid API key.']];
+  const cases = [[503, 'No results were retrieved within 90 seconds.', 'timeout'], [401, 'Invalid API key.', 'Invalid API key.']];
   for (const [status, message, want] of cases) { const { got, spent } = await fail(status, message); assert.deepEqual([got.ok, got.error, spent], [false, want, 0]); }
   assert.match((await fail(400, 'Location not found: Nowhere')).got.error, /unsupported.*location/i);
   assert.match((await online(SEARCHAPI, () => ({ body: {} }), () => search({ engine: 'constructor' }))).got.error, /^no-engine/);
+});
+
+test('a refusal for asking too fast isn’t the plan running out', async () => {
+  for (const [remaining, want] of [[0, /run out of searches/], [900, /^rate-limited$/]]) {
+    const { got, spent } = await online(SEARCHAPI, (q) => (q.path.endsWith('/me') ? { body: { account: { remaining_searches: remaining } } } : { status: 429, body: { error: 'Rate Limit Exceeded.' } }), () => search({ engine: 'google', q: 'x' }));
+    assert.match(got.error, want);
+    assert.equal(spent, 0);
+  }
+});
+
+test('hotels from outside the area asked for are never its neighbours', async () => {
+  const far = () => ({ body: { search_information: { is_location_fallback: true }, properties: [saHotel] } });
+  assert.equal((await online(SEARCHAPI, far, () => townRanking(target, night))).got.ok, false);
+  assert.equal((await online(SEARCHAPI, far, () => search({ engine: 'google_hotels', q: 'The Marlow Hotel, Portland, ME' }))).got.data.properties.length, 1);
+});
+
+test('a hotel listed under a slightly different name is still found', async () => {
+  const { got } = await online(SEARCHAPI, (q) => ({ body: q.property_token ? { property: saHotel } : { properties: [{ ...saHotel, name: 'Marlow Hotel and Suites' }] } }), () => nightQuote({ ...target, hotel: 'Marlow Hotel & Suites' }, night));
+  assert.equal(got.ok, true);
 });
 
 test('searches left and town names come from the provider in use', async () => {
