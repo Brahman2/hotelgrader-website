@@ -117,12 +117,13 @@ const place = (p) => put({
 });
 
 /**
- * How far back to read a hotel's reviews for about 20 of them. Each costs a credit, so a busy hotel gets days and a quiet
- * one two months, and no more than 20 are asked for. A listing's reviews span about seven years.
+ * How far back to look for a hotel's 20 newest reviews: a week or two for a busy hotel, half a year for a quiet one. Each
+ * costs a credit, so no more than 20 are asked for. On real hotels a plain average over the years came up short, hence the
+ * wide margin.
  */
 /** A hotel with fewer reviews than this won't have five new ones in two months, so SerpApi's ten are read instead. */
 const QUIET = 250;
-export const reviewDays = (total) => Math.min(60, Math.max(3, Math.round((20 * 2500) / Math.max(1, total || 1500))));
+export const reviewDays = (total) => Math.min(180, Math.max(7, Math.round((60 * 2500) / Math.max(1, total || 1500))));
 const reviewRow = (r) => {
   const days = Math.max(0, Math.round((Date.now() - Date.parse(r.review_date)) / DAY));
   return put({ source: 'Google', rating: num(r.review_rating), best_rating: 5, date: Number.isNaN(days) ? undefined : days < 1 ? 'today' : `${days} days ago`, days, snippet: String(r.review ?? '').replace(/<[^>]{1,40}>/g, ' '), response: r.response_of_owner ? { snippet: r.response_of_owner, date: r.response_date } : undefined });

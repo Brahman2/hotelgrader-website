@@ -84,7 +84,7 @@ Leaving out ads, Tripadvisor and the second page moved no score on 8 saved scans
 - SerpApi's listing id opens the same hotel. The page has the hotel's booking links but not its website, so the website
   comes from SerpApi's listing, and a rival's from the hotel list.
 - A hotel page takes 4 to 12 seconds, a search 2 to 6, Maps about 20. They get 20, 20 and 24.
-- **Google sometimes serves it a poorer page**, without the hotel's own site: 3 of 8 searches for a hotel's name. Then
+- **Google sometimes serves it a poorer page**, without the hotel's own site: 3 of 7 searches for a hotel's name. Then
   SerpApi is asked, so the brand search can cost one of its searches. The town searches aren't asked again: a hotel's
   site there is credited and never missed.
 - Google blocks some searches. That's free, and the search is sent once more after 16 seconds, then SerpApi is asked.

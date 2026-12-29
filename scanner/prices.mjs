@@ -195,7 +195,7 @@ export async function nightQuote({ token, hotel, city, state, noCache = false },
   if (!r.ok) return { ...night, ok: false, error: r.error, rates: [], searches };
   // SearchApi can leave a hotel's amenities off its own page and still give them in the list.
   const d = provider().id === 'searchapi' && !r.data.amenities?.length && listed?.amenities ? { ...r.data, amenities: listed.amenities } : r.data;
-  return { ...night, ok: true, error: '', hotel: details(d), rates: rateRows(d), rooms: rooms(d), searches, ...(beside() ? { by: r.by } : {}) };
+  return { ...night, ok: true, error: '', hotel: details(d), rates: rateRows(d), rooms: rooms(d), searches, ...(beside() ? { by: r.by, ...(r.instead ? { instead: r.instead } : {}) } : {}) };
 }
 
 /** Lowest rate shown for hotels around this one on one night. One search. Pass a star class to list only that class. */

@@ -3,7 +3,8 @@
 // Google Maps marks a listing nobody has claimed ("Own this business?"); SerpAPI returns
 // that as unclaimed_listing: true on the place.
 
-import { beside, search } from './serpapi.mjs';
+import { search } from './serpapi.mjs';
+import { answeredBy } from './search.mjs';
 import { sameHotel } from './prices.mjs';
 import { googleFor } from '../shared/locale.mjs';
 
@@ -22,7 +23,7 @@ export async function googleProfile({ hotel, city, state, pid = '' }) {
   const p = (pid ? d.place_results : null) ?? candidates.find((x) => sameHotel(x.title ?? '', hotel)) ?? null;
   return {
     ok: true,
-    searches: 1, ...(beside() ? { by: r.by } : {}),
+    searches: 1, ...answeredBy(r),
     checkedAt: new Date().toISOString(),
     query: q,
     found: !!p,

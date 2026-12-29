@@ -82,7 +82,7 @@ test('rates by seller, for a hotel whose details aren’t needed', async () => {
   assert.deepEqual([two.rate, two.beforeTax, two.total, two.totalBeforeTax], [260, 230, 520, 460]);
   // Sellers whose prices can't be read are a changed page, so SerpApi is asked.
   const odd = await online({ bright: () => ({ ...page, prices: [{ title: 'Booking.com', price: { text: '?' } }] }), serp: () => serpHotel }, () => nightQuote({ ...target, token: 'T1' }, night, { ratesOnly: true }));
-  assert.deepEqual([odd.got.by, odd.got.rates.length], ['serpapi', 1]);
+  assert.deepEqual([odd.got.by, odd.got.rates.length, !!odd.got.instead], ['serpapi', 1, true]);
 });
 
 test('a search Google blocked is sent once more before SerpApi is asked', async () => {
@@ -198,7 +198,7 @@ test('a Google profile is the place that was picked, and one not marked as claim
 });
 
 test('reviews: about 20 credits a hotel, newest first, with replies, and SerpApi when there are too few', async () => {
-  assert.deepEqual([reviewDays(100), reviewDays(812), reviewDays(5000), reviewDays(60000), reviewDays(null)], [60, 60, 10, 3, 33]);
+  assert.deepEqual([reviewDays(100), reviewDays(812), reviewDays(5000), reviewDays(60000), reviewDays(null)], [180, 180, 30, 7, 100]);
   const ago = (d) => new Date(Date.now() - d * 864e5).toISOString();
   const rows = [9, 2, 5, 30, 14].map((d) => ({ review_rating: 4, review: `r${d}<br>x`, review_date: ago(d), response_of_owner: d === 2 ? 'Thanks' : null }));
   const run = () => recentReviews({ token: 'T1', place: 'ChIJ1', total: 5000 });
@@ -207,7 +207,7 @@ test('reviews: about 20 credits a hotel, newest first, with replies, and SerpApi
   assert.equal(got.reviews[0].text, 'r2 x');
   // A hotel with few reviews goes straight to SerpApi.
   assert.deepEqual((await online({ serp: () => ({ reviews: [{ rating: 5, date: '3 days ago', snippet: 'x' }] }) }, () => recentReviews({ token: 'T1', place: 'ChIJ1', total: 90 }))).asked.map((q) => q.to), ['serp']);
-  assert.deepEqual(asked[0].input, { url: 'https://www.google.com/maps/place/?q=place_id:ChIJ1', days_limit: 10 });
+  assert.deepEqual(asked[0].input, { url: 'https://www.google.com/maps/place/?q=place_id:ChIJ1', days_limit: 30 });
   const few = await online({ bright: () => ({ body: rows.slice(0, 2) }), serp: () => ({ reviews: [{ rating: 5, date: '3 days ago', snippet: 'x' }] }) }, run);
   assert.deepEqual([few.got.total, few.got.by, few.spent], [1, 'serpapi', 3]);
 });

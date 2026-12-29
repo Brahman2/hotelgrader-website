@@ -76,7 +76,8 @@ export async function search(params, { timeout = 8500, hints } = {}) {
     // A profile it couldn't open is left for the next try. SerpApi's few searches are for what a grade can't do without.
     // Nor for suggestions as someone types (`ll`), nor when Bright Data refuses everything: SerpApi's month would be gone in a day.
     if (r && (r.ok || !r.unsure || r.fatal || params.ll || /^(instagram|facebook)_profile$|^google_ai_mode$/.test(params.engine))) return r;
-    return askBeside(params, timeout);
+    // `instead` says why Bright Data's answer wasn't used, so a grade shows what its free plan is spent on.
+    return { ...(await askBeside(params, timeout)), ...(r ? { instead: r.error } : {}) };
   }
   if (params.engine === 'google' && beside()) {
     const r = await askBeside(params, timeout);

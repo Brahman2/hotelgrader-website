@@ -120,7 +120,7 @@ export async function rivalRates(prices, target) {
     const own = rates.find((r) => r.official);
     const ota = rates.filter((r) => MAJORS.some((m) => String(r.source).toLowerCase().replace(/[^a-z]+/g, ' ').trim().startsWith(m))).sort((a, b) => a.rate - b.rate)[0];
     const pick = own ?? ota ?? null;
-    return { name: h.name, token: h.token, link: got[i].hotel?.link || siteOf.get(h.token) || '', rate: pick?.rate ?? null, basis: own ? 'direct' : ota ? 'ota' : null, source: pick?.source ?? '' };
+    return { name: h.name, token: h.token, link: got[i].hotel?.link || siteOf.get(h.token) || '', rate: pick?.rate ?? null, basis: own ? 'direct' : ota ? 'ota' : null, source: pick?.source ?? '', ...(got[i].by ? { by: got[i].by } : {}), ...(got[i].instead ? { instead: got[i].instead } : {}) };
   });
   return { ok: hotels.some((h) => h.rate != null), done: true, fetchedAt: new Date().toISOString(), checkIn, currency: localeOf(target.state).currency, hotels, searches: got.reduce((n, q) => n + (q.searches ?? 0), 0) };
 }

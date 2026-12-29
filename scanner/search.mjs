@@ -42,7 +42,7 @@ function realHost(x) {
 }
 
 /** With two providers at work, which one a reading came from: they have their own prices. */
-export const answeredBy = (r) => (beside() ? { by: r.by } : {});
+export const answeredBy = (r) => (beside() ? { by: r.by, ...(r.instead ? { instead: r.instead } : {}) } : {});
 
 /** Who a result belongs to, from the hotel's point of view. */
 export function ownerOf(link, siteHost) {
