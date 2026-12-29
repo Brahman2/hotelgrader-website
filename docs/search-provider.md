@@ -88,6 +88,7 @@ Leaving out ads, Tripadvisor and the second page moved no score on 8 saved scans
 - **Google sometimes serves it a poorer page**, without the hotel's own site: 3 of 7 searches for a hotel's name. Then
   SerpApi is asked, so the brand search can cost one of its searches. The town searches aren't asked again: a hotel's
   site there is credited and never missed.
+- A page it couldn't open answers 200 with nothing in it. The real status is in the `x-brd-status-code` header.
 - Google blocks some searches. That's free, and the search is sent once more after 16 seconds, then SerpApi is asked.
 - Maps says `claimed: true`. A profile without that is checked with SerpApi, since an unclaimed one is a fault.
 - Reviews by `place_id:` work, at one credit each, newest first, and the limit of 20 holds. They can take over a minute,

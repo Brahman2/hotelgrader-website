@@ -37,8 +37,8 @@ async function online({ env = ON, bright = () => ({}), serp = () => ({}), jobs =
     }
     asked.push(q);
     if (q.scrape && !bright(q).status) { started = q; q.most = url.searchParams.get('limit_per_input'); return new Response(JSON.stringify({ snapshot_id: 's1' }), { status: 200 }); }
-    const { status = 200, text, ...rest } = (q.to === 'bright' ? bright : serp)(q);
-    return new Response(text ?? JSON.stringify(rest.body ?? rest), { status });
+    const { status = 200, text, headers, ...rest } = (q.to === 'bright' ? bright : serp)(q);
+    return new Response(text ?? JSON.stringify(rest.body ?? rest), { status, headers });
   };
   takeSearches(); takePlain();
   try { return { got: await run(), asked, spent: takeSearches(), plain: takePlain() }; } finally {
@@ -80,6 +80,9 @@ test('rates by seller, for a hotel whose details aren’t needed', async () => {
   // Two nights: the rate is one night's, the total both.
   const two = (await online({ bright: () => ({ ...page, prices: [{ title: 'Marlow Direct', ...cost(230, 260, 2) }] }) }, () => nightQuote({ ...target, token: 'T1' }, { ...night, nights: 2, checkOut: '2027-01-28' }, { ratesOnly: true }))).got.rates[0];
   assert.deepEqual([two.rate, two.beforeTax, two.total, two.totalBeforeTax], [260, 230, 520, 460]);
+  // Said as a number, on the seller's sponsored row.
+  const flag = (n) => ({ ...page, prices: [{ title: 'Booking.com', ...cost(222, 251) }, { title: 'Booking.com', ...cost(222, 251), rooms: [{ title: 'King', ...cost(222, 251), free_cancellation: n }] }] });
+  for (const n of [1, 0]) assert.equal((await online({ bright: () => flag(n) }, () => nightQuote({ ...target, token: 'T1' }, night, { ratesOnly: true }))).got.rates[0].sellerCancel, n ? true : null);
   // Sellers whose prices can't be read are a changed page, so SerpApi is asked.
   const odd = await online({ bright: () => ({ ...page, prices: [{ title: 'Booking.com', price: { text: '?' } }] }), serp: () => serpHotel }, () => nightQuote({ ...target, token: 'T1' }, night, { ratesOnly: true }));
   assert.deepEqual([odd.got.by, odd.got.rates.length, !!odd.got.instead], ['serpapi', 1, true]);
@@ -88,7 +91,7 @@ test('rates by seller, for a hotel whose details aren’t needed', async () => {
 test('a search Google blocked is sent once more before SerpApi is asked', async () => {
   for (const [works, want] of [[true, ['bright', 'bright']], [false, ['bright', 'bright', 'serp']]]) {
     let n = 0;
-    const { got, asked } = await online({ bright: () => (n++ && works ? { organic: [{ rank: 1, title: 'x', link: 'https://x.example/' }] } : { status: 502, text: 'captcha' }), serp: () => ({ organic_results: [] }) }, () => search({ engine: 'google', q: 'hotels in Portland' }));
+    const { got, asked } = await online({ bright: () => (n++ && works ? { organic: [{ rank: 1, title: 'x', link: 'https://x.example/' }] } : { text: '', headers: { 'x-brd-status-code': '502', 'x-brd-error': 'captcha or protection page found' } }), serp: () => ({ organic_results: [] }) }, () => search({ engine: 'google', q: 'hotels in Portland' }));
     assert.deepEqual([got.ok, asked.map((q) => q.to)], [true, want]);
   }
 });
@@ -156,8 +159,8 @@ test('a scraper that takes longer than a call is started once, paid once, and re
 });
 
 test('a refused key, zone or empty account doesn’t spend SerpApi’s searches', async () => {
-  for (const [status, text] of [[401, 'Invalid credentials'], [400, 'zone not found'], [402, 'x'], [403, 'account suspended']]) {
-    const r = await online({ bright: () => ({ status, text }), serp: () => serpHotel }, async () => [await nightQuote({ ...target, token: 'T1' }, night, { ratesOnly: true }), takeDown(), takeDown()]);
+  for (const [status, text] of [[401, 'Invalid credentials'], [400, 'zone not found'], [402, 'x'], [403, 'account suspended'], [200, '']]) {
+    const r = await online({ bright: () => ({ status, text, ...(text ? {} : { headers: { 'x-brd-status-code': '402', 'x-brd-error': 'not enough balance' } }) }), serp: () => serpHotel }, async () => [await nightQuote({ ...target, token: 'T1' }, night, { ratesOnly: true }), takeDown(), takeDown()]);
     assert.deepEqual([r.got[0].ok, r.asked.map((q) => q.to), !!r.got[1], r.got[2]], [false, ['bright'], true, ''], text);
   }
 });
@@ -176,6 +179,8 @@ test('the brand search is run from the town, and SerpApi settles whether the hot
   assert.equal(asked[0].page.searchParams.get('uule'), uule('Portland,Maine,United States'));
   assert.equal(uule('New York, New York, United States'), 'w+CAIQICIfTmV3IFlvcmssTmV3IFlvcmssVW5pdGVkIFN0YXRlcw==');
   assert.deepEqual(asked.map((q) => q.to), ['bright']);
+  const gram = { rank: 2, title: 'The Marlow Hotel (@marlow)', source: 'Instagram · marlow', link: 'https://www.google.com/goto?url=C', display_link: '14.3K+ followers' };
+  assert.equal((await online({ bright: () => ({ organic: [...web('themarlow.example').organic, gram] }) }, run)).got.results.at(-1).link, 'https://www.instagram.com/marlow/');
   const poor = () => ({ ...web(), knowledge: undefined });
   const seen = await online({ bright: poor, serp: () => ({ organic_results: [{ position: 1, link: 'https://themarlow.example/' }] }) }, run);
   assert.deepEqual([seen.got.brandRank, seen.got.by, seen.asked.map((q) => q.to), seen.spent, seen.plain], [1, 'serpapi', ['bright', 'serp'], 2, 1]);

@@ -12,10 +12,10 @@ import { createHash } from 'node:crypto';
 const API = 'https://api.brightdata.com';
 const NO_RESULTS = 'Google hasn\'t returned any results for this query.';
 /**
- * In milliseconds: how long a Google page gets (most take 2 to 12 seconds, Maps about 20), how long starting a scraper
- * gets, how long one call waits for it, and how often it looks.
+ * In milliseconds: how long a Google page gets (a hotel's takes 4 to 12 seconds, a search 2 to 6, Maps about 20), how long
+ * starting a scraper gets, how long one call waits for it, and how often it looks. The page waits 45 seconds for a call.
  */
-const PAGE_MS = 20000, MAPS_MS = 24000, START_MS = 10000, SCRAPE_MS = Number(process.env.BRIGHTDATA_WAIT_MS || 8000), POLL_MS = Math.min(1500, SCRAPE_MS);
+const PAGE_MS = 20000, SEARCH_MS = 12000, MAPS_MS = 24000, START_MS = 10000, SCRAPE_MS = Number(process.env.BRIGHTDATA_WAIT_MS || 8000), POLL_MS = Math.min(1500, SCRAPE_MS);
 // A search Google blocks isn't charged, and can't be sent again for 15 seconds.
 const AGAIN_MS = Number(process.env.BRIGHTDATA_AGAIN_MS || 16000), SOON_MS = 5000;
 const DAY = 864e5;
@@ -69,8 +69,9 @@ const rates = (p) => put({
   rate_per_night: priced(amount(p.price_with_tax) ?? amount(p.price), amount(p.price)),
   total_rate: priced(amount(p.cost_with_tax), amount(p.cost)),
 });
-const cancel = (list_) => {
-  const said = [list_].flat().map(String).join(' ').match(/free cancellation(?: until ([A-Z][a-z]{2} \d{1,2}))?/i);
+/** Free cancellation, said in words or as `free_cancellation: 1`. A 0 is read as "not stated", as SerpApi leaves it. */
+const cancel = (x) => {
+  const said = [x?.extensions ?? ''].flat().map(String).join(' ').match(/free cancellation(?: until ([A-Z][a-z]{2} \d{1,2}))?/i) ?? (x?.free_cancellation ? [] : null);
   return said ? put({ free_cancellation: true, free_cancellation_until_date: said[1] }) : {};
 };
 
@@ -78,13 +79,14 @@ function hotelPage(d, q) {
   const o = d.overview;
   if (!o?.title) return null;
   const sellers = list(d.prices).filter((p) => p?.title);
+  // The rate shown is its cheapest room's, so that room's terms are the rate's. The rooms can be on the seller's other row.
+  const terms = (p) => [p, ...sellers.filter((s) => s.title === p.title).flatMap((s) => list(s.rooms)).filter((r) => amount(r?.price) === amount(p.price))]
+    .map(cancel).sort((a, b) => !!b.free_cancellation_until_date - !!a.free_cancellation_until_date).find((c) => c.free_cancellation) ?? {};
   const prices = sellers.map((p) => {
     const rooms = list(p.rooms).filter((r) => r?.title);
-    // The rate shown is its cheapest room's, so that room's terms are the rate's.
-    const shown = rooms.find((r) => amount(r.price) === amount(p.price));
     return put({
-      source: p.title, link: realLink(p.link), official: sellsItself(p.title, o), ...rates(p), ...cancel(shown?.extensions ?? p.extensions ?? ''),
-      rooms: rooms.map((r) => put({ name: r.title, ...rates(r), rates: [cancel(r.extensions ?? '')] })),
+      source: p.title, link: realLink(p.link), official: sellsItself(p.title, o), ...rates(p), ...terms(p),
+      rooms: rooms.map((r) => put({ name: r.title, ...rates(r), rates: [cancel(r)] })),
     });
   });
   // A seller can be listed twice, sponsored and not. The row that has the stay's total goes first, and is the one kept.
@@ -98,7 +100,9 @@ function hotelPage(d, q) {
   });
 }
 
-const webRow = (x, i) => put({ position: x.rank ?? i + 1, title: x.title, link: x.link, displayed_link: x.display_link, snippet: x.description });
+/** Google's own redirect hides whose Instagram it is. The result's source says: "Instagram · thehotel". */
+const profileLink = (x) => { const who = String(x.source ?? '').match(/^Instagram · ([\w.]+)$/)?.[1]; return who && !/instagram\.com/.test(x.link ?? '') ? `https://www.instagram.com/${who}/` : undefined; };
+const webRow = (x, i) => put({ position: x.rank ?? i + 1, title: x.title, link: profileLink(x) ?? x.link, displayed_link: x.display_link, snippet: x.description });
 function webPage(d) {
   if (!Array.isArray(d.organic)) return null;
   const k = d.knowledge;
@@ -138,7 +142,7 @@ const ENGINES = {
     page: googlePage(`/travel/hotels/entity/${encodeURIComponent(q.property_token)}/prices`, q, { brd_dates: `${q.check_in_date},${q.check_out_date}`, brd_currency: q.currency }),
     read: (d) => hotelPage(d, q),
   } : null),
-  google: (q) => ({ page: googlePage('/search', q, { q: q.q, uule: q.location ? uule(q.location) : undefined }), again: true, read: webPage }),
+  google: (q) => ({ page: googlePage('/search', q, { q: q.q, uule: q.location ? uule(q.location) : undefined }), ms: SEARCH_MS, again: true, read: webPage }),
   google_maps: (q, { name, isIt }) => {
     const asked = q.q ?? name;
     if (!asked) return null;
@@ -190,7 +194,7 @@ const fail = (error, { billed = 0, unsure = true, fatal = false } = {}) => ({ ok
 /** A refusal. `fatal` ones (the key, the zone, the credits) won't pass by asking again, or by asking something else. */
 const refusal = (status, text) => {
   if (status === 402 || /(out of|insufficient|no|not enough) (credit|balance|fund)|suspend|add funds/i.test(text)) return fail('Bright Data has run out of credits.', { fatal: true });
-  return fail(`http-${status}`, { fatal: status === 401 || status === 403 || (status < 500 && /\bzone\b/i.test(text)) });
+  return fail(`http-${status}`, { fatal: status === 401 || status === 403 || (status < 500 && status !== 429 && /\bzone\b/i.test(text)) });
 };
 
 // A scraper can take a minute, longer than one of our calls. So a job is started once and written down, and the page's
@@ -243,17 +247,23 @@ async function scrape(what, key) {
  */
 export async function ask(what, { key, zone }) {
   if (what.scrape) return scrape(what, key);
-  const open = () => post('/request', key, { zone, url: what.page, format: 'raw' }, what.ms ?? PAGE_MS);
+  // A page it couldn't open still answers 200. The real status is in a header, and the reason in another.
+  const open = async () => {
+    const res = await post('/request', key, { zone, url: what.page, format: 'raw' }, what.ms ?? PAGE_MS);
+    const inner = Number(res.headers.get('x-brd-status-code')) || 0;
+    const status = res.ok && inner >= 400 ? inner : res.status;
+    return { status, ok: res.ok && status < 400, text: `${status < 400 ? '' : `${res.headers.get('x-brd-error') ?? ''} `}${await res.text()}` };
+  };
   const started = Date.now();
-  let res = await open(), text = await res.text();
+  let res = await open();
   // Blocked quickly, there's time for one more try, which saves one of SerpApi's searches.
   if (what.again && (res.status === 502 || res.status === 429) && Date.now() - started < SOON_MS) {
     await pause(AGAIN_MS);
-    res = await open(); text = await res.text();
+    res = await open();
   }
-  if (!res.ok) return refusal(res.status, text);
+  if (!res.ok) return refusal(res.status, res.text);
   let d;
-  try { d = JSON.parse(text); } catch { return fail('unreadable'); }
+  try { d = JSON.parse(res.text); } catch { return fail('unreadable'); }
   const data = what.read(d);
   return data ? { ok: true, error: '', data, billed: 1, unsure: false } : fail(NO_RESULTS, { billed: 1 });
 }

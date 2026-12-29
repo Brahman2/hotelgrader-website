@@ -27,6 +27,8 @@ export async function placedSearch(q, { city, state }, hints) {
   for (location of places) {
     r = await search({ engine: 'google', q, ...googleFor(state), google_domain: c.domain, location, num: '10' }, { hints });
     if (r.ok || !/unsupported.*location/i.test(r.error)) break;
+    // Bright Data couldn't open it, and SerpApi doesn't know the place: only SerpApi is asked about the next one.
+    if (r.instead) hints = { ...hints, sure: true };
   }
   return { ...r, location };
 }

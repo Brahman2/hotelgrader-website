@@ -221,8 +221,8 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
 
   // Round two needs the website and star class from round one. If round one just spent real time,
   // return now and let the page's next call do it, so no single call runs long.
-  const slow = Date.now() - started > 3500;
-  const go = fresh && !slow;
+  let slow = Date.now() - started > 3500;
+  let go = fresh && !slow;
   const known = !!prices?.ok;
   // The searches for the hotel's town. Cached by town for a week, so the second hotel in a town costs nothing here.
   const town = [slug(target.city), slug(target.state)].join('_');
@@ -232,6 +232,9 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const profile = hasKey() ? cached('gbp-reads-v2', pid ? keys.map((k) => `${k}_${pid}`) : keys, { fresh: go, allowed: haveBudget, ttl: WEEK, keep: settledMiss }, () => googleProfile({ ...target, pid })).catch(() => null) : null;
   // Some hotels give their website on Maps and not on the hotel listing. Then everything about the site waits for Maps.
   const onMaps = listed ? null : await profile;
+  // Maps through Bright Data can take 20 seconds and more. What else would start now waits for the page's next call.
+  let held = false;
+  if (bright && go && onMaps?.ok && Date.now() - started > 12000) { slow = held = true; go = false; }
   const site = listed || (onMaps?.ok && onMaps.found ? ownSite(onMaps.website) : '');
   const flagged = !!brandOf(site);
   // Rates in two currencies can't sit in one table. A reading from before a country was read in its own money is dropped.
@@ -242,7 +245,11 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     site && !flagged ? crawlFor(site, { fresh: go, about: target }).catch(() => null) : null,
     known ? cached('brand-searches-v3', keys, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
     known ? cached('ai-answers-v3', keys, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
-    known && listing ? cached('review-reads-v4', keys, { fresh: go, allowed: haveBudget }, async () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY && !skips('more-reviews') ? 2 : 1, place: pid || (bright && (await profile)?.placeId) || '', total: prices.hotel?.reviews })).catch(() => null) : null,
+    known && listing ? cached('review-reads-v4', keys, { fresh: go, allowed: haveBudget }, async () => {
+      const at = pid || (bright && (await profile)?.placeId) || '';
+      if (bright && Date.now() - started > 15000) { held = true; return null; }
+      return recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY && !skips('more-reviews') ? 2 : 1, place: at, total: prices.hotel?.reviews });
+    }).catch(() => null) : null,
     known && adsOn() ? cached('ad-reads-v2', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
     profile,
     ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => townRanking(target, sampleNights(new Date(), localeOf(target.state).code)[0])).catch(() => null)] : []),
@@ -285,7 +292,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   // that didn't answer, is tried again on every call and would hold them up, and cost, each time.
   const quickNext = !missing && !(crawl && !crawl.ok && !crawl.elsewhere);
   // Asking again can't help once we've stopped spending.
-  const working = takeWorking();
+  const working = takeWorking() || held;
   const unfinished = working || (hold && go && !social && !!(handles.instagram || handles.facebook));
   const pending = fresh && !refused && !down && (unfinished || prices?.done === false || (slow && missing) || (go && late && waiting && quickNext));
 
