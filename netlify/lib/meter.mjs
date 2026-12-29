@@ -11,7 +11,7 @@
 // The second kind is named after the hotel, so the page asking five times, or a second visitor, writes the same
 // key again and the hotel still counts once a day. Days are UTC. No personal data is stored.
 
-import { PLAIN_PER_SCAN, beside, provider, takePlain, takeSearches } from '../../scanner/serpapi.mjs';
+import { beside, provider, takePlain, takeSearches } from '../../scanner/serpapi.mjs';
 import { blobStore } from './blobs.mjs';
 import { dayOf, randomId } from './keys.mjs';
 
@@ -22,7 +22,7 @@ const open = () => blobStore({ name: STORE, consistency: 'strong' });
  * What is counted. The first five count hotels, once each a day: started (we began spending on it), completed (it got
  * a grade), limited (turned away because the plan or the daily cap was used up), failed (no grade), conflicts (two
  * different properties behind one name). The rest count every one. `plainSearches` are the
- * ones among `searches` that SerpApi answered beside SearchApi, at its own price.
+ * ones among `searches` that SerpApi answered beside another provider, at its own price.
  */
 export const COUNTERS = ['started', 'completed', 'limited', 'failed', 'conflicts', 'searches', 'plainSearches', 'photoReads', 'themeReads', 'emails'];
 
@@ -41,7 +41,7 @@ export function unitCosts() {
   }));
 }
 
-/** What a plain Google search costs, when SerpApi answers those beside SearchApi. Null when every search costs the same. */
+/** What a plain Google search costs, when SerpApi answers those beside another provider. Null when every search costs the same. */
 export function plainCost() {
   const other = beside();
   if (!other) return null;
@@ -49,16 +49,16 @@ export function plainCost() {
   const v = Number(set);
   return set && Number.isFinite(v) && v >= 0 ? v : other.usdPerSearch;
 }
-/** What `n` searches cost, `plain` of them answered by SerpApi beside SearchApi. */
+/** What `n` searches cost, `plain` of them answered by SerpApi beside another provider. */
 export function searchesUsd(n, plain = 0) {
   const each = unitCosts().searches, p = Math.min(plain, n);
   return (n - p) * each + p * (plainCost() ?? each);
 }
-/** How many of a scan's new searches SerpApi answered beside SearchApi. */
-export const plainIn = (scan, sinceIso) => [scan?.live?.search, ...(scan?.live?.market?.readings ?? [])]
-  .filter((r) => r?.by === 'serpapi' && (r.checkedAt ?? '') >= sinceIso).reduce((n, r) => n + (r.searches ?? 0), 0);
+/** How many of a scan's new searches SerpApi answered beside another provider. */
+export const plainIn = (scan, sinceIso) => [scan?.live?.search, scan?.live?.prices, scan?.live?.reviews, scan?.live?.gbp, ...(scan?.live?.market?.readings ?? [])]
+  .filter((r) => r && (r.checkedAt ?? r.fetchedAt ?? '') >= sinceIso).reduce((n, r) => n + (r.plainSearches ?? (r.by === 'serpapi' ? r.searches ?? 0 : 0)), 0);
 /** The most the searches of one full reading can cost. */
-export const worstSearchesUsd = (n) => Math.max(searchesUsd(n), searchesUsd(n, PLAIN_PER_SCAN));
+export const worstSearchesUsd = (n) => Math.max(searchesUsd(n), searchesUsd(n, beside()?.perScan ?? 0));
 
 // ---------- counting ----------
 

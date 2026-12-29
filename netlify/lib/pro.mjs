@@ -22,7 +22,7 @@
 //   settings                        the program's switches
 
 import { nightQuote } from '../../scanner/prices.mjs';
-import { hasKey, searchesLeft } from '../../scanner/serpapi.mjs';
+import { hasKey, provider, searchesLeft } from '../../scanner/serpapi.mjs';
 import { finishScan } from './assessments.mjs';
 import { blobStore, isProduction } from './blobs.mjs';
 import { idOf } from './contacts.mjs';
@@ -455,8 +455,10 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
     if (!(await get(s, key)) && await team('Pro checks stopped at the spend cap', `This month’s Pro checks reached the $${settings.capUsd} cap, so some hotels weren’t checked. Raise it in /admin.`)) await s.setJSON(key, { at: now.toISOString() });
   }
   if (out.low) {
-    const key = `note/low/${dayOf(now)}`;
-    if (!(await get(s, key)) && await team('Pro checks stopped: searches are running low', `The search plan is down to the ${searchReserve()} searches kept for free report cards, so some Pro hotels weren’t checked. Upgrade the plan at https://serpapi.com/dashboard, or wait for it to reset.`)) await s.setJSON(key, { at: now.toISOString() });
+    // Once a week: a plan can stay low until it resets.
+    const key = 'note/low';
+    const told = (await get(s, key))?.at;
+    if (!(told && now.getTime() - Date.parse(told) < 7 * DAY) && await team('Pro checks stopped: searches are running low', `The search plan is down to the ${searchReserve()} searches kept for free report cards, so some Pro hotels weren’t checked. Upgrade the plan at ${provider().dashboard}, or wait for it to reset.`)) await s.setJSON(key, { at: now.toISOString() });
   }
   if (!only && !out.paused) await s.setJSON('run', { at: new Date().toISOString(), ...out });
   return out;

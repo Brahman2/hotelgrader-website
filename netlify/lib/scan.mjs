@@ -18,7 +18,7 @@ import { scanAds } from '../../scanner/ads.mjs';
 import { googleProfile } from '../../scanner/profile.mjs';
 import { peerFollowing, socialProfiles } from '../../scanner/social.mjs';
 import { tripadvisorPage } from '../../scanner/tripadvisor.mjs';
-import { hasKey, provider, searchesLeft, takeDry } from '../../scanner/serpapi.mjs';
+import { beside, hasKey, provider, searchesLeft, skips, takeDry } from '../../scanner/serpapi.mjs';
 import { compSet, websiteOf } from '../../shared/assess.mjs';
 import { budgetAlert, plainAlert } from './budget.mjs';
 import { fetchAudit } from './report.mjs';
@@ -47,6 +47,7 @@ const RESERVE = Number(process.env.SERPAPI_RESERVE || 10);
 // The ad libraries are read for the hotel itself only, never its competitors: two searches a hotel, cached a week.
 // They aren't graded, so SCAN_ADS=off switches them off to save searches.
 const ADS_ON = process.env.SCAN_ADS !== 'off';
+const adsOn = () => ADS_ON && !skips('ads');
 // Plus up to five searches for the competitors' own rates, one per hotel in the comparison (see rivalRates), two for its own Instagram and Facebook,
 // five for the comp set's Instagram followings (read once a week for each hotel, whoever's comp set it is in) and two for Tripadvisor.
 const PER_SCAN = ADS_ON ? 32 : 30; // +1: the town-wide class search, when the neighbourhood holds no comp set. A bare Google listing can add three more; RESERVE covers those.
@@ -110,7 +111,7 @@ export async function rivalRates(prices, target) {
   const checkIn = prices?.area?.checkIn;
   if (!checkIn || !top.length) return { ok: false, error: 'no-set', searches: 0 };
   const night = { kind: 'midweek', checkIn, checkOut: nextDay(checkIn) };
-  const got = await Promise.all(top.map((h) => nightQuote({ token: h.token, hotel: h.name, state: target.state }, night).catch(() => ({ ok: false, rates: [], searches: 0 }))));
+  const got = await Promise.all(top.map((h) => nightQuote({ token: h.token, hotel: h.name, state: target.state }, night, { ratesOnly: true }).catch(() => ({ ok: false, rates: [], searches: 0 }))));
   const hotels = top.map((h, i) => {
     const rates = got[i].ok ? got[i].rates : [];
     const own = rates.find((r) => r.official);
@@ -162,7 +163,12 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   let budget; // read once a call, however many readings ask
   const haveBudget = async () => {
     if (!hasKey()) return false;
-    budget ??= searchesLeft().then((left) => (left != null && left < RESERVE + PER_SCAN + provider().extraSearches ? refuse('monthly', left) : null));
+    const other = beside();
+    budget ??= Promise.all([searchesLeft(), other?.essential ? searchesLeft(other) : null]).then(([left, lists]) => {
+      if (left != null && left < RESERVE + PER_SCAN + provider().extraSearches) return refuse('monthly', left);
+      if (lists != null && lists < other.perScan) { refused = 'monthly'; return plainAlert('out', lists).catch(() => false); }
+      return null;
+    });
     await budget;
     return !refused;
   };
@@ -228,8 +234,8 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     site && !flagged ? crawlFor(site, { fresh: go, about: target }).catch(() => null) : null,
     known ? cached('brand-searches-v2', keys, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
     known ? cached('ai-answers-v3', keys, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
-    known && listing ? cached('review-reads-v3', keys, { fresh: go, allowed: haveBudget }, () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY ? 2 : 1 })).catch(() => null) : null,
-    known && ADS_ON ? cached('ad-reads-v2', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
+    known && listing ? cached('review-reads-v3', keys, { fresh: go, allowed: haveBudget }, async () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY && !skips('more-reviews') ? 2 : 1, place: pid || (await profile)?.placeId || '', total: prices.hotel?.reviews })).catch(() => null) : null,
+    known && adsOn() ? cached('ad-reads-v2', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
     profile,
     ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => townRanking(target, sampleNights(new Date(), localeOf(target.state).code)[0])).catch(() => null)] : []),
     ...asks.map((query) => cached('market-searches-v2', `${town}_${slug(query)}`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => marketSearch({ ...target, query })).catch(() => null)),
@@ -259,10 +265,10 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
       ? cached('social-reads-v4', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null) : null,
     // Only worth its searches when there is a following of the hotel's own to compare.
     handles.instagram && rivals?.ok ? peerReads(rivals, last) : null,
-    known ? cached('tripadvisor-reads-v1', keys, last, () => tripadvisorPage({ ...target, address: prices.hotel?.address || gbp?.address || '', phone: prices.hotel?.phone || gbp?.phone || '' })).catch(() => null) : null,
+    known && !skips('tripadvisor') ? cached('tripadvisor-reads-v1', keys, last, () => tripadvisorPage({ ...target, address: prices.hotel?.address || gbp?.address || '', phone: prices.hotel?.phone || gbp?.phone || '' })).catch(() => null) : null,
   ]);
-  const waiting = known && hasKey() && ((handles.instagram && rivals?.ok && !peers) || !tripadvisor);
-  const missing = (site && !flagged && !crawl) || (hasKey() && !gbp) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
+  const waiting = known && hasKey() && ((handles.instagram && rivals?.ok && !peers) || (!tripadvisor && !skips('tripadvisor')));
+  const missing = (site && !flagged && !crawl) || (hasKey() && !gbp) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (adsOn() && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
   // Those last readings are only worth another call when it will be a quick one. A search that failed, or a website
   // that didn't answer, is tried again on every call and would hold them up, and cost, each time.
   const quickNext = !missing && !(crawl && !crawl.ok && !crawl.elsewhere);

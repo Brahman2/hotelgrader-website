@@ -5,7 +5,7 @@
 // carries the hotel's replies for its own, so we read Google's alone: counting
 // a Tripadvisor review as unanswered would be a guess.
 
-import { search } from './serpapi.mjs';
+import { beside, search } from './serpapi.mjs';
 
 /** "2 weeks ago" as a rough number of days, or null. Google gives no exact date. */
 export function daysAgo(text) {
@@ -32,25 +32,27 @@ const row = (r) => {
   };
 };
 
-/** The newest reviews for one listing. `token` is the Google hotel listing id from the price reading. Ten reviews per page, one search each. */
-export async function recentReviews({ token, pages = 1 }) {
+/** The newest reviews for one listing. `token` is the Google hotel listing id from the price reading. Ten reviews per page, one search each. `place` (its Maps id) and `total` (how many reviews it has) let Bright Data read them. */
+export async function recentReviews({ token, pages = 1, place = '', total = null }) {
   if (!token) return { ok: false, error: 'no-listing', searches: 0 };
   const params = { engine: 'google_hotels_reviews', property_token: token, sort_by: '2', source_number: '-1', hl: 'en' };
   let reviews = [];
   let searches = 0;
   let next = '';
   let error = '';
+  let by;
   for (let p = 0; p < pages; p++) {
-    const r = await search(next ? { ...params, next_page_token: next } : params);
+    const r = await search(next ? { ...params, next_page_token: next } : params, { hints: { place, total } });
     if (!r.ok) { error = r.error; break; }
     searches += 1;
+    by = r.by;
     reviews = reviews.concat((r.data.reviews ?? []).map(row).filter((x) => x.rating != null || x.text));
     next = r.data.serpapi_pagination?.next_page_token ?? '';
     if (!next) break;
   }
   if (!reviews.length) return { ok: false, error: error || 'none', searches };
   return {
-    ok: true, error: '', searches,
+    ok: true, error: '', searches, ...(beside() ? { by } : {}),
     fetchedAt: new Date().toISOString(), source: 'Google reviews, newest first',
     reviews, total: reviews.length, replied: reviews.filter((x) => x.reply).length,
     more: !!next,

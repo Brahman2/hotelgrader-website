@@ -84,8 +84,8 @@ export async function brandSearch({ hotel, city, state, site }) {
   const results = (d.organic_results ?? []).slice(0, 10).map(row);
   const mine = results.find((x) => x.owner === 'you');
   // Fewer than five results we could attribute to a site means the page was mostly modules; don't call the hotel absent on that.
-  // Nor on SearchApi's page, which can lack a hotel's own site that Google does show.
-  const readable = r.by !== 'searchapi' && results.filter((x) => x.domain).length >= 5;
+  // Nor on another provider's page than SerpApi's: SearchApi's can lack a hotel's own site that Google does show, and Bright Data's isn't tested.
+  const readable = r.by === 'serpapi' && results.filter((x) => x.domain).length >= 5;
   const kg = d.knowledge_graph ?? null;
   const ads = (d.ads ?? []).map(row);
   return {

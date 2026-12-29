@@ -1,4 +1,4 @@
-# Search provider: SerpApi or SearchApi
+# Search provider: SerpApi, SearchApi, or Bright Data
 
 Every search goes through `scanner/serpapi.mjs`. SerpApi answers by default. `scanner/searchapi.mjs` puts
 SearchApi.io's answers into SerpApi's form, so the collectors and the grading don't change.
@@ -7,11 +7,13 @@ SearchApi.io's answers into SerpApi's form, so the collectors and the grading do
 |---|---|
 | `SERPAPI_KEY` | SerpApi's key (in use today) |
 | `SEARCHAPI_KEY` | SearchApi's key. Does nothing on its own |
-| `SEARCH_PROVIDER` | `searchapi` switches over, once `SEARCHAPI_KEY` is set. Anything else, or unset, is SerpApi |
+| `SEARCH_PROVIDER` | `searchapi` switches over, once `SEARCHAPI_KEY` is set. `brightdata` shares each grade between Bright Data and SerpApi, once both Bright Data variables and `SERPAPI_KEY` are set. Anything else, or unset, is SerpApi |
+| `BRIGHTDATA_KEY` | Bright Data's API key. Does nothing on its own. Give it billing access, or the credits left can't be read |
+| `BRIGHTDATA_ZONE` | The name of the SERP API zone made in Bright Data |
 | `COST_PER_PLAIN_SEARCH` | What a SerpApi search costs in the cost figures when both are in use ($0.015). Set 0 on its free plan |
 | `COST_PER_SEARCH` | Overrides the cost used in the usage report ($0.015 for SerpApi, $0.004 for SearchApi) |
 
-Netlify only picks up a changed variable on the next deploy. The build's tests run with both SearchApi variables blank, so
+Netlify only picks up a changed variable on the next deploy. The build's tests run with the switch and both providers' keys blank, so
 they test the same thing whichever provider the site uses.
 
 **Try it without touching the live site:** set `SEARCHAPI_KEY` and `SEARCH_PROVIDER` for the *Deploy previews* context
@@ -48,3 +50,37 @@ out, each once a month. Pro checks draw on the same plan.
 - The text of SearchApi's errors, which decides whether we stop, retry or read "no results".
 - SearchApi allows a fifth of the plan's searches in an hour. If that holds for the 100 free ones, it's 20 an hour,
   less than one full grade.
+
+## Bright Data beside SerpApi: both on their free plans
+
+Bright Data gives 5,000 free credits a month, SerpApi 250 searches. Neither covers 100 grades alone.
+
+| Reading | Who answers | Cost |
+|---|---|---|
+| The hotel's listing and first stay, hotels nearby, the town's hotel list | SerpApi | about 3 to 4 searches, up to 8 |
+| The other two stays, the comp set's own rates | Bright Data | up to 7 credits |
+| The hotel's name and its town on Google | Bright Data | up to 4 |
+| Google profile, AI answer | Bright Data | 2 |
+| Instagram and Facebook, the comp set's Instagram | Bright Data | up to 7 |
+| Google reviews | Bright Data | about 20: each review is a credit |
+| Ads, the Tripadvisor address check, a second page of reviews | Nobody | 0 |
+
+That's about 40 credits a grade. SerpApi's 250 is the limit: about 55 to 70 new hotels a month with one hotel on Pro.
+When it's down to its last 8, no new hotel is started, and `LEADS_TO` gets an email.
+
+When Bright Data can't read a page, SerpApi is asked, so watch SerpApi's balance on the first grades. Not for Instagram,
+Facebook or the AI answer: those are tried again on the page's next call. A second look at a rate for Pro is SerpApi's.
+
+Leaving out ads, Tripadvisor and the second page moved no score on 8 saved scans of 6 hotels (3 of them had a Tripadvisor reading).
+
+**All of it is written from Bright Data's documentation. Check on real hotels before going live:**
+
+- `price` on a two-night stay: read as the price of a night. If it's the stay's, weekend rates read double.
+- `price_with_tax` against `price`, next to SerpApi's figures for the same stay.
+- That SerpApi's listing id opens the same hotel in Bright Data's hotel address.
+- Which seller is the hotel's own. Bright Data doesn't say, so it's taken from SerpApi's first stay, or from the names.
+- That the hotel's own site shows in Google results. Until that's seen, a missing site is "not scored".
+- Where the map results sit in the answer (`organic` is assumed), and that they carry the place id.
+- That a `place_id:` address works for reviews, how long reviews, Instagram and Facebook take (22 seconds allowed), and the credits they use.
+- How it says the credits are used up.
+- Whether the profile is claimed isn't given, so that check is "not scored".

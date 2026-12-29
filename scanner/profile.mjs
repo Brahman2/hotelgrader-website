@@ -3,14 +3,14 @@
 // Google Maps marks a listing nobody has claimed ("Own this business?"); SerpAPI returns
 // that as unclaimed_listing: true on the place.
 
-import { search } from './serpapi.mjs';
+import { beside, search } from './serpapi.mjs';
 import { sameHotel } from './prices.mjs';
 import { googleFor } from '../shared/locale.mjs';
 
 export async function googleProfile({ hotel, city, state, pid = '' }) {
   const q = [hotel, city, state].filter(Boolean).join(', ');
   // With the place the visitor picked from the search box, read that exact place: no guessing by name.
-  const r = await search(pid ? { engine: 'google_maps', place_id: pid, ...googleFor(state) } : { engine: 'google_maps', type: 'search', q, ...googleFor(state) });
+  const r = await search(pid ? { engine: 'google_maps', place_id: pid, ...googleFor(state) } : { engine: 'google_maps', type: 'search', q, ...googleFor(state) }, { hints: { name: q } });
   if (!r.ok) {
     // "No results" is an answer, and one we paid for. It isn't proof there is no profile, so nothing is scored from it.
     const settled = /returned any results/i.test(r.error);
@@ -22,12 +22,13 @@ export async function googleProfile({ hotel, city, state, pid = '' }) {
   const p = (pid ? d.place_results : null) ?? candidates.find((x) => sameHotel(x.title ?? '', hotel)) ?? null;
   return {
     ok: true,
-    searches: 1,
+    searches: 1, ...(beside() ? { by: r.by } : {}),
     checkedAt: new Date().toISOString(),
     query: q,
     found: !!p,
     name: p?.title ?? '',
-    unclaimed: p ? p.unclaimed_listing === true : null,
+    // Null when the provider can't tell (Bright Data).
+    unclaimed: p && p.unclaimed_listing !== null ? p.unclaimed_listing === true : null,
     placeId: p?.place_id ?? (pid || null),
     byPlaceId: !!pid,
     // Where the place is and how to reach it: what the hotel listing is checked against (scanner/identity.mjs).

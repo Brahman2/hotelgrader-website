@@ -4,20 +4,34 @@
 //
 // SerpApi answers unless SEARCH_PROVIDER is "searchapi" and SEARCHAPI_KEY is set. SearchApi.io's answers are put
 // into SerpApi's form by scanner/searchapi.mjs, so every collector reads one form. To go back, unset SEARCH_PROVIDER.
+//
+// With SEARCH_PROVIDER "brightdata", Bright Data and SerpApi share a grade, each on its free plan: see scanner/brightdata.mjs.
 
+import * as brightdata from './brightdata.mjs';
 import * as searchapi from './searchapi.mjs';
 
 const BASE = 'https://serpapi.com';
 
-const onSearchApi = () => String(process.env.SEARCH_PROVIDER ?? '').trim().toLowerCase() === 'searchapi' && !!process.env.SEARCHAPI_KEY;
+const chosen = () => String(process.env.SEARCH_PROVIDER ?? '').trim().toLowerCase();
+const onSearchApi = () => chosen() === 'searchapi' && !!process.env.SEARCHAPI_KEY;
+/** Bright Data can't find a hotel or list its neighbours, so it's only used with SerpApi beside it. */
+const onBrightData = () => chosen() === 'brightdata' && !!process.env.BRIGHTDATA_KEY && !!process.env.BRIGHTDATA_ZONE && !!process.env.SERPAPI_KEY;
 const serpapi = () => ({ id: 'serpapi', name: 'SerpAPI', dashboard: 'https://serpapi.com/dashboard', key: process.env.SERPAPI_KEY, usdPerSearch: 0.015, extraSearches: 0 });
 /** The most plain Google searches in one grade: one for the hotel's name, three for its town. */
 export const PLAIN_PER_SCAN = 4;
-/** SerpApi, when it answers the plain Google searches beside SearchApi (see search()). Null when one provider does everything. */
-export const beside = () => (onSearchApi() && process.env.SERPAPI_KEY ? serpapi() : null);
+/**
+ * SerpApi, when it answers part of a grade beside another provider (see search()). Null when one provider does everything.
+ * `perScan` is the most it answers in a grade, `does` what that is, and `essential` whether a grade can't start without it.
+ */
+export const beside = () => (onBrightData()
+  ? { ...serpapi(), perScan: 8, does: 'the hotel lists and each hotel’s own listing', essential: true }
+  : onSearchApi() && process.env.SERPAPI_KEY ? { ...serpapi(), perScan: PLAIN_PER_SCAN, does: 'the plain Google searches', essential: false } : null);
+/** Readings that take searches and aren't worth them on the free plans: ads aren't graded, and Tripadvisor's page only confirms an address. */
+export const skips = (what) => onBrightData() && ['ads', 'tripadvisor', 'more-reviews'].includes(what);
 
 /** Who answers. Without a SearchApi key it stays SerpApi, so a half-done switch can't stop the scans. */
 export function provider() {
+  if (onBrightData()) return { id: 'brightdata', name: 'Bright Data', dashboard: 'https://brightdata.com/cp/billing', key: process.env.BRIGHTDATA_KEY, usdPerSearch: 0.0015, extraSearches: 0 };
   return onSearchApi()
     ? { id: 'searchapi', name: 'SearchApi', dashboard: 'https://www.searchapi.io', key: process.env.SEARCHAPI_KEY, usdPerSearch: 0.004,
       // SearchApi lists hotels by name but doesn't open the one that matches, so finding a new hotel can take one more search.
@@ -34,9 +48,9 @@ export const hasKey = () => !!provider().key;
 let spent = 0, plain = 0, dry = false;
 /** How many searches were spent since this was last called. Starts again from zero. */
 export function takeSearches() { const n = spent; spent = 0; return n; }
-/** How many of them SerpApi answered beside SearchApi, which has its own price. Starts again from zero. */
+/** How many of them SerpApi answered beside another provider, which has its own price. Starts again from zero. */
 export function takePlain() { const n = plain; plain = 0; return n; }
-/** Whether SerpApi, beside SearchApi, has said its plan is used up since this was last called. */
+/** Whether SerpApi, beside another provider, has said its plan is used up since this was last called. */
 export function takeDry() { const was = dry; dry = false; return was; }
 
 /**
@@ -45,13 +59,21 @@ export function takeDry() { const was = dry; dry = false; return was; }
  * Plain Google searches stay with SerpApi even when SearchApi does the rest: on real hotels, SearchApi's results left
  * out the hotel's own site, which SerpApi shows first. That's up to 4 of a grade's searches. When SerpApi can't
  * answer (no key, plan used up), SearchApi does, and `by` lets the collector see that a missing site proves nothing.
+ *
+ * With Bright Data it's the other way round: it answers what it can, and SerpApi the rest and what it couldn't read.
+ * `hints` are for Bright Data (see scanner/brightdata.mjs).
  */
-export async function search(params, { timeout = 8500 } = {}) {
+export async function search(params, { timeout = 8500, hints } = {}) {
   const { id, key } = provider();
+  if (id === 'brightdata') {
+    const what = brightdata.plan(params, hints);
+    const r = what && await askBright(what, key);
+    // A profile it couldn't open is left for the next try. SerpApi's few searches are for what a grade can't do without.
+    if (r && (r.ok || !r.unsure || /^(instagram|facebook)_profile$|^google_ai_mode$/.test(params.engine))) return r;
+    return askBeside(params, timeout);
+  }
   if (params.engine === 'google' && beside()) {
-    const r = await askOne('serpapi', process.env.SERPAPI_KEY, params, timeout);
-    if (billed(r)) plain += 1;
-    if (/run out of searches/i.test(r.error)) dry = true;
+    const r = await askBeside(params, timeout);
     // A town Google doesn't list, or no results, is SerpApi's answer. Anything else is SerpApi not answering.
     if (r.ok || /unsupported.*location|returned any results/i.test(r.error)) return r;
   }
@@ -60,6 +82,25 @@ export async function search(params, { timeout = 8500 } = {}) {
 
 /** SerpApi bills an answer, an answer with nothing in it, and perhaps one we stopped waiting for. */
 const billed = (r) => r.ok || r.error === 'timeout' || /returned any results/i.test(r.error);
+
+/** SerpApi, asked beside another provider: counted apart, and noticed when its plan is used up. */
+async function askBeside(params, timeout) {
+  const r = await askOne('serpapi', process.env.SERPAPI_KEY, params, timeout);
+  if (billed(r)) plain += 1;
+  if (/run out of searches/i.test(r.error)) dry = true;
+  return r;
+}
+
+async function askBright(what, key) {
+  const started = Date.now();
+  let r;
+  try { r = await brightdata.ask(what, { key, zone: process.env.BRIGHTDATA_ZONE }); } catch (e) {
+    const late = e?.name === 'TimeoutError';
+    r = { ok: false, error: late ? 'timeout' : 'network', data: null, billed: late ? 1 : 0, unsure: true };
+  }
+  spent += r.billed;
+  return { ...r, ms: Date.now() - started, by: 'brightdata' };
+}
 
 async function askOne(id, key, params, timeout) {
   return { ...(await send(id, key, params, timeout)), by: id };
@@ -91,6 +132,7 @@ export async function searchesLeft({ id, key } = provider()) {
   if (!key) return null;
   try {
     if (id === 'searchapi') return await searchapi.left(key);
+    if (id === 'brightdata') return await brightdata.left(key);
     const res = await fetch(`${BASE}/account.json?api_key=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(4000) });
     if (!res.ok) return null;
     const a = await res.json();
