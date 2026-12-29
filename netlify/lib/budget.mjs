@@ -3,7 +3,7 @@
 // that happens (the daily check) and the moment it does (a scan hitting the limit), at most once
 // a day per level.
 
-import { PLAIN_PER_SCAN, beside, provider, searchesLeft } from '../../scanner/serpapi.mjs';
+import { beside, provider, searchesLeft } from '../../scanner/serpapi.mjs';
 import { sendMail } from './verify.mjs';
 import { blobStore } from './blobs.mjs';
 
@@ -41,12 +41,19 @@ export async function plainAlert(level, left) {
   const out = level === 'out';
   return tell({
     key: `${other.id}-beside-${level}-${new Date().toISOString().slice(0, 7)}`, dashboard: other.dashboard,
-    subject: out ? `hotelgrader: ${other.name} is out of searches, Google rankings may go unscored` : `hotelgrader: ${left} ${other.name} searches left`,
+    subject: out ? `hotelgrader: ${other.name} is out of searches, ${other.essential ? 'scans are blocked' : 'Google rankings may go unscored'}` : `hotelgrader: ${left} ${other.name} searches left`,
     said: out
-      ? `${other.name} answers the plain Google searches, and its plan is used up. Grades still run on ${provider().name}, but where a hotel's own site ranks on Google may go unscored until the plan is upgraded or resets.`
-      : `${left} searches are left on the ${other.name} plan this month. It answers the plain Google searches, up to ${PLAIN_PER_SCAN} a grade, so that's about ${Math.floor(left / PLAIN_PER_SCAN)} more grades. Pro checks use the same plan. After that, grades still run, but where a hotel's own site ranks on Google may go unscored.`,
+      ? `${other.name} answers ${other.does}, and its plan is used up. ${other.essential ? 'New hotels can’t be graded until the plan is upgraded or resets.' : `Grades still run on ${provider().name}, but where a hotel's own site ranks on Google may go unscored until the plan is upgraded or resets.`}`
+      : `${left} searches are left on the ${other.name} plan this month. It answers ${other.does}, up to ${other.perScan} a grade, so that's about ${Math.floor(left / other.perScan)} more grades. Pro checks use the same plan. After that, ${other.essential ? 'new hotels can’t be graded until it resets' : `grades still run, but where a hotel's own site ranks on Google may go unscored`}.`,
   });
 }
+
+/** Bright Data is refusing everything: the key, the zone or the credits. Grades miss most of their readings until it's fixed. */
+export const downAlert = (why) => tell({
+  key: `${provider().id}-down-${new Date().toISOString().slice(0, 10)}`, dashboard: provider().dashboard,
+  subject: `hotelgrader: ${provider().name} is refusing our searches`,
+  said: `${provider().name} answered “${why}”. Until that's fixed, grades come back without most of their rates, search results and reviews. Check the key and the zone's name in Netlify, and the credits left. To go back to SerpAPI alone, remove SEARCH_PROVIDER and redeploy.`,
+});
 
 /** Sends one alert, unless its key says it went out already. */
 async function tell({ key, subject, said, dashboard }) {
@@ -65,13 +72,13 @@ async function tell({ key, subject, said, dashboard }) {
 /** SerpApi's plan when it works beside SearchApi: { name, low, left }, or null when it doesn't. */
 export async function plainLeft() {
   const other = beside();
-  return other && { name: other.name, low: LOW_PLAIN, left: await searchesLeft(other) };
+  return other && { name: other.name, low: LOW_PLAIN, does: other.does, perScan: other.perScan, left: await searchesLeft(other) };
 }
 
 /** The daily check: warn when a plan is running low. */
 export async function checkBudget() {
   const [left, other] = await Promise.all([searchesLeft(), plainLeft()]);
   if (left != null && left < LOW_SEARCHES) await budgetAlert(left < 30 ? 'out' : 'low', left);
-  if (other?.left != null && other.left < LOW_PLAIN) await plainAlert(other.left < PLAIN_PER_SCAN ? 'out' : 'low', other.left);
+  if (other?.left != null && other.left < LOW_PLAIN) await plainAlert(other.left < other.perScan ? 'out' : 'low', other.left);
   return left;
 }

@@ -153,6 +153,8 @@ export interface OwnScan {
   crawl: unknown | null;
   live: Record<string, unknown> | null;
   pending?: boolean;
+  /** Something is still being read, and asking again for it is free. */
+  working?: boolean;
   /** Why spending stopped, if it did: 'monthly' or 'daily'. */
   limited?: string;
 }
@@ -164,13 +166,15 @@ export interface OwnScan {
  */
 export async function fetchScan(hotel: string, city: string, state: string, signal?: AbortSignal, onProgress?: (scan: OwnScan) => void, pid = ''): Promise<OwnScan | null> {
   let last: OwnScan | null = null;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  // Bright Data's reviews and Facebook can take a minute or two. Asking again for those costs nothing, so it's done more often.
+  for (let attempt = 0; attempt < (last?.working ? 9 : 5); attempt++) {
     try {
       const res = await fetch('/api/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hotel, city, state, ...(pid ? { pid } : {}) }),
-        signal: stopAfter(25000, signal),
+        // The slowest call opens a Google Maps page through Bright Data, which can take 24 seconds.
+        signal: stopAfter(45000, signal),
       });
       if (!res.ok) return last;
       const scan = ((await res.json())?.scan ?? null) as OwnScan | null;

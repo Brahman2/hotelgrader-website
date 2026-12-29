@@ -763,8 +763,8 @@ export function assess(audit, crawl = null, live = null) {
         : `We searched Google Maps for “${prof.query}” and found no profile for this hotel. Guests searching on Google or Maps won’t see you.`,
     prof ? 'Google Maps, read by our scanner' : 'Google Business Profile', { when: prof?.checkedAt ?? when });
   check('profiles', 'gbp-claimed',
-    prof?.found ? (prof.unclaimed ? 0 : 1) : null,
-    !prof ? 'Not read this scan.'
+    prof?.found && prof.unclaimed != null ? (prof.unclaimed ? 0 : 1) : null,
+    !prof || (prof.found && prof.unclaimed == null) ? 'Not read this scan.'
       : !prof.found ? (profileFound ? 'Google lists this hotel, but we couldn’t match its Maps profile, so we can’t tell whether it’s claimed.' : 'No profile found, so there is nothing to claim yet.')
         : prof.unclaimed ? 'Google shows “Own this business?” on your profile, so no one has claimed it. Until you do, anyone can suggest edits to your hours, phone and website, and you can’t reply to reviews as the owner.'
           : 'Claimed. Google doesn’t show “Own this business?” on your profile.',

@@ -255,7 +255,7 @@ test('searches left and town names come from the provider in use', async () => {
 test('SerpApi beside SearchApi has its own balance, price and alerts', async () => {
   const balance = (n) => (q) => ({ body: q.host === 'serpapi.com' ? { total_searches_left: n } : { account: { remaining_searches: 9000 } } });
   const read = await online(SEARCHAPI, balance(212), async () => [await searchesLeft(), await plainLeft()]);
-  assert.deepEqual(read.got, [9000, { name: 'SerpAPI', low: 60, left: 212 }]);
+  assert.deepEqual(read.got, [9000, { name: 'SerpAPI', low: 60, does: 'the plain Google searches', perScan: 4, left: 212 }]);
   assert.deepEqual((await online(SERP, balance(212), async () => [await searchesLeft(), await plainLeft(), plainCost()])).got, [212, null, null]);
   assert.equal((await online(ALONE, balance(212), plainLeft)).got, null);
 

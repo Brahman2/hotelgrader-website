@@ -18,9 +18,10 @@ import { scanAds } from '../../scanner/ads.mjs';
 import { googleProfile } from '../../scanner/profile.mjs';
 import { peerFollowing, socialProfiles } from '../../scanner/social.mjs';
 import { tripadvisorPage } from '../../scanner/tripadvisor.mjs';
-import { hasKey, provider, searchesLeft, takeDry } from '../../scanner/serpapi.mjs';
+import { beside, hasKey, provider, searchesLeft, skips, takeDown, takeDry, takeWorking } from '../../scanner/serpapi.mjs';
+import { keepJobsIn } from '../../scanner/brightdata.mjs';
 import { compSet, websiteOf } from '../../shared/assess.mjs';
-import { budgetAlert, plainAlert } from './budget.mjs';
+import { budgetAlert, downAlert, plainAlert } from './budget.mjs';
 import { fetchAudit } from './report.mjs';
 import { crawlFor } from './site.mjs';
 import { speedFor } from './speed.mjs';
@@ -47,11 +48,12 @@ const RESERVE = Number(process.env.SERPAPI_RESERVE || 10);
 // The ad libraries are read for the hotel itself only, never its competitors: two searches a hotel, cached a week.
 // They aren't graded, so SCAN_ADS=off switches them off to save searches.
 const ADS_ON = process.env.SCAN_ADS !== 'off';
+const adsOn = () => ADS_ON && !skips('ads');
 // Plus up to five searches for the competitors' own rates, one per hotel in the comparison (see rivalRates), two for its own Instagram and Facebook,
 // five for the comp set's Instagram followings (read once a week for each hotel, whoever's comp set it is in) and two for Tripadvisor.
 const PER_SCAN = ADS_ON ? 32 : 30; // +1: the town-wide class search, when the neighbourhood holds no comp set. A bare Google listing can add three more; RESERVE covers those.
 const WEEK = 7 * DAY;
-const PRICES = 'price-scans-v17';
+const PRICES = 'price-scans-v18';
 // New hotels scanned per day before we stop spending and lean on the grading API alone.
 // Test deploys keep their own count (see blobs.mjs) and a higher cap, for QA runs.
 const dailyCap = () => (isProduction() ? Number(process.env.SCAN_DAILY_CAP || 20) : Number(process.env.SCAN_DAILY_CAP_TEST || 60));
@@ -110,13 +112,15 @@ export async function rivalRates(prices, target) {
   const checkIn = prices?.area?.checkIn;
   if (!checkIn || !top.length) return { ok: false, error: 'no-set', searches: 0 };
   const night = { kind: 'midweek', checkIn, checkOut: nextDay(checkIn) };
-  const got = await Promise.all(top.map((h) => nightQuote({ token: h.token, hotel: h.name, state: target.state }, night).catch(() => ({ ok: false, rates: [], searches: 0 }))));
+  const got = await Promise.all(top.map((h) => nightQuote({ token: h.token, hotel: h.name, state: target.state }, night, { ratesOnly: true }).catch(() => ({ ok: false, rates: [], searches: 0 }))));
+  // Bright Data gives a hotel's rates without its website. The list the hotel came from has it.
+  const siteOf = new Map((prices.area.hotels ?? []).map((h) => [h.token, h.link]));
   const hotels = top.map((h, i) => {
     const rates = got[i].ok ? got[i].rates : [];
     const own = rates.find((r) => r.official);
     const ota = rates.filter((r) => MAJORS.some((m) => String(r.source).toLowerCase().replace(/[^a-z]+/g, ' ').trim().startsWith(m))).sort((a, b) => a.rate - b.rate)[0];
     const pick = own ?? ota ?? null;
-    return { name: h.name, token: h.token, link: got[i].hotel?.link ?? '', rate: pick?.rate ?? null, basis: own ? 'direct' : ota ? 'ota' : null, source: pick?.source ?? '' };
+    return { name: h.name, token: h.token, link: got[i].hotel?.link || siteOf.get(h.token) || '', rate: pick?.rate ?? null, basis: own ? 'direct' : ota ? 'ota' : null, source: pick?.source ?? '', ...(got[i].by ? { by: got[i].by } : {}), ...(got[i].instead ? { instead: got[i].instead } : {}) };
   });
   return { ok: hotels.some((h) => h.rate != null), done: true, fetchedAt: new Date().toISOString(), checkIn, currency: localeOf(target.state).currency, hotels, searches: got.reduce((n, q) => n + (q.searches ?? 0), 0) };
 }
@@ -132,6 +136,7 @@ async function peerReads(rivals, opts) {
  * Everything our own collectors know about one hotel.
  * Returns { key, identity, base, crawl, live: { prices, rivals, search, ai, market, ... }, pending, limited, refused }.
  * `base` is an empty scan in the grading API's shape, so the assessment can run on our evidence alone.
+ * `working` is there when Bright Data is still reading something: asking again then costs nothing.
  * `refused` is why a search was turned down in this call: 'monthly' (the plan is nearly out), 'daily' (today's
  * new-hotel cap) or ''. `limited` is the same reason when it left us without the hotel's prices, the reading that
  * finds the hotel in the first place, so the page can say so.
@@ -151,6 +156,10 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   let key = typed;
   const started = Date.now();
 
+  // Bright Data's slower readings run on between calls, so what was started is written down for the next one.
+  const bright = provider().id === 'brightdata';
+  if (bright) keepJobsIn(await store('bright-jobs-v1'));
+
   // A finished grading-API scan, if one is already cached there. It can hand us the hotel's website and
   // Google listing id, which saves a search. We never wait long for it.
   const old = await within(fetchAudit(target.hotel, target.city, target.state), 3000);
@@ -162,7 +171,12 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   let budget; // read once a call, however many readings ask
   const haveBudget = async () => {
     if (!hasKey()) return false;
-    budget ??= searchesLeft().then((left) => (left != null && left < RESERVE + PER_SCAN + provider().extraSearches ? refuse('monthly', left) : null));
+    const other = beside();
+    budget ??= Promise.all([searchesLeft(), other?.essential ? searchesLeft(other) : null]).then(([left, lists]) => {
+      if (left != null && left < RESERVE + PER_SCAN + provider().extraSearches) return refuse('monthly', left);
+      if (lists != null && lists < other.perScan) { refused = 'monthly'; return plainAlert('out', lists).catch(() => false); }
+      return null;
+    });
     await budget;
     return !refused;
   };
@@ -207,8 +221,8 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
 
   // Round two needs the website and star class from round one. If round one just spent real time,
   // return now and let the page's next call do it, so no single call runs long.
-  const slow = Date.now() - started > 3500;
-  const go = fresh && !slow;
+  let slow = Date.now() - started > 3500;
+  let go = fresh && !slow;
   const known = !!prices?.ok;
   // The searches for the hotel's town. Cached by town for a week, so the second hotel in a town costs nothing here.
   const town = [slug(target.city), slug(target.state)].join('_');
@@ -218,24 +232,33 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const profile = hasKey() ? cached('gbp-reads-v2', pid ? keys.map((k) => `${k}_${pid}`) : keys, { fresh: go, allowed: haveBudget, ttl: WEEK, keep: settledMiss }, () => googleProfile({ ...target, pid })).catch(() => null) : null;
   // Some hotels give their website on Maps and not on the hotel listing. Then everything about the site waits for Maps.
   const onMaps = listed ? null : await profile;
+  // Maps through Bright Data can take 20 seconds and more. What else would start now waits for the page's next call.
+  let held = false;
+  if (bright && go && onMaps?.ok && Date.now() - started > 12000) { slow = held = true; go = false; }
   const site = listed || (onMaps?.ok && onMaps.found ? ownSite(onMaps.website) : '');
   const flagged = !!brandOf(site);
   // Rates in two currencies can't sit in one table. A reading from before a country was read in its own money is dropped.
   const inMoney = (r) => (r?.currency ?? 'USD') === (prices?.currency ?? 'USD');
   const [rivals0, crawl, search0, ai, reviews, ads, gbp, ...market] = await Promise.all([
-    known && prices.area ? cached('rival-rates-v3', keys, { fresh: go, allowed: haveBudget, complete: inMoney }, () => rivalRates(prices, target)).catch(() => null) : null,
+    known && prices.area ? cached('rival-rates-v4', keys, { fresh: go, allowed: haveBudget, complete: inMoney }, () => rivalRates(prices, target)).catch(() => null) : null,
     // A flagged hotel's page is on its brand's website, which blocks readers like ours and which the hotel doesn't run: skip it.
     site && !flagged ? crawlFor(site, { fresh: go, about: target }).catch(() => null) : null,
-    known ? cached('brand-searches-v2', keys, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
+    known ? cached('brand-searches-v3', keys, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
     known ? cached('ai-answers-v3', keys, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
-    known && listing ? cached('review-reads-v3', keys, { fresh: go, allowed: haveBudget }, () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY ? 2 : 1 })).catch(() => null) : null,
-    known && ADS_ON ? cached('ad-reads-v2', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
+    known && listing ? cached('review-reads-v4', keys, { fresh: go, allowed: haveBudget }, async () => {
+      const at = pid || (bright && (await profile)?.placeId) || '';
+      if (bright && Date.now() - started > 15000) { held = true; return null; }
+      return recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY && !skips('more-reviews') ? 2 : 1, place: at, total: prices.hotel?.reviews });
+    }).catch(() => null) : null,
+    known && adsOn() ? cached('ad-reads-v2', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
     profile,
     ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => townRanking(target, sampleNights(new Date(), localeOf(target.state).code)[0])).catch(() => null)] : []),
     ...asks.map((query) => cached('market-searches-v2', `${town}_${slug(query)}`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => marketSearch({ ...target, query })).catch(() => null)),
   ]);
   // SerpApi, beside SearchApi, ran out during these readings. The grade goes on; the team should know.
   if (takeDry()) await plainAlert('out', 0).catch(() => false);
+  const down = takeDown();
+  if (down) await downAlert(down).catch(() => false);
   // The email, the monthly baseline and the admin ask without the picked place. Leave them the reading the page used,
   // or they'd grade the same hotel on less.
   if (fresh && pid && gbp?.ok) await (await store('gbp-reads-v2'))?.setJSON(key, gbp).catch(() => null);
@@ -254,20 +277,24 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   // already, they wait for the page's next one.
   const late = Date.now() - started > 6000;
   const last = { fresh: go && !late, allowed: haveBudget, ttl: WEEK };
+  // With Bright Data a call may have used up its time by now. Then these wait for the next one.
+  const hold = bright && Date.now() - started > 10000;
   const [social, peers, tripadvisor] = await Promise.all([
     handles.instagram || handles.facebook
-      ? cached('social-reads-v4', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null) : null,
+      ? cached('social-reads-v4', keys, { fresh: go && !hold, allowed: haveBudget, complete: (x) => x.done !== false, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null) : null,
     // Only worth its searches when there is a following of the hotel's own to compare.
     handles.instagram && rivals?.ok ? peerReads(rivals, last) : null,
-    known ? cached('tripadvisor-reads-v1', keys, last, () => tripadvisorPage({ ...target, address: prices.hotel?.address || gbp?.address || '', phone: prices.hotel?.phone || gbp?.phone || '' })).catch(() => null) : null,
+    known && !skips('tripadvisor') ? cached('tripadvisor-reads-v1', keys, last, () => tripadvisorPage({ ...target, address: prices.hotel?.address || gbp?.address || '', phone: prices.hotel?.phone || gbp?.phone || '' })).catch(() => null) : null,
   ]);
-  const waiting = known && hasKey() && ((handles.instagram && rivals?.ok && !peers) || !tripadvisor);
-  const missing = (site && !flagged && !crawl) || (hasKey() && !gbp) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (ADS_ON && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
+  const waiting = known && hasKey() && ((handles.instagram && rivals?.ok && !peers) || (!tripadvisor && !skips('tripadvisor')));
+  const missing = (site && !flagged && !crawl) || (hasKey() && !gbp) || (known && hasKey() && ((prices.area && !rivals) || !search || !ai || (listing && !reviews) || (adsOn() && !ads) || read.length < asks.length + (asks.length ? 1 : 0)));
   // Those last readings are only worth another call when it will be a quick one. A search that failed, or a website
   // that didn't answer, is tried again on every call and would hold them up, and cost, each time.
   const quickNext = !missing && !(crawl && !crawl.ok && !crawl.elsewhere);
   // Asking again can't help once we've stopped spending.
-  const pending = fresh && !refused && (prices?.done === false || (slow && missing) || (go && late && waiting && quickNext));
+  const working = takeWorking() || held;
+  const unfinished = working || (hold && go && !social && !!(handles.instagram || handles.facebook));
+  const pending = fresh && !refused && !down && (unfinished || prices?.done === false || (slow && missing) || (go && late && waiting && quickNext));
 
   // Page speed is read from cache only: the run is too slow for this call (see /api/speed).
   const speed = site && !flagged && !crawl?.elsewhere ? await speedFor(crawl?.finalUrl || site).catch(() => null) : null;
@@ -293,5 +320,5 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     hotelName: target.hotel, city: target.city, state: target.state, categories: {},
     _meta: { ownScan: true, generatedAt: prices?.fetchedAt ?? crawl?.fetchedAt ?? new Date().toISOString() },
   } : null;
-  return { key, identity, base, crawl, live: { prices, rivals: rivals?.ok ? rivals : null, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, look, social: social?.ok ? social : null, peers, tripadvisor: tripadvisor?.ok ? tripadvisor : null, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, limited: prices?.ok ? '' : refused, refused };
+  return { key, identity, base, crawl, live: { prices, rivals: rivals?.ok ? rivals : null, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, look, social: social?.ok ? social : null, peers, tripadvisor: tripadvisor?.ok ? tripadvisor : null, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, ...(working ? { working } : {}), limited: prices?.ok ? '' : refused, refused };
 }

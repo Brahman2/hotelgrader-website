@@ -269,7 +269,9 @@ test('Pro leaves the free report cards their searches', async () => {
   const out = await run(a.s, low, NOW, { searches: async () => 334 });
   assert.deepEqual([out.checked, out.low], [0, true]);
   assert.match(sentTo('team@example.com')[0].text, /300 searches kept for free report cards/);
-  assert.deepEqual([(await run(a.s, low, NOW, { searches: async () => 335 })).checked, sentTo('team@example.com').length], [1, 1]);
+  // The email goes once a week, however long the plan stays low.
+  for (const [days, want] of [[1, 1], [6, 1], [7, 2]]) { await run(a.s, low, new Date(NOW.getTime() + days * 864e5), { searches: async () => 334 }); assert.equal(sentTo('team@example.com').length, want, `${days} days`); }
+  assert.deepEqual([(await run(a.s, low, NOW, { searches: async () => 335 })).checked, sentTo('team@example.com').length], [1, 2]);
 });
 
 test('on a preview, emails link to the preview', () => {

@@ -43,13 +43,13 @@ function SignIn({ onIn }: { onIn: () => void }) {
 
 // What the scanner did and what it cost, by UTC day. Counted by netlify/lib/meter.mjs.
 type Counts = { started: number; completed: number; limited: number; searches: number; perGrade: number | null };
-// SerpApi's plan, when it answers the plain Google searches beside SearchApi.
-type PlainLeft = { name: string; low: number; left: number | null } | null;
+// SerpApi's plan, when it answers part of a grade beside another provider.
+type PlainLeft = { name: string; low: number; does: string; perScan: number; left: number | null } | null;
 type UsageReport = { days: (Counts & { day: string })[]; total: Counts; unit: Record<string, number>; plainCost: number | null; searchesLeft: number | null; plainLeft: PlainLeft };
 const COLUMNS = [['started', 'Scans'], ['completed', 'Completed'], ['limited', 'Limited'], ['searches', 'Searches']] as const;
 function PlainRow({ p }: { p?: PlainLeft }) {
   if (!p) return null;
-  return <Row label={`${p.name} searches left`}><span className={p.left != null && p.left < p.low ? 'text-attention font-semibold' : ''}>{p.left == null ? 'couldn’t read' : `${p.left.toLocaleString('en-US')} (plain Google searches, up to 4 a grade)`}</span></Row>;
+  return <Row label={`${p.name} searches left`}><span className={p.left != null && p.left < p.low ? 'text-attention font-semibold' : ''}>{p.left == null ? 'couldn’t read' : `${p.left.toLocaleString('en-US')} (${p.does}, up to ${p.perScan} a grade)`}</span></Row>;
 }
 const utcDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
