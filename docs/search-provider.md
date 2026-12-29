@@ -65,7 +65,8 @@ Bright Data gives 5,000 free credits a month, SerpApi 250 searches. Neither cove
 | Google reviews | Bright Data | about 20: each review is a credit |
 | Ads, the Tripadvisor address check, a second page of reviews | Nobody | 0 |
 
-That's about 40 credits a grade. SerpApi's 250 is the limit: about 55 to 70 new hotels a month with one hotel on Pro.
+That's about 40 credits a grade. SerpApi's searches are the limit. With the pages Bright Data couldn't read, the two test
+grades took about 5 and 7 of them, so 250 is about 30 to 45 new hotels a month with one hotel on Pro, and 1,000 is over 100.
 When it's down to its last 8, no new hotel is started, and `LEADS_TO` gets an email.
 
 When Bright Data can't read a page, SerpApi is asked, so watch SerpApi's balance on the first grades. Not for Instagram,
@@ -91,7 +92,9 @@ Leaving out ads, Tripadvisor and the second page moved no score on 8 saved scans
 - Maps says `claimed: true`. A profile without that is checked with SerpApi, since an unclaimed one is a fault.
 - Reviews by `place_id:` work, at one credit each, newest first, and the limit of 20 holds. They can take over a minute,
   so the page asks up to 9 times while Bright Data says it's still working. Facebook too.
-- Two hotels graded: 91 against SerpApi's 92, and 85 against 88 before reviews were read further back.
+- Two hotels graded with every reading in: 89 against SerpApi's 92, and 87 against 88. Most of the gap is one
+  check: neither hotel's site showed in the town searches this time. For one hotel SerpApi's page that day agreed. For the
+  other, Bright Data's page may have been a poorer one.
 
 ### Still to see
 
