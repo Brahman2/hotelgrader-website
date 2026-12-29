@@ -164,11 +164,16 @@ const listRow = (p) => ({
 /** Google's hotel search as a guest in the hotel's own country sees it, in that country's money. */
 const common = (state) => ({ engine: 'google_hotels', adults: '2', currency: localeOf(state).currency, ...googleFor(state) });
 
+/** Whether the hotel's details are missing because only Bright Data's stays were read. */
+const noDetails = (first, ...rest) => !first.ok && rest.some((n) => n.ok && n.by === 'brightdata');
+const unread = (first, searches) => ({ ok: false, done: first.error !== 'timeout', fetchedAt: new Date().toISOString(), hotel: null, nights: [], area: null, errors: [first.error], searches });
+
 /** Google says which seller is the hotel itself; Bright Data doesn't. So its stays take that from the first one, when SerpApi read it. */
 function sameSellers(first, stay) {
   if (stay?.by !== 'brightdata' || first?.by !== 'serpapi') return stay;
   const own = new Set(first.rates.filter((r) => r.official).map((r) => norm(r.source)));
-  return own.size ? { ...stay, rates: stay.rates.map((r) => ({ ...r, official: own.has(norm(r.source)) })) } : stay;
+  // Spelled another way on this one, it's still told from the names.
+  return stay.rates.some((r) => own.has(norm(r.source))) ? { ...stay, rates: stay.rates.map((r) => ({ ...r, official: own.has(norm(r.source)) })) } : stay;
 }
 
 /** Rates for one hotel on one stay (one night or more; the stay says how many). Pass the property token when known; otherwise it searches by name. `noCache` skips the search provider's own one-hour copy, for a second look at a rate. `ratesOnly` is for a hotel whose details aren't needed: Bright Data can answer that. */
@@ -251,7 +256,7 @@ export async function scanPrices(target, { today = new Date() } = {}) {
   if (target.token) {
     [a, b, c] = await Promise.all([n1, n2, n3].map((n, i) => nightQuote(target, n, { ratesOnly: i > 0 })));
     // Only the first stay's answer carries the hotel's details when Bright Data reads the others. Without it there's nothing to grade.
-    if (!a.ok && b.by === 'brightdata') return { ok: false, done: a.error !== 'timeout', fetchedAt: new Date().toISOString(), hotel: null, nights: [], area: null, errors: [a.error], searches: b.searches + c.searches };
+    if (noDetails(a, b, c)) return unread(a, b.searches + c.searches);
     // A stored listing id can point at the wrong hotel (a sister property, say). If Google's name for it
     // isn't the hotel asked for, drop the id and find the hotel by name instead.
     const got = [a, b, c].find((n) => n.ok)?.hotel?.name;
@@ -278,6 +283,7 @@ export async function scanPrices(target, { today = new Date() } = {}) {
     const spent = [a, b, c].reduce((n, x) => n + (x?.searches ?? 0), 0);
     [a, b, c] = await Promise.all([n1, n2, n3].map((n, i) => nightQuote({ ...target, token: better.token }, n, { ratesOnly: i > 0 })));
     a.searches += spent;
+    if (noDetails(a, b, c)) return unread(a, a.searches + b.searches + c.searches + area.searches);
   }
   [b, c] = [b, c].map((n) => sameSellers(a, n));
   const first = [a, b, c].find((n) => n.ok);

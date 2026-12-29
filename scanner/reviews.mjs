@@ -44,7 +44,8 @@ export async function recentReviews({ token, pages = 1, place = '', total = null
   for (let p = 0; p < pages; p++) {
     const r = await search(next ? { ...params, next_page_token: next } : params, { hints: { place, total } });
     if (!r.ok) { error = r.error; break; }
-    searches += 1;
+    // Bright Data charges by the review.
+    searches += Math.max(1, r.billed ?? 1);
     by = r.by;
     reviews = reviews.concat((r.data.reviews ?? []).map(row).filter((x) => x.rating != null || x.text));
     next = r.data.serpapi_pagination?.next_page_token ?? '';

@@ -48,6 +48,13 @@ export async function plainAlert(level, left) {
   });
 }
 
+/** Bright Data is refusing everything: the key, the zone or the credits. Grades miss most of their readings until it's fixed. */
+export const downAlert = (why) => tell({
+  key: `${provider().id}-down-${new Date().toISOString().slice(0, 10)}`, dashboard: provider().dashboard,
+  subject: `hotelgrader: ${provider().name} is refusing our searches`,
+  said: `${provider().name} answered “${why}”. Until that's fixed, grades come back without most of their rates, search results and reviews. Check the key and the zone's name in Netlify, and the credits left. To go back to SerpAPI alone, remove SEARCH_PROVIDER and redeploy.`,
+});
+
 /** Sends one alert, unless its key says it went out already. */
 async function tell({ key, subject, said, dashboard }) {
   const to = process.env.LEADS_TO;

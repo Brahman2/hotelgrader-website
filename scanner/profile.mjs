@@ -10,7 +10,7 @@ import { googleFor } from '../shared/locale.mjs';
 export async function googleProfile({ hotel, city, state, pid = '' }) {
   const q = [hotel, city, state].filter(Boolean).join(', ');
   // With the place the visitor picked from the search box, read that exact place: no guessing by name.
-  const r = await search(pid ? { engine: 'google_maps', place_id: pid, ...googleFor(state) } : { engine: 'google_maps', type: 'search', q, ...googleFor(state) }, { hints: { name: q } });
+  const r = await search(pid ? { engine: 'google_maps', place_id: pid, ...googleFor(state) } : { engine: 'google_maps', type: 'search', q, ...googleFor(state) }, { hints: { name: q, isIt: (title) => sameHotel(title ?? '', hotel) } });
   if (!r.ok) {
     // "No results" is an answer, and one we paid for. It isn't proof there is no profile, so nothing is scored from it.
     const settled = /returned any results/i.test(r.error);

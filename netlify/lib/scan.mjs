@@ -18,9 +18,10 @@ import { scanAds } from '../../scanner/ads.mjs';
 import { googleProfile } from '../../scanner/profile.mjs';
 import { peerFollowing, socialProfiles } from '../../scanner/social.mjs';
 import { tripadvisorPage } from '../../scanner/tripadvisor.mjs';
-import { beside, hasKey, provider, searchesLeft, skips, takeDry } from '../../scanner/serpapi.mjs';
+import { beside, hasKey, provider, searchesLeft, skips, takeDown, takeDry, takeWorking } from '../../scanner/serpapi.mjs';
+import { keepJobsIn } from '../../scanner/brightdata.mjs';
 import { compSet, websiteOf } from '../../shared/assess.mjs';
-import { budgetAlert, plainAlert } from './budget.mjs';
+import { budgetAlert, downAlert, plainAlert } from './budget.mjs';
 import { fetchAudit } from './report.mjs';
 import { crawlFor } from './site.mjs';
 import { speedFor } from './speed.mjs';
@@ -152,6 +153,10 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   let key = typed;
   const started = Date.now();
 
+  // Bright Data's slower readings run on between calls, so what was started is written down for the next one.
+  const bright = provider().id === 'brightdata';
+  if (bright) keepJobsIn(await store('bright-jobs-v1'));
+
   // A finished grading-API scan, if one is already cached there. It can hand us the hotel's website and
   // Google listing id, which saves a search. We never wait long for it.
   const old = await within(fetchAudit(target.hotel, target.city, target.state), 3000);
@@ -234,7 +239,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     site && !flagged ? crawlFor(site, { fresh: go, about: target }).catch(() => null) : null,
     known ? cached('brand-searches-v2', keys, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
     known ? cached('ai-answers-v3', keys, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
-    known && listing ? cached('review-reads-v3', keys, { fresh: go, allowed: haveBudget }, async () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY && !skips('more-reviews') ? 2 : 1, place: pid || (await profile)?.placeId || '', total: prices.hotel?.reviews })).catch(() => null) : null,
+    known && listing ? cached('review-reads-v3', keys, { fresh: go, allowed: haveBudget }, async () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY && !skips('more-reviews') ? 2 : 1, place: pid || (bright && (await profile)?.placeId) || '', total: prices.hotel?.reviews })).catch(() => null) : null,
     known && adsOn() ? cached('ad-reads-v2', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
     profile,
     ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => townRanking(target, sampleNights(new Date(), localeOf(target.state).code)[0])).catch(() => null)] : []),
@@ -242,6 +247,8 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   ]);
   // SerpApi, beside SearchApi, ran out during these readings. The grade goes on; the team should know.
   if (takeDry()) await plainAlert('out', 0).catch(() => false);
+  const down = takeDown();
+  if (down) await downAlert(down).catch(() => false);
   // The email, the monthly baseline and the admin ask without the picked place. Leave them the reading the page used,
   // or they'd grade the same hotel on less.
   if (fresh && pid && gbp?.ok) await (await store('gbp-reads-v2'))?.setJSON(key, gbp).catch(() => null);
@@ -260,9 +267,11 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   // already, they wait for the page's next one.
   const late = Date.now() - started > 6000;
   const last = { fresh: go && !late, allowed: haveBudget, ttl: WEEK };
+  // With Bright Data a call may have used up its time by now. Then these wait for the next one.
+  const hold = bright && Date.now() - started > 10000;
   const [social, peers, tripadvisor] = await Promise.all([
     handles.instagram || handles.facebook
-      ? cached('social-reads-v4', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null) : null,
+      ? cached('social-reads-v4', keys, { fresh: go && !hold, allowed: haveBudget, complete: (x) => x.done !== false, ttl: WEEK }, () => socialProfiles(handles)).catch(() => null) : null,
     // Only worth its searches when there is a following of the hotel's own to compare.
     handles.instagram && rivals?.ok ? peerReads(rivals, last) : null,
     known && !skips('tripadvisor') ? cached('tripadvisor-reads-v1', keys, last, () => tripadvisorPage({ ...target, address: prices.hotel?.address || gbp?.address || '', phone: prices.hotel?.phone || gbp?.phone || '' })).catch(() => null) : null,
@@ -273,7 +282,8 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   // that didn't answer, is tried again on every call and would hold them up, and cost, each time.
   const quickNext = !missing && !(crawl && !crawl.ok && !crawl.elsewhere);
   // Asking again can't help once we've stopped spending.
-  const pending = fresh && !refused && (prices?.done === false || (slow && missing) || (go && late && waiting && quickNext));
+  const unfinished = takeWorking() || (hold && go && !social && !!(handles.instagram || handles.facebook));
+  const pending = fresh && !refused && !down && (unfinished || prices?.done === false || (slow && missing) || (go && late && waiting && quickNext));
 
   // Page speed is read from cache only: the run is too slow for this call (see /api/speed).
   const speed = site && !flagged && !crawl?.elsewhere ? await speedFor(crawl?.finalUrl || site).catch(() => null) : null;

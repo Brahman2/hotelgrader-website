@@ -7,10 +7,12 @@
 // Written from Bright Data's documentation (December 2026), not from recorded answers. docs/search-provider.md lists
 // what to check on real hotels.
 
+import { createHash } from 'node:crypto';
+
 const API = 'https://api.brightdata.com';
 const NO_RESULTS = 'Google hasn\'t returned any results for this query.';
-/** How long each kind of question gets, in milliseconds: a Google page, and a scraper, which opens the page itself. */
-const PAGE_MS = 15000, SCRAPE_MS = 22000;
+/** In milliseconds: how long a Google page gets, how long one call waits for a scraper, and how often it looks. */
+const PAGE_MS = 10000, SCRAPE_MS = Number(process.env.BRIGHTDATA_WAIT_MS || 8000), POLL_MS = Math.min(1500, SCRAPE_MS);
 const DAY = 864e5;
 
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -38,6 +40,8 @@ function realLink(link) {
   } catch { return undefined; }
 }
 
+// Booking sites whose name could be part of a hotel's: "Super.com" isn't Super 8.
+const RESELLERS = /^(www\.)?(super|trip|rooms?|hotels?|booking|expedia|agoda|priceline|kayak|trivago|orbitz|travelocity|hotwire|getaroom|vio|zenhotels|reservations|guestreservations|bluepillow|stayforlong|prestigia|algotels|traveluro)(\.com|\.net|\.org)?$/i;
 const PLAIN_WORDS = new Set(['the', 'hotel', 'hotels', 'resort', 'resorts', 'inn', 'suites', 'spa', 'and', 'by', 'at', 'of', 'com', 'www', 'official', 'site', 'website', 'direct']);
 /**
  * Whether a seller is the hotel itself. Bright Data doesn't say, so it's read from the names: every telling word of the
@@ -45,6 +49,7 @@ const PLAIN_WORDS = new Set(['the', 'hotel', 'hotels', 'resort', 'resorts', 'inn
  */
 export function sellsItself(seller, { title, address }) {
   if (words(seller).join(' ') === words(title).join(' ')) return true;
+  if (RESELLERS.test(String(seller).trim())) return false;
   const town = new Set(words(String(address ?? '').split(',').slice(1).join(' ')));
   const own = words(seller).filter((w) => !PLAIN_WORDS.has(w) && !town.has(w));
   const name = new Set(words(title));
@@ -99,9 +104,11 @@ const place = (p) => ({ ...put({
 }), unclaimed_listing: null });
 
 /**
- * How far back to read a hotel's reviews for about 20 of them. Each costs a credit and there's no other limit, so a busy
- * hotel gets days and a quiet one two months. A listing's reviews span about seven years.
+ * How far back to read a hotel's reviews for about 20 of them. Each costs a credit, so a busy hotel gets days and a quiet
+ * one two months, and no more than 20 are asked for. A listing's reviews span about seven years.
  */
+/** A hotel with fewer reviews than this won't have five new ones in two months, so SerpApi's ten are read instead. */
+const QUIET = 250;
 export const reviewDays = (total) => Math.min(60, Math.max(3, Math.round((20 * 2500) / Math.max(1, total || 1500))));
 const reviewRow = (r) => {
   const days = Math.max(0, Math.round((Date.now() - Date.parse(r.review_date)) / DAY));
@@ -118,13 +125,14 @@ const ENGINES = {
     read: (d) => hotelPage(d, q),
   } : null),
   google: (q) => ({ page: googlePage('/search', q, { q: q.q, uule: q.location ? uule(q.location) : undefined }), read: webPage }),
-  google_maps: (q, { name }) => {
+  google_maps: (q, { name, isIt }) => {
     const asked = q.q ?? name;
     if (!asked) return null;
     const at = q.ll ? `/${q.ll}` : '';
     return { page: googlePage(`/maps/search/${encodeURIComponent(asked)}${at}`, q), read: (d) => {
       const found = list(d.organic).map(place);
-      if (!q.place_id) return found.length ? { local_results: found } : null;
+      // None of them is the hotel: SerpApi may know better.
+      if (!q.place_id) return !found.length || (isIt && !found.some((p) => isIt(p.title))) ? undefined : { local_results: found };
       const hit = found.find((p) => p.place_id === q.place_id);
       return hit ? { place_results: hit } : undefined;
     } };
@@ -133,8 +141,8 @@ const ENGINES = {
     scrape: 'gd_mcswdt6z2elth3zqr2', input: { url: 'https://google.com/aimode', prompt: q.q, country: q.gl === 'uk' ? 'GB' : q.gl?.toUpperCase() },
     read: ([d]) => (d.answer_text_markdown || d.answer_text ? { reconstructed_markdown: d.answer_text_markdown ?? d.answer_text, references: list(d.citations).map((c) => put({ link: c.url, source: c.title ?? c.domain })) } : null),
   }),
-  google_hotels_reviews: (q, { place: id, total }) => (id && !q.next_page_token ? {
-    scrape: 'gd_luzfs1dn2oa0teb81', input: { url: `https://www.google.com/maps/place/?q=place_id:${id}`, days_limit: reviewDays(total) },
+  google_hotels_reviews: (q, { place: id, total }) => (id && !q.next_page_token && !(total < QUIET) ? {
+    scrape: 'gd_luzfs1dn2oa0teb81', input: { url: `https://www.google.com/maps/place/?q=place_id:${id}`, days_limit: reviewDays(total) }, most: 20,
     // Fewer than five says little, so SerpApi is asked for its ten.
     read: (all) => { const r = all.map(reviewRow).filter((x) => x.rating != null).sort((a, b) => a.days - b.days).slice(0, 20); return r.length >= 5 ? { reviews: r } : undefined; },
   } : null),
@@ -158,31 +166,75 @@ const ENGINES = {
 /** What to ask Bright Data, or null when SerpApi should answer. */
 export const plan = (params, hints = {}) => (Object.hasOwn(ENGINES, params.engine) ? ENGINES[params.engine](params, hints) : null);
 
-const post = (path, key, body, ms) => fetch(`${API}${path}`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
+const auth = (key) => ({ Authorization: `Bearer ${key}` });
+const post = (path, key, body, ms) => fetch(`${API}${path}`, { method: 'POST', headers: { ...auth(key), 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
+const pull = (path, key) => fetch(`${API}${path}`, { headers: auth(key), signal: AbortSignal.timeout(6000) });
+const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+const fail = (error, { billed = 0, unsure = true, fatal = false } = {}) => ({ ok: false, error: String(error).slice(0, 200), data: null, billed, unsure, fatal });
+/** A refusal. `fatal` ones (the key, the zone, the credits) won't pass by asking again, or by asking something else. */
+const refusal = (status, text) => {
+  if (status === 402 || /(out of|insufficient|no|not enough) (credit|balance|fund)|suspend|add funds/i.test(text)) return fail('Bright Data has run out of credits.', { fatal: true });
+  return fail(`http-${status}`, { fatal: status === 401 || status === 403 || (status < 500 && /\bzone\b/i.test(text)) });
+};
+
+// A scraper can take a minute, longer than one of our calls. So a job is started once and written down, and the page's
+// next call reads it instead of paying for another. One that failed isn't started again for as long.
+const JOB_LASTS = 6 * 3600e3;
+const memory = new Map();
+let jobs = { get: async (k) => memory.get(k) ?? null, setJSON: async (k, v) => { memory.set(k, v); } };
+/** Where jobs are written down: a Netlify Blobs store. Without one, this instance's memory. */
+export function keepJobsIn(store) { if (store) jobs = store; }
+
+async function scrape(what, key) {
+  const name = `${what.scrape}/${createHash('sha256').update(JSON.stringify(what.input)).digest('hex').slice(0, 32)}`;
+  const had = await jobs.get(name, { type: 'json' }).catch(() => null);
+  let job = had && Date.now() - Date.parse(had.at) < JOB_LASTS ? had : null;
+  const write = async (change) => { job = { ...job, ...change }; await jobs.setJSON(name, job).catch(() => null); };
+  if (job?.failed) return fail(job.failed);
+  if (!job) {
+    const cap = what.most ? `&limit_per_input=${what.most}&limit_multiple_results=${what.most}` : '';
+    const res = await post(`/datasets/v3/trigger?dataset_id=${what.scrape}&format=json&include_errors=true${cap}`, key, { input: [what.input], ...(what.most ? { limit_per_input: what.most } : {}) }, PAGE_MS);
+    const text = await res.text();
+    if (!res.ok) return refusal(res.status, text);
+    let id;
+    try { id = JSON.parse(text).snapshot_id; } catch { /* no id */ }
+    if (!id) return fail('unreadable');
+    await write({ id, at: new Date().toISOString() });
+  }
+  for (const until = Date.now() + SCRAPE_MS; ;) {
+    const res = await pull(`/datasets/v3/progress/${job.id}`, key);
+    const { status } = res.ok ? await res.json().catch(() => ({})) : {};
+    if (status === 'ready') break;
+    if (status === 'failed' || status === 'canceled') { await write({ failed: `scrape-${status}` }); return fail(job.failed); }
+    if (Date.now() + POLL_MS > until) return { ...fail('working', { unsure: false }), working: true };
+    await pause(POLL_MS);
+  }
+  const res = await pull(`/datasets/v3/snapshot/${job.id}?format=json`, key);
+  const got = res.ok ? await res.json().catch(() => null) : null;
+  if (!got) return { ...fail('working', { unsure: false }), working: true };
+  const all = [got].flat(), rows = all.filter((x) => x && !x.error && !x.error_code);
+  // Charged by the row, once, however often it's read.
+  const billed = job.read ? 0 : Math.max(1, rows.length);
+  const data = rows.length ? what.read(rows) : null;
+  await write({ read: true, ...(data ? {} : { failed: String(all[0]?.error ?? NO_RESULTS).slice(0, 200) }) });
+  return data ? { ok: true, error: '', data, billed, unsure: false } : fail(job.failed, { billed });
+}
 
 /**
- * One question. Returns { ok, data, error, billed, unsure }: `billed` is the credits it took, and `unsure` means the
- * answer wasn't good enough to stand, so SerpApi may be asked. Throws only what fetch throws.
+ * One question. Returns { ok, data, error, billed, unsure, fatal, working }: `billed` is the credits it took, `unsure`
+ * means the answer wasn't good enough to stand, so SerpApi may be asked, and `working` that it isn't in yet. Throws only
+ * what fetch throws.
  */
 export async function ask(what, { key, zone }) {
-  const fail = (error, billed = 0, unsure = true) => ({ ok: false, error: String(error).slice(0, 200), data: null, billed, unsure });
-  const res = what.page
-    ? await post('/request', key, { zone, url: what.page, format: 'raw' }, PAGE_MS)
-    : await post(`/datasets/v3/scrape?dataset_id=${what.scrape}&format=json`, key, { input: [what.input] }, SCRAPE_MS);
+  if (what.scrape) return scrape(what, key);
+  const res = await post('/request', key, { zone, url: what.page, format: 'raw' }, PAGE_MS);
   const text = await res.text();
-  // 202: the scraper is still at it. Its answer comes too late for this grade, and is still charged.
-  if (res.status === 202) return fail('timeout', 1);
-  if (!res.ok) return fail(/credit|balance|suspend|funds/i.test(text) ? 'Bright Data has run out of credits.' : `http-${res.status}`);
+  if (!res.ok) return refusal(res.status, text);
   let d;
   try { d = JSON.parse(text); } catch { return fail('unreadable'); }
-  if (what.scrape) {
-    const all = [d].flat(), rows = all.filter((x) => x && !x.error && !x.error_code);
-    if (!rows.length) return fail(all[0]?.error ?? NO_RESULTS, 1);
-    const data = what.read(rows);
-    return data ? { ok: true, error: '', data, billed: rows.length, unsure: false } : fail(NO_RESULTS, rows.length);
-  }
   const data = what.read(d);
-  return data ? { ok: true, error: '', data, billed: 1, unsure: false } : fail(NO_RESULTS, 1);
+  return data ? { ok: true, error: '', data, billed: 1, unsure: false } : fail(NO_RESULTS, { billed: 1 });
 }
 
 /** Free credits left this month, or null when that can't be read or there is paid balance to go on with. The key needs billing access. */

@@ -45,13 +45,17 @@ export const hasKey = () => !!provider().key;
 // so this is the one place to count them. SerpApi bills a search that worked, even when Google had nothing to
 // show, and not one that failed. A search we stopped waiting for is counted too, because SerpApi may still
 // finish it. An answer from SerpApi's own cache is free but looks the same, so the count can read a little high.
-let spent = 0, plain = 0, dry = false;
+let spent = 0, plain = 0, dry = false, working = false, down = '';
 /** How many searches were spent since this was last called. Starts again from zero. */
 export function takeSearches() { const n = spent; spent = 0; return n; }
 /** How many of them SerpApi answered beside another provider, which has its own price. Starts again from zero. */
 export function takePlain() { const n = plain; plain = 0; return n; }
 /** Whether SerpApi, beside another provider, has said its plan is used up since this was last called. */
 export function takeDry() { const was = dry; dry = false; return was; }
+/** Whether a Bright Data scraper was still at work when we stopped waiting, since this was last called. Its answer can be read later. */
+export function takeWorking() { const was = working; working = false; return was; }
+/** Why Bright Data is refusing everything (the key, the zone, the credits), since this was last called. '' when it isn't. */
+export function takeDown() { const was = down; down = ''; return was; }
 
 /**
  * One search. Returns { ok, data, error, ms, by }. Never throws. `by` is who answered.
@@ -69,7 +73,8 @@ export async function search(params, { timeout = 8500, hints } = {}) {
     const what = brightdata.plan(params, hints);
     const r = what && await askBright(what, key);
     // A profile it couldn't open is left for the next try. SerpApi's few searches are for what a grade can't do without.
-    if (r && (r.ok || !r.unsure || /^(instagram|facebook)_profile$|^google_ai_mode$/.test(params.engine))) return r;
+    // Nor for suggestions as someone types (`ll`), nor when Bright Data refuses everything: SerpApi's month would be gone in a day.
+    if (r && (r.ok || !r.unsure || r.fatal || params.ll || /^(instagram|facebook)_profile$|^google_ai_mode$/.test(params.engine))) return r;
     return askBeside(params, timeout);
   }
   if (params.engine === 'google' && beside()) {
@@ -99,6 +104,8 @@ async function askBright(what, key) {
     r = { ok: false, error: late ? 'timeout' : 'network', data: null, billed: late ? 1 : 0, unsure: true };
   }
   spent += r.billed;
+  if (r.working) working = true;
+  if (r.fatal) down = r.error;
   return { ...r, ms: Date.now() - started, by: 'brightdata' };
 }
 

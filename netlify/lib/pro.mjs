@@ -22,7 +22,7 @@
 //   settings                        the program's switches
 
 import { nightQuote } from '../../scanner/prices.mjs';
-import { hasKey, provider, searchesLeft } from '../../scanner/serpapi.mjs';
+import { beside, hasKey, provider, searchesLeft } from '../../scanner/serpapi.mjs';
 import { finishScan } from './assessments.mjs';
 import { blobStore, isProduction } from './blobs.mjs';
 import { idOf } from './contacts.mjs';
@@ -50,6 +50,8 @@ const UNPAID_DAYS = 21;
 const NOTICE_DAYS = 14;
 const HISTORY = 14;
 // Searches a month's plan keeps back from Pro, so its checks never use up the ones free report cards need.
+/** Searches kept back on SerpApi's plan when it answers part of every grade beside Bright Data: about five report cards. */
+const LISTS_RESERVE = 20;
 export const searchReserve = () => { const v = process.env.PRO_SEARCH_RESERVE, n = Number(v); return v && n >= 0 ? n : 300; };
 // The most searches one check can use: a full scan, and a second reading of each of the three stays.
 export const MAX_SEARCHES_PER_CHECK = MAX_SEARCHES_PER_HOTEL + 3;
@@ -330,14 +332,14 @@ export async function spentIn(s, month) {
  */
 async function recheck(target, scan, check, quote, now) {
   const nights = [...new Set(check.undercuts.map((r) => r.night))];
-  if (!nights.length) return { check, searches: 0 };
+  if (!nights.length) return { check, searches: 0, plain: 0 };
   const { prices } = scan.live;
   const again = await Promise.all(prices.nights.map((n) => (nights.includes(n.checkIn)
     ? quote({ token: prices.hotel.token, hotel: prices.hotel.name, city: target.city, state: target.state, noCache: true }, { kind: n.kind, nights: n.nights, checkIn: n.checkIn, checkOut: n.checkOut }).catch(() => ({ ok: false }))
     : null)));
   const read = again.map((q) => !!(q?.ok && q.rates.length));
   const second = checkOf({ ...scan, live: { ...scan.live, prices: { ...prices, nights: prices.nights.map((n, i) => (read[i] ? again[i] : n)) } } }, now);
-  return { check: { ...check, undercuts: second ? confirmed(check.undercuts, second.undercuts) : check.undercuts }, searches: again.reduce((n, q) => n + (q?.searches ?? 0), 0) };
+  return { check: { ...check, undercuts: second ? confirmed(check.undercuts, second.undercuts) : check.undercuts }, searches: again.reduce((n, q) => n + (q?.searches ?? 0), 0), plain: again.reduce((n, q) => n + (q?.by === 'serpapi' ? q.searches ?? 0 : 0), 0) };
 }
 
 /** Reads one hotel and keeps the check. Returns the check, or null when there was nothing to read. */
@@ -350,9 +352,9 @@ export async function checkHotel(s, target, { scan: scanWith = fullScan, quote =
   const scan = await scanWith({ hotel: target.hotel, city: target.city, state: target.state, pid: target.pid ?? '' }).catch(() => null);
   await finishScan(target, scan);
   const first = checkOf(scan, now);
-  const { check, searches: more } = first ? await recheck(target, scan, first, quote, now) : { check: null, searches: 0 };
+  const { check, searches: more, plain = 0 } = first ? await recheck(target, scan, first, quote, now) : { check: null, searches: 0 };
   const searches = spentSince(scan, since) + more;
-  const usd = searchesUsd(searches, plainIn(scan, since)) + readsUsd(scan, since);
+  const usd = searchesUsd(searches, plainIn(scan, since) + plain) + readsUsd(scan, since);
   await s.setJSON(`spend/${dayOf(now).slice(0, 7)}/${dayOf(now).slice(8)}-${randomId()}_${searches}_${Math.round(usd * 1000)}`, { hotel: target.key });
   if (check) await s.setJSON(`check/${target.key}/${dayOf(now)}`, check);
   const why = check ? '' : scan?.identity?.status === 'conflict' ? 'conflict' : scan?.refused || scan?.limited ? 'limited' : 'not-found';
@@ -432,7 +434,9 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
       if (Date.now() - started > deadlineMs) { out.paused = true; break; }
       if ((await spentIn(s, month)).usd + worst > settings.capUsd) out.capped = true;
       // When the plan can't be read, go ahead: the scan checks its own, smaller reserve before each search.
-      else if (((await searches()) ?? Infinity) < searchReserve() + MAX_SEARCHES_PER_CHECK) out.low = true;
+      // Beside Bright Data, SerpApi's small plan runs out first: a check's share of it, and three second looks.
+      else if (((await searches()) ?? Infinity) < searchReserve() + MAX_SEARCHES_PER_CHECK
+        || (beside()?.essential && ((await searches(beside())) ?? Infinity) < LISTS_RESERVE + beside().perScan + 3)) out.low = true;
       else {
         held = false;
         const got = await checkHotel(s, hotels.get(key), { scan, quote, now });

@@ -95,7 +95,8 @@ export async function brandSearch({ hotel, city, state, site }) {
     found: mine ? true : readable ? false : null,
     location: r.location,
     brandRank: mine ? mine.position : null,
-    hasKnowledgePanel: !!kg?.title,
+    // Only SerpApi's page is known to show a panel whenever there is one.
+    hasKnowledgePanel: kg?.title ? true : r.by === 'serpapi' ? false : null,
     panel: kg ? {
       title: kg.title ?? '', type: kg.type ?? '', rating: kg.rating ?? null, reviews: kg.review_count ?? kg.reviews ?? null,
       phone: kg.phone ?? '', address: kg.address ?? '', website: kg.website ?? '',

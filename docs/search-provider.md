@@ -69,7 +69,11 @@ That's about 40 credits a grade. SerpApi's 250 is the limit: about 55 to 70 new 
 When it's down to its last 8, no new hotel is started, and `LEADS_TO` gets an email.
 
 When Bright Data can't read a page, SerpApi is asked, so watch SerpApi's balance on the first grades. Not for Instagram,
-Facebook or the AI answer: those are tried again on the page's next call. A second look at a rate for Pro is SerpApi's.
+Facebook or the AI answer. Those and the reviews run as jobs: one call starts a job and waits 8 seconds, and the page's next
+call reads it, so it's paid for once. When Bright Data refuses everything (key, zone or credits), SerpApi isn't asked
+instead, since its month would be gone in a day, and `LEADS_TO` gets an email.
+
+Hotels with under 250 reviews have them read by SerpApi, one more search. A second look at a rate for Pro is SerpApi's.
 
 Leaving out ads, Tripadvisor and the second page moved no score on 8 saved scans of 6 hotels (3 of them had a Tripadvisor reading).
 
@@ -81,6 +85,6 @@ Leaving out ads, Tripadvisor and the second page moved no score on 8 saved scans
 - Which seller is the hotel's own. Bright Data doesn't say, so it's taken from SerpApi's first stay, or from the names.
 - That the hotel's own site shows in Google results. Until that's seen, a missing site is "not scored".
 - Where the map results sit in the answer (`organic` is assumed), and that they carry the place id.
-- That a `place_id:` address works for reviews, how long reviews, Instagram and Facebook take (22 seconds allowed), and the credits they use.
+- That a `place_id:` address works for reviews, how long reviews, Instagram, Facebook and the AI answer take, and that the limit of 20 reviews holds.
 - How it says the credits are used up.
 - Whether the profile is claimed isn't given, so that check is "not scored".

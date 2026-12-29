@@ -85,6 +85,8 @@ export async function socialProfiles({ instagram = '', facebook = '' }) {
   ]);
   return {
     ok: !!(ig?.ok || fb?.ok), checkedAt: new Date().toISOString(),
+    // One of the two is still being read (Bright Data): keep what's here, and ask again.
+    ...([ig, fb].some((x) => x?.error === 'working') ? { done: false } : {}),
     instagram: ig?.ok ? ig : null, facebook: fb?.ok ? fb : null,
     searches: (ig?.searches ?? 0) + (fb?.searches ?? 0),
   };
