@@ -59,7 +59,7 @@ Bright Data gives 5,000 free credits a month, SerpApi 250 searches. Neither cove
 |---|---|---|
 | The hotel's listing and first stay, hotels nearby, the town's hotel list | SerpApi | about 3 to 4 searches, up to 8 |
 | The other two stays, the comp set's own rates | Bright Data | up to 7 credits |
-| The hotel's name and its town on Google | Bright Data | up to 4 |
+| The hotel's name and its town on Google | Bright Data | up to 4, and one SerpApi search when the hotel's own site isn't shown |
 | Google profile, AI answer | Bright Data | 2 |
 | Instagram and Facebook, the comp set's Instagram | Bright Data | up to 7 |
 | Google reviews | Bright Data | about 20: each review is a credit |
@@ -77,14 +77,22 @@ Hotels with under 250 reviews have them read by SerpApi, one more search. A seco
 
 Leaving out ads, Tripadvisor and the second page moved no score on 8 saved scans of 6 hotels (3 of them had a Tripadvisor reading).
 
-**All of it is written from Bright Data's documentation. Check on real hotels before going live:**
+### Found on real answers (December 2026)
 
-- `price` on a two-night stay: read as the price of a night. If it's the stay's, weekend rates read double.
-- `price_with_tax` against `price`, next to SerpApi's figures for the same stay.
-- That SerpApi's listing id opens the same hotel in Bright Data's hotel address.
-- Which seller is the hotel's own. Bright Data doesn't say, so it's taken from SerpApi's first stay, or from the names.
-- That the hotel's own site shows in Google results. Until that's seen, a missing site is "not scored".
-- Where the map results sit in the answer (`organic` is assumed), and that they carry the place id.
-- That a `place_id:` address works for reviews, how long reviews, Instagram, Facebook and the AI answer take, and that the limit of 20 reviews holds.
-- How it says the credits are used up.
-- Whether the profile is claimed isn't given, so that check is "not scored".
+- **Rates match SerpApi's** to the dollar, seller by seller, on all three stays of the hotel compared. `price` is a
+  night's and `cost` the stay's. Amounts are `{ value, currency }`, not the plain numbers in the documentation.
+- SerpApi's listing id opens the same hotel. The page has the hotel's booking links but not its website, so the website
+  comes from SerpApi's listing, and a rival's from the hotel list.
+- A hotel page takes 4 to 12 seconds, a search 2 to 6, Maps about 20. They get 20, 20 and 24.
+- **Google sometimes serves it a poorer page**, without the hotel's own site: 3 of 8 searches for a hotel's name. Then
+  SerpApi is asked, so the brand search can cost one of its searches. The town searches aren't asked again: a hotel's
+  site there is credited and never missed.
+- Google blocks some searches. That's free, and the search is sent once more after 16 seconds, then SerpApi is asked.
+- Maps says `claimed: true`. A profile without that is checked with SerpApi, since an unclaimed one is a fault.
+- Reviews by `place_id:` work, at one credit each.
+
+### Still to see
+
+- How it marks a profile nobody claimed, and how it says the credits are used up.
+- Owners' replies to reviews: none came back for the hotel tried.
+- How long Facebook takes: it hadn't finished in one grade's five calls.

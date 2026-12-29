@@ -53,7 +53,7 @@ const adsOn = () => ADS_ON && !skips('ads');
 // five for the comp set's Instagram followings (read once a week for each hotel, whoever's comp set it is in) and two for Tripadvisor.
 const PER_SCAN = ADS_ON ? 32 : 30; // +1: the town-wide class search, when the neighbourhood holds no comp set. A bare Google listing can add three more; RESERVE covers those.
 const WEEK = 7 * DAY;
-const PRICES = 'price-scans-v17';
+const PRICES = 'price-scans-v18';
 // New hotels scanned per day before we stop spending and lean on the grading API alone.
 // Test deploys keep their own count (see blobs.mjs) and a higher cap, for QA runs.
 const dailyCap = () => (isProduction() ? Number(process.env.SCAN_DAILY_CAP || 20) : Number(process.env.SCAN_DAILY_CAP_TEST || 60));
@@ -113,12 +113,14 @@ export async function rivalRates(prices, target) {
   if (!checkIn || !top.length) return { ok: false, error: 'no-set', searches: 0 };
   const night = { kind: 'midweek', checkIn, checkOut: nextDay(checkIn) };
   const got = await Promise.all(top.map((h) => nightQuote({ token: h.token, hotel: h.name, state: target.state }, night, { ratesOnly: true }).catch(() => ({ ok: false, rates: [], searches: 0 }))));
+  // Bright Data gives a hotel's rates without its website. The list the hotel came from has it.
+  const siteOf = new Map((prices.area.hotels ?? []).map((h) => [h.token, h.link]));
   const hotels = top.map((h, i) => {
     const rates = got[i].ok ? got[i].rates : [];
     const own = rates.find((r) => r.official);
     const ota = rates.filter((r) => MAJORS.some((m) => String(r.source).toLowerCase().replace(/[^a-z]+/g, ' ').trim().startsWith(m))).sort((a, b) => a.rate - b.rate)[0];
     const pick = own ?? ota ?? null;
-    return { name: h.name, token: h.token, link: got[i].hotel?.link ?? '', rate: pick?.rate ?? null, basis: own ? 'direct' : ota ? 'ota' : null, source: pick?.source ?? '' };
+    return { name: h.name, token: h.token, link: got[i].hotel?.link || siteOf.get(h.token) || '', rate: pick?.rate ?? null, basis: own ? 'direct' : ota ? 'ota' : null, source: pick?.source ?? '' };
   });
   return { ok: hotels.some((h) => h.rate != null), done: true, fetchedAt: new Date().toISOString(), checkIn, currency: localeOf(target.state).currency, hotels, searches: got.reduce((n, q) => n + (q.searches ?? 0), 0) };
 }
@@ -234,10 +236,10 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   // Rates in two currencies can't sit in one table. A reading from before a country was read in its own money is dropped.
   const inMoney = (r) => (r?.currency ?? 'USD') === (prices?.currency ?? 'USD');
   const [rivals0, crawl, search0, ai, reviews, ads, gbp, ...market] = await Promise.all([
-    known && prices.area ? cached('rival-rates-v3', keys, { fresh: go, allowed: haveBudget, complete: inMoney }, () => rivalRates(prices, target)).catch(() => null) : null,
+    known && prices.area ? cached('rival-rates-v4', keys, { fresh: go, allowed: haveBudget, complete: inMoney }, () => rivalRates(prices, target)).catch(() => null) : null,
     // A flagged hotel's page is on its brand's website, which blocks readers like ours and which the hotel doesn't run: skip it.
     site && !flagged ? crawlFor(site, { fresh: go, about: target }).catch(() => null) : null,
-    known ? cached('brand-searches-v2', keys, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
+    known ? cached('brand-searches-v3', keys, { fresh: go, allowed: haveBudget }, () => brandSearch({ ...target, site })).catch(() => null) : null,
     known ? cached('ai-answers-v3', keys, { fresh: go, allowed: haveBudget }, () => aiAnswer({ ...target, hotelClass: prices.hotel?.hotelClass ?? null })).catch(() => null) : null,
     known && listing ? cached('review-reads-v3', keys, { fresh: go, allowed: haveBudget }, async () => recentReviews({ token: listing, pages: process.env.ANTHROPIC_API_KEY && !skips('more-reviews') ? 2 : 1, place: pid || (bright && (await profile)?.placeId) || '', total: prices.hotel?.reviews })).catch(() => null) : null,
     known && adsOn() ? cached('ad-reads-v2', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,

@@ -18,14 +18,14 @@ const ABROAD = /^(expedia|wotif|laterooms|agoda|trivago|kayak|momondo|skyscanner
 const home = (d) => (ABROAD.test(d) ? `${d.split('.')[0]}.com` : d);
 
 /** A Google search as someone in the hotel's own town would run it. Google's list of places lacks some small towns: those are searched from the country. */
-export async function placedSearch(q, { city, state }) {
+export async function placedSearch(q, { city, state }, hints) {
   const c = localeOf(state);
   // Abroad, Google's name for a town has a part an address leaves out ("Bath, England, United Kingdom"), so it's looked up.
   const named = c.code === 'US' ? '' : await placeNamed(city, c, c.regions[regionOf(state)]);
   const places = [named, ...searchPlaces({ city, state })].filter((x, i, all) => x && all.indexOf(x) === i);
   let r, location;
   for (location of places) {
-    r = await search({ engine: 'google', q, ...googleFor(state), google_domain: c.domain, location, num: '10' });
+    r = await search({ engine: 'google', q, ...googleFor(state), google_domain: c.domain, location, num: '10' }, { hints });
     if (r.ok || !/unsupported.*location/i.test(r.error)) break;
   }
   return { ...r, location };
@@ -70,7 +70,12 @@ export function alsoMine(s, url) {
 export async function brandSearch({ hotel, city, state, site }) {
   const siteHost = host(/^https?:/.test(site || '') ? site : `https://${site || ''}`);
   const query = [hotel, city].filter(Boolean).join(' ');
-  const r = await placedSearch(query, { city, state });
+  let r = await placedSearch(query, { city, state });
+  // Bright Data is sometimes served a poorer page, without the hotel's own site. SerpApi settles whether it's really missing.
+  if (r.ok && r.by === 'brightdata' && siteHost && !(r.data.organic_results ?? []).some((x) => ownerOf(realHost(x), siteHost) === 'you')) {
+    const sure = await placedSearch(query, { city, state }, { sure: true });
+    if (sure.ok) r = sure;
+  }
   if (!r.ok) return { ok: false, error: r.error, query, searches: 0 };
   const d = r.data;
   const row = (x, i) => ({
@@ -84,7 +89,7 @@ export async function brandSearch({ hotel, city, state, site }) {
   const results = (d.organic_results ?? []).slice(0, 10).map(row);
   const mine = results.find((x) => x.owner === 'you');
   // Fewer than five results we could attribute to a site means the page was mostly modules; don't call the hotel absent on that.
-  // Nor on another provider's page than SerpApi's: SearchApi's can lack a hotel's own site that Google does show, and Bright Data's isn't tested.
+  // Nor on another provider's page than SerpApi's: SearchApi's and Bright Data's can lack a hotel's own site that Google does show.
   const readable = r.by === 'serpapi' && results.filter((x) => x.domain).length >= 5;
   const kg = d.knowledge_graph ?? null;
   const ads = (d.ads ?? []).map(row);

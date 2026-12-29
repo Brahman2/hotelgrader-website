@@ -65,11 +65,12 @@ export function takeDown() { const was = down; down = ''; return was; }
  * answer (no key, plan used up), SearchApi does, and `by` lets the collector see that a missing site proves nothing.
  *
  * With Bright Data it's the other way round: it answers what it can, and SerpApi the rest and what it couldn't read.
- * `hints` are for Bright Data (see scanner/brightdata.mjs).
+ * `hints` are for Bright Data (see scanner/brightdata.mjs), except `sure`: SerpApi answers, to confirm what Bright Data didn't show.
  */
 export async function search(params, { timeout = 8500, hints } = {}) {
   const { id, key } = provider();
   if (id === 'brightdata') {
+    if (hints?.sure) return askBeside(params, timeout);
     const what = brightdata.plan(params, hints);
     const r = what && await askBright(what, key);
     // A profile it couldn't open is left for the next try. SerpApi's few searches are for what a grade can't do without.

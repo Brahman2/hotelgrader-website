@@ -153,7 +153,7 @@ const details = (d) => ({
 
 const listRow = (p) => ({
   name: p.name ?? '', token: p.property_token ?? '', type: p.type ?? '',
-  rate: money(p.rate_per_night), rating: p.overall_rating ?? null, reviews: p.reviews ?? null,
+  rate: money(p.rate_per_night), rating: p.overall_rating ?? null, reviews: p.reviews ?? null, link: p.link ?? '',
   hotelClass: p.extracted_hotel_class ?? null,
   lat: p.gps_coordinates?.latitude ?? null, lng: p.gps_coordinates?.longitude ?? null,
   amenities: Array.isArray(p.amenities) ? p.amenities.slice(0, 40) : [],

@@ -1,4 +1,5 @@
 process.env.BRIGHTDATA_WAIT_MS = '5';
+process.env.BRIGHTDATA_AGAIN_MS = '5';
 // Bright Data beside SerpApi. The answers follow Bright Data's documentation, with a made-up hotel; they aren't recorded calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,10 +50,14 @@ async function online({ env = ON, bright = () => ({}), serp = () => ({}), jobs =
 const target = { hotel: 'The Marlow Hotel', city: 'Portland', state: 'ME' };
 const night = { kind: 'midweek', nights: 1, checkIn: '2027-01-26', checkOut: '2027-01-27' };
 const address = '31 Halfmoon Row, Portland, ME 04101, United States';
+const usd = (value) => ({ value, currency: 'USD' });
+const cost = (before, all, nights = 1) => ({ price: usd(before), price_with_tax: usd(all), cost: usd(before * nights), cost_with_tax: usd(all * nights) });
+// As it answers: amounts with their currency, and a sponsored row whose cost has the tax in it already.
 const page = { overview: { title: 'The Marlow Hotel', address, phone: '+1 207-555-0142', coordinates: { latitude: 43.65, longitude: -70.25 } },
   prices: [
-    { title: 'Marlow Direct', link: 'https://www.google.com/travel/clk?pcurl=https%3A%2F%2Fthemarlow.example%2Fbook', price: 230, price_with_tax: 260, rooms: [{ title: 'King', price: 230, price_with_tax: 260, extensions: ['1 king bed', 'Free cancellation until Jan 24'] }] },
-    { title: 'Booking.com', link: 'https://www.google.com/aclk?x=1', price: 222, price_with_tax: 251, rooms: [{ title: 'King', price: 222, price_with_tax: 251, extensions: '1 king bed' }] }],
+    { title: 'Booking.com', link: 'https://www.google.com/aclk?x=1&adurl=', price: usd(222), cost: usd(251), price_with_tax: usd(251), rooms: [{ title: 'King', price: usd(222), price_with_tax: usd(251), extensions: '1 king bed' }] },
+    { title: 'Marlow Direct', link: 'https://www.google.com/travel/lodging/clk?pcurl=https%3A%2F%2Fengine.example%2Fbook', ...cost(230, 260), rooms: [{ title: 'King', price: usd(230), price_with_tax: usd(260), extensions: ['1 king bed Free cancellation until Jan 24'] }] },
+    { title: 'Booking.com', link: 'https://www.google.com/travel/lodging/clk?pcurl=https%3A%2F%2Fwww.booking.com%2Fx', ...cost(222, 251) }],
   reviews: { rating: 4.7, reviews_cnt: 812 } };
 const serpHotel = { name: 'The Marlow Hotel', property_token: 'T1', address, extracted_hotel_class: 4, overall_rating: 4.7, reviews: 812, amenities: ['Wi-Fi'], link: 'https://themarlow.example/', gps_coordinates: { latitude: 43.65, longitude: -70.25 },
   featured_prices: [{ source: 'Marlow Direct', official: true, rate_per_night: { extracted_lowest: 255 } }] };
@@ -67,11 +72,25 @@ test('it takes the setting, both Bright Data values and SerpApi’s key; otherwi
 
 test('rates by seller, for a hotel whose details aren’t needed', async () => {
   const { got, asked, spent, plain } = await online({ bright: () => page }, () => nightQuote({ ...target, token: 'T1' }, night, { ratesOnly: true }));
-  assert.deepEqual(got.rates.map((r) => [r.source, r.rate, r.beforeTax, r.total, r.official, r.sellerCancel, r.freeCancelBy, r.rooms.length]), [['Booking.com', 251, 222, null, false, null, '', 1], ['Marlow Direct', 260, 230, null, true, true, 'Jan 24', 1]]);
-  assert.deepEqual([got.hotel.token, got.hotel.link, got.hotel.reviews, got.by], ['T1', 'https://themarlow.example/book', 812, 'brightdata']);
+  assert.deepEqual(got.rates.map((r) => [r.source, r.rate, r.beforeTax, r.total, r.official, r.sellerCancel, r.freeCancelBy, r.rooms.length]), [['Booking.com', 251, 222, 251, false, null, '', 1], ['Marlow Direct', 260, 230, 260, true, true, 'Jan 24', 1]]);
+  assert.deepEqual([got.hotel.token, got.hotel.link, got.hotel.reviews, got.by], ['T1', '', 812, 'brightdata']);
   const p = asked[0].page;
   assert.deepEqual([asked[0].path, asked[0].zone, asked[0].auth, p.pathname, p.searchParams.get('brd_dates'), p.searchParams.get('brd_currency'), p.searchParams.get('brd_json')], ['/request', 'zone1', 'Bearer bd', '/travel/hotels/entity/T1/prices', '2027-01-26,2027-01-27', 'USD', '1']);
   assert.deepEqual([spent, plain], [1, 0]);
+  // Two nights: the rate is one night's, the total both.
+  const two = (await online({ bright: () => ({ ...page, prices: [{ title: 'Marlow Direct', ...cost(230, 260, 2) }] }) }, () => nightQuote({ ...target, token: 'T1' }, { ...night, nights: 2, checkOut: '2027-01-28' }, { ratesOnly: true }))).got.rates[0];
+  assert.deepEqual([two.rate, two.beforeTax, two.total, two.totalBeforeTax], [260, 230, 520, 460]);
+  // Sellers whose prices can't be read are a changed page, so SerpApi is asked.
+  const odd = await online({ bright: () => ({ ...page, prices: [{ title: 'Booking.com', price: { text: '?' } }] }), serp: () => serpHotel }, () => nightQuote({ ...target, token: 'T1' }, night, { ratesOnly: true }));
+  assert.deepEqual([odd.got.by, odd.got.rates.length], ['serpapi', 1]);
+});
+
+test('a search Google blocked is sent once more before SerpApi is asked', async () => {
+  for (const [works, want] of [[true, ['bright', 'bright']], [false, ['bright', 'bright', 'serp']]]) {
+    let n = 0;
+    const { got, asked } = await online({ bright: () => (n++ && works ? { organic: [{ rank: 1, title: 'x', link: 'https://x.example/' }] } : { status: 502, text: 'captcha' }), serp: () => ({ organic_results: [] }) }, () => search({ engine: 'google', q: 'hotels in Portland' }));
+    assert.deepEqual([got.ok, asked.map((q) => q.to)], [true, want]);
+  }
 });
 
 test('a second look at a rate, and any stay that needs the hotel’s details, are SerpApi’s', async () => {
@@ -148,7 +167,7 @@ test('who sells the room is told from the name, and a town in it proves nothing'
   for (const [seller, title, want] of [['Hilton.com', 'Hilton Savannah Desoto', true], ['Marriott', 'Courtyard by Marriott Savannah', true], ['Savannah Hotels', 'Hampton Inn Savannah', false], ['Hotels.com', 'Hotel Emma', false], ['Booking.com', 'Hotel Emma', false], ['Hotel Emma', 'Hotel Emma', true], ['Super.com', 'Super 8 by Wyndham Savannah', false], ['Trip.com', 'Road Trip Inn', false]]) assert.equal(sellsItself(seller, hotel(title)), want, seller);
 });
 
-test('the brand search is run from the town, and a missing site is never held against the hotel', async () => {
+test('the brand search is run from the town, and SerpApi settles whether the hotel’s own site is missing', async () => {
   const web = (first) => ({ organic: [first, 'booking.com', 'expedia.com', 'yelp.com', 'facebook.com', 'youtube.com'].filter(Boolean).map((d, i) => ({ rank: i + 1, title: d, link: `https://${d}/x`, description: 's' })),
     top_ads: [{ title: 'Expedia', link: 'https://www.expedia.com/x' }], knowledge: { name: 'The Marlow Hotel', rating: 4.7 }, people_also_ask: [{ question: 'Is it nice?' }], snack_pack: [{ name: 'The Marlow Hotel', rating: 4.7, reviews_cnt: 812 }] });
   const run = () => brandSearch({ ...target, site: 'https://themarlow.example/' });
@@ -156,28 +175,36 @@ test('the brand search is run from the town, and a missing site is never held ag
   assert.deepEqual([got.brandRank, got.adsByOthers, got.hasKnowledgePanel, got.localPack.length, got.questions.length, got.by], [1, 1, true, 1, 1, 'brightdata']);
   assert.equal(asked[0].page.searchParams.get('uule'), uule('Portland,Maine,United States'));
   assert.equal(uule('New York, New York, United States'), 'w+CAIQICIfTmV3IFlvcmssTmV3IFlvcmssVW5pdGVkIFN0YXRlcw==');
-  const bare = (await online({ bright: () => ({ ...web(), knowledge: undefined }) }, run)).got;
-  assert.deepEqual([bare.found, bare.hasKnowledgePanel], [null, null]);
+  assert.deepEqual(asked.map((q) => q.to), ['bright']);
+  const poor = () => ({ ...web(), knowledge: undefined });
+  const seen = await online({ bright: poor, serp: () => ({ organic_results: [{ position: 1, link: 'https://themarlow.example/' }] }) }, run);
+  assert.deepEqual([seen.got.brandRank, seen.got.by, seen.asked.map((q) => q.to), seen.spent, seen.plain], [1, 'serpapi', ['bright', 'serp'], 2, 1]);
+  // SerpApi can't say either: not known, and never held against the hotel.
+  const bare = (await online({ bright: poor, serp: () => ({ status: 500, body: {} }) }, run)).got;
+  assert.deepEqual([bare.found, bare.hasKnowledgePanel, bare.by], [null, null, 'brightdata']);
 });
 
-test('a Google profile is the place that was picked, and whether it’s claimed isn’t known', async () => {
-  const spot = { title: 'The Marlow Hotel', map_id_encoded: 'ChIJ1', address, phone: '1', link: 'https://themarlow.example/', latitude: 43.65, longitude: -70.25, rating: 4.7, reviews_cnt: 812 };
+test('a Google profile is the place that was picked, and one not marked as claimed is checked with SerpApi', async () => {
+  const spot = { title: 'The Marlow Hotel', map_id_encoded: 'ChIJ1', address, phone: '1', link: 'https://themarlow.example/', latitude: 43.65, longitude: -70.25, rating: 4.7, reviews_cnt: 812, claimed: true };
   for (const pid of ['ChIJ1', '']) {
     const { got } = await online({ bright: () => ({ organic: [{ ...spot, title: 'The Marlow Hotel Annex', map_id_encoded: 'ChIJ2' }, spot].slice(pid ? 0 : 1) }) }, () => googleProfile({ ...target, pid }));
-    assert.deepEqual([got.found, got.placeId, got.unclaimed, got.website, got.lat], [true, 'ChIJ1', null, 'https://themarlow.example/', 43.65]);
+    assert.deepEqual([got.found, got.placeId, got.unclaimed, got.website, got.lat], [true, 'ChIJ1', false, 'https://themarlow.example/', 43.65]);
   }
   // The picked place isn't among them: SerpApi opens it by its id.
   const { got, asked } = await online({ bright: () => ({ organic: [spot] }), serp: () => ({ place_results: { title: 'The Marlow Hotel', place_id: 'ChIJ9' } }) }, () => googleProfile({ ...target, pid: 'ChIJ9' }));
   assert.deepEqual([got.placeId, got.unclaimed, asked.at(-1).place_id], ['ChIJ9', false, 'ChIJ9']);
+  const open = await online({ bright: () => ({ organic: [{ ...spot, claimed: false }] }), serp: () => ({ place_results: { title: 'The Marlow Hotel', place_id: 'ChIJ1', unclaimed_listing: true } }) }, () => googleProfile(target));
+  assert.deepEqual([open.got.unclaimed, open.asked.map((q) => q.to)], [true, ['bright', 'serp']]);
 });
 
 test('reviews: about 20 credits a hotel, newest first, with replies, and SerpApi when there are too few', async () => {
   assert.deepEqual([reviewDays(100), reviewDays(812), reviewDays(5000), reviewDays(60000), reviewDays(null)], [60, 60, 10, 3, 33]);
   const ago = (d) => new Date(Date.now() - d * 864e5).toISOString();
-  const rows = [9, 2, 5, 30, 14].map((d) => ({ review_rating: 4, review: `r${d}`, review_date: ago(d), response_of_owner: d === 2 ? 'Thanks' : null }));
+  const rows = [9, 2, 5, 30, 14].map((d) => ({ review_rating: 4, review: `r${d}<br>x`, review_date: ago(d), response_of_owner: d === 2 ? 'Thanks' : null }));
   const run = () => recentReviews({ token: 'T1', place: 'ChIJ1', total: 5000 });
   const { got, asked, spent } = await online({ bright: () => ({ body: rows }) }, run);
   assert.deepEqual([got.reviews.map((r) => r.days), got.replied, got.searches, spent, asked[0].most], [[2, 5, 9, 14, 30], 1, 5, 5, '20']);
+  assert.equal(got.reviews[0].text, 'r2 x');
   // A hotel with few reviews goes straight to SerpApi.
   assert.deepEqual((await online({ serp: () => ({ reviews: [{ rating: 5, date: '3 days ago', snippet: 'x' }] }) }, () => recentReviews({ token: 'T1', place: 'ChIJ1', total: 90 }))).asked.map((q) => q.to), ['serp']);
   assert.deepEqual(asked[0].input, { url: 'https://www.google.com/maps/place/?q=place_id:ChIJ1', days_limit: 10 });

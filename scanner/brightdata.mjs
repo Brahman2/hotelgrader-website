@@ -4,15 +4,20 @@
 // turns a question asked in SerpApi's words into Bright Data's, and the answer back. It can't list the hotels in an
 // area, and its hotel page has rates but no star class, amenities or photos, so SerpApi keeps those.
 //
-// Written from Bright Data's documentation (December 2026), not from recorded answers. docs/search-provider.md lists
-// what to check on real hotels.
+// The Google pages were checked against real answers in December 2026, next to SerpApi's for the same hotel.
+// docs/search-provider.md says what was found, and what still follows only the documentation.
 
 import { createHash } from 'node:crypto';
 
 const API = 'https://api.brightdata.com';
 const NO_RESULTS = 'Google hasn\'t returned any results for this query.';
-/** In milliseconds: how long a Google page gets, how long one call waits for a scraper, and how often it looks. */
-const PAGE_MS = 10000, SCRAPE_MS = Number(process.env.BRIGHTDATA_WAIT_MS || 8000), POLL_MS = Math.min(1500, SCRAPE_MS);
+/**
+ * In milliseconds: how long a Google page gets (most take 2 to 12 seconds, Maps about 20), how long starting a scraper
+ * gets, how long one call waits for it, and how often it looks.
+ */
+const PAGE_MS = 20000, MAPS_MS = 24000, START_MS = 10000, SCRAPE_MS = Number(process.env.BRIGHTDATA_WAIT_MS || 8000), POLL_MS = Math.min(1500, SCRAPE_MS);
+// A search Google blocks isn't charged, and can't be sent again for 15 seconds.
+const AGAIN_MS = Number(process.env.BRIGHTDATA_AGAIN_MS || 16000), SOON_MS = 5000;
 const DAY = 864e5;
 
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -56,11 +61,14 @@ export function sellsItself(seller, { title, address }) {
   return own.length > 0 && own.every((w) => name.has(w));
 }
 
-// Read as the price of a night, as Google shows it. The stay's total isn't given, so it's left out.
-const nightly = (p) => {
-  const all = num(p.price_with_tax) ?? num(p.price), before = num(p.price);
-  return all > 0 ? put({ extracted_lowest: all, extracted_before_taxes_fees: before < all ? before : undefined }) : undefined;
-};
+/** An amount: a number, or { value, currency }. */
+const amount = (x) => num(x?.value ?? x);
+const priced = (all, before) => (all > 0 ? put({ extracted_lowest: all, extracted_before_taxes_fees: before < all ? before : undefined }) : undefined);
+/** `price` is a night's, `cost` the stay's. Sponsored rows give a `cost` that already has the tax in it, and no `cost_with_tax`. */
+const rates = (p) => put({
+  rate_per_night: priced(amount(p.price_with_tax) ?? amount(p.price), amount(p.price)),
+  total_rate: priced(amount(p.cost_with_tax), amount(p.cost)),
+});
 const cancel = (list_) => {
   const said = [list_].flat().map(String).join(' ').match(/free cancellation(?: until ([A-Z][a-z]{2} \d{1,2}))?/i);
   return said ? put({ free_cancellation: true, free_cancellation_until_date: said[1] }) : {};
@@ -69,17 +77,23 @@ const cancel = (list_) => {
 function hotelPage(d, q) {
   const o = d.overview;
   if (!o?.title) return null;
-  const prices = list(d.prices).filter((p) => p?.title).map((p) => {
+  const sellers = list(d.prices).filter((p) => p?.title);
+  const prices = sellers.map((p) => {
     const rooms = list(p.rooms).filter((r) => r?.title);
     // The rate shown is its cheapest room's, so that room's terms are the rate's.
-    const shown = rooms.find((r) => num(r.price) === num(p.price));
+    const shown = rooms.find((r) => amount(r.price) === amount(p.price));
     return put({
-      source: p.title, link: realLink(p.link), official: sellsItself(p.title, o), rate_per_night: nightly(p), ...cancel(shown?.extensions ?? p.extensions ?? ''),
-      rooms: rooms.map((r) => put({ name: r.title, rate_per_night: nightly(r), rates: [cancel(r.extensions ?? '')] })),
+      source: p.title, link: realLink(p.link), official: sellsItself(p.title, o), ...rates(p), ...cancel(shown?.extensions ?? p.extensions ?? ''),
+      rooms: rooms.map((r) => put({ name: r.title, ...rates(r), rates: [cancel(r.extensions ?? '')] })),
     });
   });
+  // A seller can be listed twice, sponsored and not. The row that has the stay's total goes first, and is the one kept.
+  prices.sort((a, b) => !!b.total_rate - !!a.total_rate);
+  // Sellers with no price we can read: the page has changed. That isn't a hotel with no rates.
+  if (sellers.length && !prices.some((p) => p.rate_per_night)) return undefined;
+  // The hotel's website isn't on the page, only its booking links, which often lead to a booking engine's address.
   return put({
-    name: o.title, property_token: q.property_token, address: o.address, phone: o.phone, link: prices.find((p) => p.official)?.link,
+    name: o.title, property_token: q.property_token, address: o.address, phone: o.phone,
     gps_coordinates: o.coordinates, overall_rating: num(d.reviews?.rating), reviews: num(d.reviews?.reviews_cnt), prices,
   });
 }
@@ -97,11 +111,10 @@ function webPage(d) {
   });
 }
 
-/** Bright Data doesn't say whether a profile is claimed, so `unclaimed_listing` is null: not known. */
-const place = (p) => ({ ...put({
+const place = (p) => put({
   title: p.title, place_id: p.map_id_encoded, address: p.address, phone: p.phone, website: p.link, type: [p.category].flat().map((c) => c?.title ?? c)[0],
   gps_coordinates: p.latitude != null ? { latitude: p.latitude, longitude: p.longitude } : undefined, rating: num(p.rating), reviews: num(p.reviews_cnt),
-}), unclaimed_listing: null });
+});
 
 /**
  * How far back to read a hotel's reviews for about 20 of them. Each costs a credit, so a busy hotel gets days and a quiet
@@ -112,7 +125,7 @@ const QUIET = 250;
 export const reviewDays = (total) => Math.min(60, Math.max(3, Math.round((20 * 2500) / Math.max(1, total || 1500))));
 const reviewRow = (r) => {
   const days = Math.max(0, Math.round((Date.now() - Date.parse(r.review_date)) / DAY));
-  return put({ source: 'Google', rating: num(r.review_rating), best_rating: 5, date: Number.isNaN(days) ? undefined : days < 1 ? 'today' : `${days} days ago`, days, snippet: r.review, response: r.response_of_owner ? { snippet: r.response_of_owner, date: r.response_date } : undefined });
+  return put({ source: 'Google', rating: num(r.review_rating), best_rating: 5, date: Number.isNaN(days) ? undefined : days < 1 ? 'today' : `${days} days ago`, days, snippet: String(r.review ?? '').replace(/<[^>]{1,40}>/g, ' '), response: r.response_of_owner ? { snippet: r.response_of_owner, date: r.response_date } : undefined });
 };
 
 /**
@@ -121,20 +134,21 @@ const reviewRow = (r) => {
  */
 const ENGINES = {
   google_hotels: (q, { ratesOnly }) => (ratesOnly && q.property_token && !q.no_cache ? {
-    page: googlePage(`/travel/hotels/entity/${encodeURIComponent(q.property_token)}/prices`, q, { brd_dates: `${q.check_in_date},${q.check_out_date}`, brd_occupancy: q.adults, brd_currency: q.currency }),
+    page: googlePage(`/travel/hotels/entity/${encodeURIComponent(q.property_token)}/prices`, q, { brd_dates: `${q.check_in_date},${q.check_out_date}`, brd_currency: q.currency }),
     read: (d) => hotelPage(d, q),
   } : null),
-  google: (q) => ({ page: googlePage('/search', q, { q: q.q, uule: q.location ? uule(q.location) : undefined }), read: webPage }),
+  google: (q) => ({ page: googlePage('/search', q, { q: q.q, uule: q.location ? uule(q.location) : undefined }), again: true, read: webPage }),
   google_maps: (q, { name, isIt }) => {
     const asked = q.q ?? name;
     if (!asked) return null;
     const at = q.ll ? `/${q.ll}` : '';
-    return { page: googlePage(`/maps/search/${encodeURIComponent(asked)}${at}`, q), read: (d) => {
-      const found = list(d.organic).map(place);
-      // None of them is the hotel: SerpApi may know better.
-      if (!q.place_id) return !found.length || (isIt && !found.some((p) => isIt(p.title))) ? undefined : { local_results: found };
-      const hit = found.find((p) => p.place_id === q.place_id);
-      return hit ? { place_results: hit } : undefined;
+    return { page: googlePage(`/maps/search/${encodeURIComponent(asked)}${at}`, q), ms: MAPS_MS, read: (d) => {
+      const found = list(d.organic).map((p) => ({ ...place(p), claimed: p.claimed === true }));
+      if (!q.place_id && !isIt) return found.length ? { local_results: found } : undefined;
+      const hit = found.find((p) => (q.place_id ? p.place_id === q.place_id : isIt(p.title)));
+      // SerpApi is asked when none of them is the hotel, and when its profile isn't marked as claimed: that's a fault in
+      // the report, and we haven't yet seen how Bright Data marks one that nobody claimed.
+      return !hit?.claimed ? undefined : q.place_id ? { place_results: hit } : { local_results: found };
     } };
   },
   google_ai_mode: (q) => ({
@@ -194,7 +208,7 @@ async function scrape(what, key) {
   if (job?.failed) return fail(job.failed);
   if (!job) {
     const cap = what.most ? `&limit_per_input=${what.most}&limit_multiple_results=${what.most}` : '';
-    const res = await post(`/datasets/v3/trigger?dataset_id=${what.scrape}&format=json&include_errors=true${cap}`, key, { input: [what.input], ...(what.most ? { limit_per_input: what.most } : {}) }, PAGE_MS);
+    const res = await post(`/datasets/v3/trigger?dataset_id=${what.scrape}&format=json&include_errors=true${cap}`, key, { input: [what.input], ...(what.most ? { limit_per_input: what.most } : {}) }, START_MS);
     const text = await res.text();
     if (!res.ok) return refusal(res.status, text);
     let id;
@@ -228,8 +242,14 @@ async function scrape(what, key) {
  */
 export async function ask(what, { key, zone }) {
   if (what.scrape) return scrape(what, key);
-  const res = await post('/request', key, { zone, url: what.page, format: 'raw' }, PAGE_MS);
-  const text = await res.text();
+  const open = () => post('/request', key, { zone, url: what.page, format: 'raw' }, what.ms ?? PAGE_MS);
+  const started = Date.now();
+  let res = await open(), text = await res.text();
+  // Blocked quickly, there's time for one more try, which saves one of SerpApi's searches.
+  if (what.again && (res.status === 502 || res.status === 429) && Date.now() - started < SOON_MS) {
+    await pause(AGAIN_MS);
+    res = await open(); text = await res.text();
+  }
   if (!res.ok) return refusal(res.status, text);
   let d;
   try { d = JSON.parse(text); } catch { return fail('unreadable'); }

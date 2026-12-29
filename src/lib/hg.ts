@@ -170,7 +170,8 @@ export async function fetchScan(hotel: string, city: string, state: string, sign
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hotel, city, state, ...(pid ? { pid } : {}) }),
-        signal: stopAfter(25000, signal),
+        // The slowest call opens a Google Maps page through Bright Data, which can take 24 seconds.
+        signal: stopAfter(45000, signal),
       });
       if (!res.ok) return last;
       const scan = ((await res.json())?.scan ?? null) as OwnScan | null;
