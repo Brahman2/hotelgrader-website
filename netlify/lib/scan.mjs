@@ -136,6 +136,7 @@ async function peerReads(rivals, opts) {
  * Everything our own collectors know about one hotel.
  * Returns { key, identity, base, crawl, live: { prices, rivals, search, ai, market, ... }, pending, limited, refused }.
  * `base` is an empty scan in the grading API's shape, so the assessment can run on our evidence alone.
+ * `working` is there when Bright Data is still reading something: asking again then costs nothing.
  * `refused` is why a search was turned down in this call: 'monthly' (the plan is nearly out), 'daily' (today's
  * new-hotel cap) or ''. `limited` is the same reason when it left us without the hotel's prices, the reading that
  * finds the hotel in the first place, so the page can say so.
@@ -284,7 +285,8 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   // that didn't answer, is tried again on every call and would hold them up, and cost, each time.
   const quickNext = !missing && !(crawl && !crawl.ok && !crawl.elsewhere);
   // Asking again can't help once we've stopped spending.
-  const unfinished = takeWorking() || (hold && go && !social && !!(handles.instagram || handles.facebook));
+  const working = takeWorking();
+  const unfinished = working || (hold && go && !social && !!(handles.instagram || handles.facebook));
   const pending = fresh && !refused && !down && (unfinished || prices?.done === false || (slow && missing) || (go && late && waiting && quickNext));
 
   // Page speed is read from cache only: the run is too slow for this call (see /api/speed).
@@ -311,5 +313,5 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     hotelName: target.hotel, city: target.city, state: target.state, categories: {},
     _meta: { ownScan: true, generatedAt: prices?.fetchedAt ?? crawl?.fetchedAt ?? new Date().toISOString() },
   } : null;
-  return { key, identity, base, crawl, live: { prices, rivals: rivals?.ok ? rivals : null, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, look, social: social?.ok ? social : null, peers, tripadvisor: tripadvisor?.ok ? tripadvisor : null, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, limited: prices?.ok ? '' : refused, refused };
+  return { key, identity, base, crawl, live: { prices, rivals: rivals?.ok ? rivals : null, search, ai, market: read.length ? { asked: asks, readings: read } : null, speed, reviews, themes, look, social: social?.ok ? social : null, peers, tripadvisor: tripadvisor?.ok ? tripadvisor : null, ads: ads?.ok ? ads : null, gbp: gbp?.ok ? gbp : null }, pending, ...(working ? { working } : {}), limited: prices?.ok ? '' : refused, refused };
 }

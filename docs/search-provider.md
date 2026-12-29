@@ -89,10 +89,10 @@ Leaving out ads, Tripadvisor and the second page moved no score on 8 saved scans
   site there is credited and never missed.
 - Google blocks some searches. That's free, and the search is sent once more after 16 seconds, then SerpApi is asked.
 - Maps says `claimed: true`. A profile without that is checked with SerpApi, since an unclaimed one is a fault.
-- Reviews by `place_id:` work, at one credit each.
+- Reviews by `place_id:` work, at one credit each, newest first, and the limit of 20 holds. They can take over a minute,
+  so the page asks up to 9 times while Bright Data says it's still working. Facebook too.
+- Two hotels graded: 91 against SerpApi's 92, and 85 against 88 before reviews were read further back.
 
 ### Still to see
 
 - How it marks a profile nobody claimed, and how it says the credits are used up.
-- Owners' replies to reviews: none came back for the hotel tried.
-- How long Facebook takes: it hadn't finished in one grade's five calls.
