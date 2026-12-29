@@ -5,7 +5,7 @@
 // What it can't see: whether two sites are selling the same room, and fees a
 // site adds after the first price. The report says so wherever a gap is shown.
 
-import { search } from './serpapi.mjs';
+import { provider, search } from './serpapi.mjs';
 import { pickSet } from '../shared/compset.mjs';
 import { googleFor, isHoliday, localeOf, placeOf, withCountry } from '../shared/locale.mjs';
 
@@ -168,17 +168,21 @@ const common = (state) => ({ engine: 'google_hotels', adults: '2', currency: loc
 export async function nightQuote({ token, hotel, city, state, noCache = false }, night) {
   const params = { ...common(state), ...(noCache ? { no_cache: 'true' } : {}), check_in_date: night.checkIn, check_out_date: night.checkOut };
   let r = await search(token ? { ...params, property_token: token } : { ...params, q: [hotel, city, state].filter(Boolean).join(', ') });
-  let searches = r.ok ? 1 : 0;
+  let searches = r.ok ? 1 : 0, listed = null;
   // A name search can come back as a list. Take the closest name and read its details.
   if (r.ok && !r.data.property_token && Array.isArray(r.data.properties)) {
     const want = norm(hotel);
-    const pick = r.data.properties.find((p) => norm(p.name) === want) ?? r.data.properties.find((p) => norm(p.name).includes(want) || want.includes(norm(p.name)));
+    const pick = r.data.properties.find((p) => norm(p.name) === want) ?? r.data.properties.find((p) => norm(p.name).includes(want) || want.includes(norm(p.name)))
+      // SearchApi always answers a name with a list, so this is where Google's own match would have been taken.
+      ?? (provider().id === 'searchapi' ? r.data.properties.find((p) => sameHotel(p.name, hotel)) : undefined);
     if (!pick?.property_token) return { ...night, ok: false, error: 'not-found', rates: [], searches };
     r = await search({ ...params, property_token: pick.property_token });
     searches += r.ok ? 1 : 0;
+    listed = pick;
   }
   if (!r.ok) return { ...night, ok: false, error: r.error, rates: [], searches };
-  const d = r.data;
+  // SearchApi can leave a hotel's amenities off its own page and still give them in the list.
+  const d = provider().id === 'searchapi' && !r.data.amenities?.length && listed?.amenities ? { ...r.data, amenities: listed.amenities } : r.data;
   return { ...night, ok: true, error: '', hotel: details(d), rates: rateRows(d), rooms: rooms(d), searches };
 }
 

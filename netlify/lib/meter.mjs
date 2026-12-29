@@ -11,7 +11,7 @@
 // The second kind is named after the hotel, so the page asking five times, or a second visitor, writes the same
 // key again and the hotel still counts once a day. Days are UTC. No personal data is stored.
 
-import { takeSearches } from '../../scanner/serpapi.mjs';
+import { PLAIN_PER_SCAN, beside, provider, takePlain, takeSearches } from '../../scanner/serpapi.mjs';
 import { blobStore } from './blobs.mjs';
 import { dayOf, randomId } from './keys.mjs';
 
@@ -21,13 +21,14 @@ const open = () => blobStore({ name: STORE, consistency: 'strong' });
 /**
  * What is counted. The first five count hotels, once each a day: started (we began spending on it), completed (it got
  * a grade), limited (turned away because the plan or the daily cap was used up), failed (no grade), conflicts (two
- * different properties behind one name). The rest count every one.
+ * different properties behind one name). The rest count every one. `plainSearches` are the
+ * ones among `searches` that SerpApi answered beside SearchApi, at its own price.
  */
-export const COUNTERS = ['started', 'completed', 'limited', 'failed', 'conflicts', 'searches', 'photoReads', 'themeReads', 'emails'];
+export const COUNTERS = ['started', 'completed', 'limited', 'failed', 'conflicts', 'searches', 'plainSearches', 'photoReads', 'themeReads', 'emails'];
 
-// What one of each costs us, in dollars. The two model reads are estimates. Each can be set in Netlify.
+// What one of each costs us, in dollars. A search costs what its provider charges. The two model reads are estimates. Each can be set in Netlify.
 const UNIT_COSTS = {
-  searches: { env: 'COST_PER_SEARCH', usd: 0.015 },
+  searches: { env: 'COST_PER_SEARCH', get usd() { return provider().usdPerSearch; } },
   photoReads: { env: 'COST_PER_PHOTO_READ', usd: 0.08 },
   themeReads: { env: 'COST_PER_THEMES_READ', usd: 0.01 },
 };
@@ -39,6 +40,25 @@ export function unitCosts() {
     return [name, set && Number.isFinite(v) && v >= 0 ? v : c.usd];
   }));
 }
+
+/** What a plain Google search costs, when SerpApi answers those beside SearchApi. Null when every search costs the same. */
+export function plainCost() {
+  const other = beside();
+  if (!other) return null;
+  const set = process.env.COST_PER_PLAIN_SEARCH;
+  const v = Number(set);
+  return set && Number.isFinite(v) && v >= 0 ? v : other.usdPerSearch;
+}
+/** What `n` searches cost, `plain` of them answered by SerpApi beside SearchApi. */
+export function searchesUsd(n, plain = 0) {
+  const each = unitCosts().searches, p = Math.min(plain, n);
+  return (n - p) * each + p * (plainCost() ?? each);
+}
+/** How many of a scan's new searches SerpApi answered beside SearchApi. */
+export const plainIn = (scan, sinceIso) => [scan?.live?.search, ...(scan?.live?.market?.readings ?? [])]
+  .filter((r) => r?.by === 'serpapi' && (r.checkedAt ?? '') >= sinceIso).reduce((n, r) => n + (r.searches ?? 0), 0);
+/** The most the searches of one full reading can cost. */
+export const worstSearchesUsd = (n) => Math.max(searchesUsd(n), searchesUsd(n, PLAIN_PER_SCAN));
 
 // ---------- counting ----------
 
@@ -59,6 +79,7 @@ export function countOnce(name, id, day = dayOf()) { once.push({ name, id, day }
 /** Write what has been counted since the last flush. Best effort: anything that couldn't be written waits for the next one. */
 export async function flush({ store, now = new Date() } = {}) {
   count('searches', takeSearches());
+  count('plainSearches', takePlain());
   const counts = buffer;
   const events = once;
   buffer = {};
@@ -99,7 +120,8 @@ const round = (n) => Math.round(n * 10000) / 10000;
 
 /** Adds the cost, and the cost per completed grade: null when nothing was completed, never a division by zero. */
 function costed(counts, unit) {
-  const usd = Object.entries(unit).reduce((n, [name, each]) => n + counts[name] * each, 0);
+  const reads = Object.entries(unit).reduce((n, [name, each]) => n + (name === 'searches' ? 0 : counts[name] * each), 0);
+  const usd = reads + searchesUsd(counts.searches, counts.plainSearches);
   return { ...counts, usd: round(usd), perGrade: counts.completed > 0 ? round(usd / counts.completed) : null };
 }
 
@@ -126,5 +148,5 @@ export async function usage(days = 14, { store, now = new Date() } = {}) {
   const list = Array.from({ length: days }, (_, i) => dayOf(new Date(now.getTime() - i * 864e5)));
   const sums = await Promise.all(list.map(async (day) => sumKeys(s ? (await s.list({ prefix: `${day}/` })).blobs.map((b) => b.key) : [])));
   const total = Object.fromEntries(COUNTERS.map((n) => [n, sums.reduce((t, d) => t + d[n], 0)]));
-  return { days: list.map((day, i) => ({ day, ...costed(sums[i], unit) })), total: costed(total, unit), unit };
+  return { days: list.map((day, i) => ({ day, ...costed(sums[i], unit) })), total: costed(total, unit), unit, plainCost: plainCost() };
 }

@@ -1,14 +1,16 @@
-// Search budget alerts. Every scan spends SerpAPI searches, and when the plan runs low the site
+// Search budget alerts. Every scan spends searches, and when the plan runs low the site
 // quietly stops reading prices, search and reviews for new hotels. This emails the team before
 // that happens (the daily check) and the moment it does (a scan hitting the limit), at most once
 // a day per level.
 
-import { searchesLeft } from '../../scanner/serpapi.mjs';
+import { PLAIN_PER_SCAN, beside, provider, searchesLeft } from '../../scanner/serpapi.mjs';
 import { sendMail } from './verify.mjs';
 import { blobStore } from './blobs.mjs';
 
 /** Below this many searches left, the daily check emails a warning. */
 export const LOW_SEARCHES = Number(process.env.SERPAPI_ALERT_AT || 500);
+/** The same for SerpApi when it only answers the plain Google searches beside SearchApi: about 15 more grades. */
+export const LOW_PLAIN = 60;
 
 async function alerts() {
   try { return blobStore({ name: 'alerts', consistency: 'strong' }); } catch { return null; }
@@ -16,21 +18,43 @@ async function alerts() {
 
 /** Email the team about the search budget, once a day per level ('low' or 'out'). Returns true if sent. */
 export async function budgetAlert(level, left) {
+  const { id, name, dashboard, extraSearches } = provider();
+  const most = 32 + extraSearches;
+  const n = left == null ? 'an unknown number of' : left.toLocaleString('en-US');
+  const out = level === 'out';
+  return tell({
+    key: `${id}-${level}-${new Date().toISOString().slice(0, 10)}`, dashboard,
+    subject: out ? `hotelgrader: scans are blocked, ${name} is out of searches` : `hotelgrader: ${n} ${name} searches left`,
+    said: out
+      ? `A scan just hit the search limit. ${n} searches are left on the ${name} plan, which is below the reserve, so new hotel scans come back without prices, search results or reviews until the plan is upgraded or resets.`
+      : `${n} searches are left on the ${name} plan this month. A new hotel uses up to ${most}, so that's about ${left == null ? '?' : Math.floor(left / most)} more scans.`,
+  });
+}
+
+/**
+ * The same for SerpApi beside SearchApi. Running out doesn't stop a grade, but where the hotel's own site ranks can go
+ * unscored, and nobody would notice. Once a month per level, because a free plan can sit at zero for weeks.
+ */
+export async function plainAlert(level, left) {
+  const other = beside();
+  if (!other) return false;
+  const out = level === 'out';
+  return tell({
+    key: `${other.id}-beside-${level}-${new Date().toISOString().slice(0, 7)}`, dashboard: other.dashboard,
+    subject: out ? `hotelgrader: ${other.name} is out of searches, Google rankings may go unscored` : `hotelgrader: ${left} ${other.name} searches left`,
+    said: out
+      ? `${other.name} answers the plain Google searches, and its plan is used up. Grades still run on ${provider().name}, but where a hotel's own site ranks on Google may go unscored until the plan is upgraded or resets.`
+      : `${left} searches are left on the ${other.name} plan this month. It answers the plain Google searches, up to ${PLAIN_PER_SCAN} a grade, so that's about ${Math.floor(left / PLAIN_PER_SCAN)} more grades. Pro checks use the same plan. After that, grades still run, but where a hotel's own site ranks on Google may go unscored.`,
+  });
+}
+
+/** Sends one alert, unless its key says it went out already. */
+async function tell({ key, subject, said, dashboard }) {
   const to = process.env.LEADS_TO;
   if (!to || !process.env.RESEND_API_KEY) return false;
   const s = await alerts();
-  const key = `serpapi-${level}-${new Date().toISOString().slice(0, 10)}`;
   try { if (s && (await s.get(key))) return false; } catch { /* send anyway */ }
-  const n = left == null ? 'an unknown number of' : left.toLocaleString('en-US');
-  const out = level === 'out';
-  const subject = out ? 'hotelgrader: scans are blocked, SerpAPI is out of searches' : `hotelgrader: ${n} SerpAPI searches left`;
-  const text = [
-    out
-      ? `A scan just hit the search limit. ${n} searches are left on the SerpAPI plan, which is below the reserve, so new hotel scans come back without prices, search results or reviews until the plan is upgraded or resets.`
-      : `${n} searches are left on the SerpAPI plan this month. A new hotel uses up to 32, so that's about ${left == null ? '?' : Math.floor(left / 32)} more scans.`,
-    '',
-    'Upgrade or check the reset date: https://serpapi.com/dashboard',
-  ].join('\n');
+  const text = [said, '', `Upgrade or check the reset date: ${dashboard}`].join('\n');
   try {
     await sendMail({ to, subject, text, html: `<p>${text.replace(/\n\n/g, '</p><p>').replace(/(https:\/\/\S+)/, '<a href="$1">$1</a>')}</p>` });
     if (s) await s.set(key, '1');
@@ -38,9 +62,16 @@ export async function budgetAlert(level, left) {
   } catch { return false; }
 }
 
-/** The daily check: warn when the plan is running low. */
+/** SerpApi's plan when it works beside SearchApi: { name, low, left }, or null when it doesn't. */
+export async function plainLeft() {
+  const other = beside();
+  return other && { name: other.name, low: LOW_PLAIN, left: await searchesLeft(other) };
+}
+
+/** The daily check: warn when a plan is running low. */
 export async function checkBudget() {
-  const left = await searchesLeft();
+  const [left, other] = await Promise.all([searchesLeft(), plainLeft()]);
   if (left != null && left < LOW_SEARCHES) await budgetAlert(left < 30 ? 'out' : 'low', left);
+  if (other?.left != null && other.left < LOW_PLAIN) await plainAlert(other.left < PLAIN_PER_SCAN ? 'out' : 'low', other.left);
   return left;
 }

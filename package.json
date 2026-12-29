@@ -6,10 +6,10 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "build": "node --test tests/ && astro build",
+    "build": "SEARCH_PROVIDER= SEARCHAPI_KEY= node --test tests/ && astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "test": "node --test tests/"
+    "test": "SEARCH_PROVIDER= SEARCHAPI_KEY= node --test tests/"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",

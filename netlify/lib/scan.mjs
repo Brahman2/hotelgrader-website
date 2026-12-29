@@ -18,9 +18,9 @@ import { scanAds } from '../../scanner/ads.mjs';
 import { googleProfile } from '../../scanner/profile.mjs';
 import { peerFollowing, socialProfiles } from '../../scanner/social.mjs';
 import { tripadvisorPage } from '../../scanner/tripadvisor.mjs';
-import { hasKey, searchesLeft } from '../../scanner/serpapi.mjs';
+import { hasKey, provider, searchesLeft, takeDry } from '../../scanner/serpapi.mjs';
 import { compSet, websiteOf } from '../../shared/assess.mjs';
-import { budgetAlert } from './budget.mjs';
+import { budgetAlert, plainAlert } from './budget.mjs';
 import { fetchAudit } from './report.mjs';
 import { crawlFor } from './site.mjs';
 import { speedFor } from './speed.mjs';
@@ -162,7 +162,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   let budget; // read once a call, however many readings ask
   const haveBudget = async () => {
     if (!hasKey()) return false;
-    budget ??= searchesLeft().then((left) => (left != null && left < RESERVE + PER_SCAN ? refuse('monthly', left) : null));
+    budget ??= searchesLeft().then((left) => (left != null && left < RESERVE + PER_SCAN + provider().extraSearches ? refuse('monthly', left) : null));
     await budget;
     return !refused;
   };
@@ -234,6 +234,8 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => townRanking(target, sampleNights(new Date(), localeOf(target.state).code)[0])).catch(() => null)] : []),
     ...asks.map((query) => cached('market-searches-v2', `${town}_${slug(query)}`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => marketSearch({ ...target, query })).catch(() => null)),
   ]);
+  // SerpApi, beside SearchApi, ran out during these readings. The grade goes on; the team should know.
+  if (takeDry()) await plainAlert('out', 0).catch(() => false);
   // The email, the monthly baseline and the admin ask without the picked place. Leave them the reading the page used,
   // or they'd grade the same hotel on less.
   if (fresh && pid && gbp?.ok) await (await store('gbp-reads-v2'))?.setJSON(key, gbp).catch(() => null);

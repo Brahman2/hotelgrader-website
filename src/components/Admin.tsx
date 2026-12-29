@@ -43,8 +43,14 @@ function SignIn({ onIn }: { onIn: () => void }) {
 
 // What the scanner did and what it cost, by UTC day. Counted by netlify/lib/meter.mjs.
 type Counts = { started: number; completed: number; limited: number; searches: number; perGrade: number | null };
-type UsageReport = { days: (Counts & { day: string })[]; total: Counts; unit: Record<string, number>; searchesLeft: number | null };
+// SerpApi's plan, when it answers the plain Google searches beside SearchApi.
+type PlainLeft = { name: string; low: number; left: number | null } | null;
+type UsageReport = { days: (Counts & { day: string })[]; total: Counts; unit: Record<string, number>; plainCost: number | null; searchesLeft: number | null; plainLeft: PlainLeft };
 const COLUMNS = [['started', 'Scans'], ['completed', 'Completed'], ['limited', 'Limited'], ['searches', 'Searches']] as const;
+function PlainRow({ p }: { p?: PlainLeft }) {
+  if (!p) return null;
+  return <Row label={`${p.name} searches left`}><span className={p.left != null && p.left < p.low ? 'text-attention font-semibold' : ''}>{p.left == null ? 'couldn’t read' : `${p.left.toLocaleString('en-US')} (plain Google searches, up to 4 a grade)`}</span></Row>;
+}
 const utcDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 function UsageCells({ c }: { c: Counts }) {
@@ -61,7 +67,8 @@ function Usage() {
       {msg && <p className="text-[14px]">{msg}</p>}
       {u && (
         <>
-          <Row label="SerpAPI searches left">{u.searchesLeft == null ? 'couldn’t read' : u.searchesLeft.toLocaleString('en-US')}</Row>
+          <Row label="Searches left">{u.searchesLeft == null ? 'couldn’t read' : u.searchesLeft.toLocaleString('en-US')}</Row>
+          <PlainRow p={u.plainLeft} />
           <Row label="Cost per completed grade">{usd(u.total.perGrade)}</Row>
           <div className="overflow-x-auto mt-3">
             <table className="w-full text-[12px] sm:text-[13px]">
@@ -78,7 +85,7 @@ function Usage() {
               </tbody>
             </table>
           </div>
-          <p className="text-[13px] text-ink-60 mt-3">Days are UTC. Scans, completed and limited count each hotel once a day. Costs count ${u.unit.searches} a search, ${u.unit.photoReads} a photo read and ${u.unit.themeReads} a themes read.</p>
+          <p className="text-[13px] text-ink-60 mt-3">Days are UTC. Scans, completed and limited count each hotel once a day. Costs count ${u.unit.searches} a search{u.plainCost != null ? ` ($${u.plainCost} when SerpAPI answers)` : ''}, ${u.unit.photoReads} a photo read and ${u.unit.themeReads} a themes read.</p>
         </>
       )}
     </section>
@@ -287,7 +294,8 @@ export default function Admin() {
 
         <section className="panel p-5">
           <h2 className="headline text-[17px] mb-2">Re-scan cost</h2>
-          <Row label="SerpAPI searches left"><span className={s.searchesLeft != null && s.searchesLeft < 500 ? 'text-attention font-semibold' : ''}>{s.searchesLeft == null ? 'couldn’t read' : `${s.searchesLeft.toLocaleString('en-US')} (about ${Math.floor(s.searchesLeft / 25).toLocaleString('en-US')} new hotels)`}</span></Row>
+          <Row label="Searches left"><span className={s.searchesLeft != null && s.searchesLeft < 500 ? 'text-attention font-semibold' : ''}>{s.searchesLeft == null ? 'couldn’t read' : `${s.searchesLeft.toLocaleString('en-US')} (about ${Math.floor(s.searchesLeft / 25).toLocaleString('en-US')} new hotels)`}</span></Row>
+          <PlainRow p={s.plainLeft} />
           <Row label="Hotels to re-scan">{s.estimate.hotels}</Row>
           <Row label="Worst case a month">{s.estimate.maxSearches} searches, {usd(s.estimate.maxUsd)}</Row>
           <Row label="This month">{rs ? `${rs.done} of ${rs.total ?? '?'} hotels, ${rs.searches} searches, ${usd(rs.usd)}${rs.stoppedForCap ? ' (stopped at cap)' : ''}${rs.paused ? ' (paused, will resume)' : ''}` : 'not run yet'}</Row>

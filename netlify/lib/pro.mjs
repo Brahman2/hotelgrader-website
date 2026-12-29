@@ -28,7 +28,7 @@ import { blobStore, isProduction } from './blobs.mjs';
 import { idOf } from './contacts.mjs';
 import { fullScan, readsUsd } from './full-scan.mjs';
 import { dayOf, randomId, scanKey } from './keys.mjs';
-import { flush, unitCosts } from './meter.mjs';
+import { flush, plainIn, searchesUsd, unitCosts, worstSearchesUsd } from './meter.mjs';
 import { mailbox, MAX_SEARCHES_PER_HOTEL, spentSince, trigger } from './monthly.mjs';
 import { alertsIn, checkOf, confirmed, passFix } from './pro-alerts.mjs';
 import { alertEmail, noticeEmail, PRO_TEMPLATE_VERSION } from './pro-email.mjs';
@@ -352,7 +352,7 @@ export async function checkHotel(s, target, { scan: scanWith = fullScan, quote =
   const first = checkOf(scan, now);
   const { check, searches: more } = first ? await recheck(target, scan, first, quote, now) : { check: null, searches: 0 };
   const searches = spentSince(scan, since) + more;
-  const usd = searches * unitCosts().searches + readsUsd(scan, since);
+  const usd = searchesUsd(searches, plainIn(scan, since)) + readsUsd(scan, since);
   await s.setJSON(`spend/${dayOf(now).slice(0, 7)}/${dayOf(now).slice(8)}-${randomId()}_${searches}_${Math.round(usd * 1000)}`, { hotel: target.key });
   if (check) await s.setJSON(`check/${target.key}/${dayOf(now)}`, check);
   const why = check ? '' : scan?.identity?.status === 'conflict' ? 'conflict' : scan?.refused || scan?.limited ? 'limited' : 'not-found';
@@ -422,7 +422,7 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
   const hotels = new Map(watching.map((x) => [x.sub.key, x.sub]).reverse());
   const order = [...new Set(watching.map((x) => x.sub.key))];
   const month = dayOf(now).slice(0, 7);
-  const worst = MAX_SEARCHES_PER_CHECK * unitCosts().searches + unitCosts().photoReads + unitCosts().themeReads;
+  const worst = worstSearchesUsd(MAX_SEARCHES_PER_CHECK) + unitCosts().photoReads + unitCosts().themeReads;
   for (const key of order) {
     const [checks, tried] = await Promise.all([checksFor(s, key), attemptFor(s, key)]);
     const due = !checks[0] || now.getTime() - Date.parse(checks[0].at) >= EVERY;

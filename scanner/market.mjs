@@ -7,7 +7,7 @@
 // A reading belongs to the town, not to one hotel, so every hotel in the same
 // town shares it. The report works out each hotel's place in it afterwards.
 
-import { ownerOf, placedSearch } from './search.mjs';
+import { answeredBy, ownerOf, placedSearch } from './search.mjs';
 
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 
@@ -39,7 +39,7 @@ export async function marketSearch({ city, state, query }) {
   });
   return {
     ok: true, error: '', searches: 1,
-    query, location: r.location, checkedAt: new Date().toISOString(),
+    query, location: r.location, ...answeredBy(r), checkedAt: new Date().toISOString(),
     results,
     readable: results.filter((x) => x.domain).length >= 5,
     kind: 'web',
