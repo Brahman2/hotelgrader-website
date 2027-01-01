@@ -33,11 +33,12 @@ test('a hotel outside the US is matched on its own kind of address', () => {
 });
 
 /** The scan itself, with Netlify's store and SerpApi faked. Counts the searches it pays for. */
-async function fakeSite(run) {
+async function fakeSite(run, { left = 900, env = {}, paid = false } = {}) {
   const had = { fetch: globalThis.fetch, env: { ...process.env } };
   const blobs = new Map();
   let searches = [];
-  Object.assign(process.env, { SERPAPI_KEY: 'test', CONTEXT: 'production', NETLIFY_BLOBS_CONTEXT: Buffer.from(JSON.stringify({ edgeURL: 'https://blobs.test', uncachedEdgeURL: 'https://blobs.test', siteID: 'site', token: 't' })).toString('base64') });
+  const mail = [];
+  Object.assign(process.env, { SERPAPI_KEY: 'test', CONTEXT: 'production', NETLIFY_BLOBS_CONTEXT: Buffer.from(JSON.stringify({ edgeURL: 'https://blobs.test', uncachedEdgeURL: 'https://blobs.test', siteID: 'site', token: 't' })).toString('base64'), ...env });
   const reply = (body, status = 200) => new Response(status === 404 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url ?? input);
@@ -50,7 +51,9 @@ async function fakeSite(run) {
       return url.searchParams.has('prefix') || url.searchParams.has('directories') || key.split('/').length <= 3
         ? reply({ blobs: under.map((k) => ({ key: k.slice(key.length + 1), etag: '1' })).filter((b) => b.key.startsWith(url.searchParams.get('prefix') ?? '')) }) : reply(null, 404);
     }
-    if (url.pathname === '/account.json') return reply({ total_searches_left: 900 });
+    if (paid && url.hostname === 'api.brightdata.com') return reply({ is_enabled: false });
+    if (url.hostname === 'api.resend.com') { mail.push(JSON.parse(init.body).subject); return reply({ id: '1' }); }
+    if (url.pathname === '/account.json') return left == null ? reply({}, 401) : reply({ total_searches_left: left });
     if (url.pathname === '/search') {
       const q = url.searchParams;
       searches.push(q.get('engine') + ' ' + (q.get('q') ?? q.get('property_token') ?? ''));
@@ -70,7 +73,7 @@ async function fakeSite(run) {
     throw new TypeError('offline');
   };
   try {
-    await run({ blobs, spent: () => { const s = searches; searches = []; return s; } });
+    await run({ blobs, mail, spent: () => { const s = searches; searches = []; return s; } });
   } finally {
     globalThis.fetch = had.fetch;
     for (const k of Object.keys(process.env)) if (!(k in had.env)) delete process.env[k];
@@ -107,4 +110,53 @@ test('half a name gets its own scan, and leaves nothing behind for the hotel', a
     assert.equal(s.key, 'marlow-riverwalk_san-antonio_tx');
     assert.ok(![...blobs.keys()].some((k) => k.includes('listing_')));
   });
+});
+
+test('the searches kept for Pro stop a free grade, and not a Pro check', async () => {
+  const both = { SEARCH_PROVIDER: 'brightdata', BRIGHTDATA_KEY: 'bd', BRIGHTDATA_ZONE: 'z', BRIGHTDATA_WAIT_MS: '5', BRIGHTDATA_AGAIN_MS: '5' };
+  await fakeSite(async ({ spent }) => {
+    const { scanFor } = await import('../netlify/lib/scan.mjs');
+    const { blobStore } = await import('../netlify/lib/blobs.mjs');
+    const { saveWatched } = await import('../netlify/lib/pro-room.mjs');
+    await saveWatched(await blobStore({ name: 'pro-v1', consistency: 'strong' }), 3); // keeps 143
+    const free = await scanFor(typed('Hotel Marlow'), { monthly: true });
+    assert.equal(free.limited, 'monthly');
+    assert.deepEqual(spent(), []);
+    const paid = await scanFor(typed('Hotel Marlow'), { monthly: true, pro: true });
+    assert.equal(paid.live.prices?.ok, true);
+    assert.ok(spent().length);
+  }, { left: 100, env: both });
+});
+
+test('the daily check warns before free grades stop, and when a balance can’t be read', async () => {
+  const env = { SEARCH_PROVIDER: 'brightdata', BRIGHTDATA_KEY: 'bd', BRIGHTDATA_ZONE: 'z', LEADS_TO: 'team@site.example', RESEND_API_KEY: 'made-up' };
+  const { checkBudget } = await import('../netlify/lib/budget.mjs');
+  const { blobStore } = await import('../netlify/lib/blobs.mjs');
+  const { saveWatched } = await import('../netlify/lib/pro-room.mjs');
+  for (const [left, want] of [[250, null], [210, /210 SerpA[pP][iI] searches left/], [150, /free grades are paused/], [5, /out of searches/]]) {
+    await fakeSite(async ({ mail }) => {
+      await saveWatched(await blobStore({ name: 'pro-v1', consistency: 'strong' }), 3); // keeps 143
+      await checkBudget();
+      await checkBudget();
+      assert.equal(mail.length, want ? 1 : 0, `${left}: ${mail}`);
+      if (want) assert.match(mail[0], want);
+    }, { left, env });
+  }
+  await fakeSite(async ({ mail }) => {
+    await checkBudget();
+    assert.deepEqual(mail, [], 'one bad day is let go');
+    const s = await blobStore({ name: 'alerts', consistency: 'strong' });
+    for (const id of ['brightdata', 'serpapi']) await s.set(`${id}-unread-since`, '2026-01-01');
+    await checkBudget();
+    await checkBudget();
+    assert.equal(mail.length, 2, String(mail));
+    for (const m of mail) assert.match(m, /can't read how many/);
+  }, { left: null, env });
+  // Bright Data on paid credit has no number of free ones to give. That's no fault.
+  await fakeSite(async ({ mail }) => {
+    const s = await blobStore({ name: 'alerts', consistency: 'strong' });
+    await s.set('brightdata-unread-since', '2026-01-01');
+    await checkBudget();
+    assert.deepEqual(mail, []);
+  }, { left: 250, env, paid: true });
 });

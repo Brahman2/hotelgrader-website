@@ -268,6 +268,11 @@ export async function ask(what, { key, zone }) {
   return data ? { ok: true, error: '', data, billed: 1, unsure: false } : fail(NO_RESULTS, { billed: 1 });
 }
 
+/** Whether the account won't tell us its credits: a key that's wrong, expired or without billing access. */
+export async function shut(key) {
+  return fetch(`${API}/trials/free_tier`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(4000) }).then((r) => !r.ok, () => true);
+}
+
 /** Free credits left this month, or null when that can't be read or there is paid balance to go on with. The key needs billing access. */
 export async function left(key) {
   const get = async (path) => { const r = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(4000) }); return r.ok ? r.json() : null; };

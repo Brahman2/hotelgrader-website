@@ -1,27 +1,27 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import HeroForm from './HeroForm';
 import ProSignIn from './ProSignIn';
-import { call, keepSession, openOffer, session, SignedOut, type Account, type Target } from '../lib/pro';
+import { call, keepSession, openOffer, proFull, session, SignedOut, type Account, type Target } from '../lib/pro';
 import { leaveEmail, loadUser } from '../lib/verify';
 import { hotelParams, track } from '../lib/track';
 
 // The sign-up box on /pro: pick a hotel, agree to the terms, confirm an email address. No card.
 
-function Closed({ target }: { target: Target | null }) {
+function Closed({ target, full }: { target: Target | null; full: boolean }) {
   const [email, setEmail] = useState('');
   const [state, setState] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
   const send = async (e: FormEvent) => {
     e.preventDefault();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setState('error');
     setState('busy');
-    const ok = await leaveEmail(target ?? { hotel: '', city: '', state: '' }, '', email.trim(), 'Asked to hear when Pro opens.');
+    const ok = await leaveEmail(target ?? { hotel: '', city: '', state: '' }, '', email.trim(), full ? 'Asked to hear when Pro has room.' : 'Asked to hear when Pro opens.');
     setState(ok ? 'done' : 'error');
   };
-  if (state === 'done') return <p role="status">Thanks. We’ll email you once, when sign-ups open.</p>;
+  if (state === 'done') return <p role="status">Thanks. We’ll email you once, when {full ? 'there’s room' : 'sign-ups open'}.</p>;
   return (
     <form onSubmit={send} noValidate>
-      <h2 className="headline text-[20px]">Sign-ups aren’t open yet.</h2>
-      <p className="text-ink-60 text-[14px] mt-1">Leave your email and we’ll write once, when they are.</p>
+      <h2 className="headline text-[20px]">{full ? 'Pro is full right now.' : 'Sign-ups aren’t open yet.'}</h2>
+      <p className="text-ink-60 text-[14px] mt-1">{full ? 'We take a few hotels at a time. Leave your email and we’ll write once, when there’s room.' : 'Leave your email and we’ll write once, when they are.'}</p>
       <label htmlFor="pro-wait" className="sr-only">Email</label>
       <div className="flex flex-col sm:flex-row gap-2.5 mt-4">
         <input id="pro-wait" type="email" autoComplete="email" placeholder="Your email" className="input flex-1" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -34,6 +34,7 @@ function Closed({ target }: { target: Target | null }) {
 
 export default function Pro({ price, trialDays }: { price: number; trialDays: number }) {
   const [open, setOpen] = useState<boolean | null>(null);
+  const [full, setFull] = useState(false);
   const [me, setMe] = useState<Account | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
   const [name, setName] = useState('');
@@ -49,7 +50,9 @@ export default function Pro({ price, trialDays }: { price: number; trialDays: nu
       // Someone signed in may be let in early (the team, before launch), so ask with their session too.
       const mine = session() ? await call('me').catch(() => null) : null;
       setMe(mine);
-      setOpen(!!mine?.open || !!(await openOffer()));
+      const can = !!mine?.open || !!(await openOffer());
+      if (!can) setFull(await proFull());
+      setOpen(can);
     })();
   }, []);
 
@@ -70,7 +73,7 @@ export default function Pro({ price, trialDays }: { price: number; trialDays: nu
   };
 
   if (open === null) return <p className="text-ink-60 text-[14px]">One moment.</p>;
-  if (!open) return <><Closed target={target} /><p className="meta mt-4">Already on Pro? <a href="/pro/account/">Sign in</a>.</p></>;
+  if (!open) return <><Closed target={target} full={full} /><p className="meta mt-4">Already on Pro? <a href="/pro/account/">Sign in</a>.</p></>;
   if (!target) return (
     <>
       <h2 className="headline text-[20px] mb-4">Which hotel should we watch?</h2>

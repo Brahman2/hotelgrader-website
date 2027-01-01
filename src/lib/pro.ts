@@ -43,6 +43,11 @@ export async function openOffer(): Promise<{ price: number; trialDays: number } 
   try { const o = await (await fetch('/api/pro')).json(); return o.open === true ? o : null; } catch { return null; }
 }
 
+/** Whether Pro is open but has all the hotels it can take. */
+export async function proFull(): Promise<boolean> {
+  try { return (await (await fetch('/api/pro')).json()).full === true; } catch { return false; }
+}
+
 /** The page that starts Pro for a hotel, with the hotel already picked. */
 export const proUrl = ({ hotel, city, state, pid = '' }: Target) => `/pro/?${new URLSearchParams({ hotel, city, state, ...(pid ? { pid } : {}) })}#start`;
 export const longDay = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });

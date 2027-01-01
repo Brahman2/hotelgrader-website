@@ -4,10 +4,11 @@ import { call, day, Row, usd } from './admin-kit';
 // HotelGrader Pro in /admin (docs/pro.md): the switches, the emails and who is on it.
 
 type Status = {
-  settings: { live: boolean; open: boolean; billingLive: boolean; capUsd: number; sampleSentVersion: string | null; approvedVersion: string | null };
+  settings: { live: boolean; open: boolean; billingLive: boolean; capUsd: number; maxHotels: number; sampleSentVersion: string | null; approvedVersion: string | null };
   searches: { left: number; reserve: number; checks: number } | null;
   readiness: { ready: boolean; missing: string[]; warnings: string[] };
   templateVersion: string; stripe: '' | 'test' | 'live'; webhook: boolean; lastRun: { at: string; checked: number; failed: number; alerts: number } | null; spend: { checks: number; searches: number; usd: number };
+  watched: number;
   counts: { trial: number; withCard: number; paid: number; pastDue: number; stopped: number };
   subs: { id: string; email: string; hotel: string; city: string; state: string; card: boolean; test: boolean; until: string | null }[];
 };
@@ -18,9 +19,10 @@ export default function ProAdmin() {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [cap, setCap] = useState('');
+  const [max, setMax] = useState('');
   const [emails, setEmails] = useState<Email[]>([]);
 
-  const load = async () => { const r = await call('pro-status'); setS(r); setCap(String(r.settings.capUsd)); };
+  const load = async () => { const r = await call('pro-status'); setS(r); setCap(String(r.settings.capUsd)); setMax(String(r.settings.maxHotels)); };
   useEffect(() => { load().catch((err) => setMsg((err as Error).message)); }, []);
   const act = async (action: string, body: Record<string, unknown> = {}, done = '') => {
     setBusy(true); setMsg('');
@@ -42,6 +44,7 @@ export default function ProAdmin() {
           <Row label="Cards">{s.settings.live && s.settings.billingLive && s.stripe === 'live' ? 'live' : s.stripe === 'test' ? 'test cards, for admins only' : s.stripe === 'live' ? 'off (a live key is set)' : 'off (no Stripe key)'}</Row>
           <Row label="Stripe webhook">{s.webhook ? 'set' : 'not set'}</Row>
           <Row label="Emails">{s.settings.approvedVersion === s.templateVersion ? 'approved' : s.settings.sampleSentVersion === s.templateVersion ? 'sent to you, not approved' : 'not sent to you yet'}</Row>
+          <Row label="Hotels on Pro">{s.watched} of {s.settings.maxHotels}{s.watched >= s.settings.maxHotels ? '. Full: new visitors see the waiting list' : ''}</Row>
           <Row label="On trial">{s.counts.trial}</Row>
           <Row label="With a live card">{s.counts.withCard}</Row>
           <Row label="Paying">{s.counts.paid}{s.counts.pastDue ? `, and ${s.counts.pastDue} with a failed payment` : ''}</Row>
@@ -65,6 +68,10 @@ export default function ProAdmin() {
           </div>
           <form className="flex items-end gap-2 mt-4" onSubmit={(e) => { e.preventDefault(); void act('pro-cap', { capUsd: Number(cap) }, 'Saved.'); }}>
             <label className="text-[13px]">Spend cap a month ($)<input className="input w-full mt-1" value={cap} onChange={(e) => setCap(e.target.value)} inputMode="decimal" /></label>
+            <button className="btn" type="submit" disabled={busy}>save</button>
+          </form>
+          <form className="flex items-end gap-2 mt-4" onSubmit={(e) => { e.preventDefault(); void act('pro-max', { maxHotels: max.trim() ? Number(max) : null }, 'Saved.'); }}>
+            <label className="text-[13px]">Most hotels on Pro<input className="input w-full mt-1" value={max} onChange={(e) => setMax(e.target.value)} inputMode="numeric" /></label>
             <button className="btn" type="submit" disabled={busy}>save</button>
           </form>
 

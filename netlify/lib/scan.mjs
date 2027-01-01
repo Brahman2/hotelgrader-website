@@ -37,6 +37,7 @@ import { hotelKey, scanKey, slug } from './keys.mjs';
 import { takeSlot } from './limits.mjs';
 import { countOnce } from './meter.mjs';
 import { listingKey } from './one-hotel.mjs';
+import { keptForPro } from './pro-room.mjs';
 
 export { scanKey };
 
@@ -141,7 +142,7 @@ async function peerReads(rivals, opts) {
  * new-hotel cap) or ''. `limited` is the same reason when it left us without the hotel's prices, the reading that
  * finds the hotel in the first place, so the page can say so.
  */
-export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, monthly = false } = {}) {
+export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, monthly = false, pro = false } = {}) {
   const c0 = String(city ?? '').trim(), s0 = String(state ?? '').trim();
   // A town typed into the name ("Hotel Emma San Antonio") is dropped, so name checks judge the hotel's own name.
   const target = { hotel: stripPlace(String(hotel ?? '').trim(), c0, s0), city: c0, state: s0 };
@@ -172,9 +173,9 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const haveBudget = async () => {
     if (!hasKey()) return false;
     const other = beside();
-    budget ??= Promise.all([searchesLeft(), other?.essential ? searchesLeft(other) : null]).then(([left, lists]) => {
+    budget ??= Promise.all([searchesLeft(), other?.essential ? searchesLeft(other) : null, other?.essential && !pro ? keptForPro() : 0]).then(([left, lists, kept]) => {
       if (left != null && left < RESERVE + PER_SCAN + provider().extraSearches) return refuse('monthly', left);
-      if (lists != null && lists < other.perScan) { refused = 'monthly'; return plainAlert('out', lists).catch(() => false); }
+      if (lists != null && lists < other.perScan + kept) { refused = 'monthly'; return plainAlert(lists < other.perScan ? 'out' : 'kept', lists).catch(() => false); }
       return null;
     });
     await budget;
