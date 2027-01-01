@@ -820,7 +820,7 @@ export default function ReportCard() {
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <p className="flex-1 min-w-[240px]">
               <span className="font-semibold">Your online presence report for {target.hotel}.</span>{' '}
-              <span className="text-ink-60">Graded {new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })} from public data only. <a className="link" href="/methodology/">How we grade</a>. Something wrong? Tell us at the bottom of the report and we’ll fix the record.</span>
+              <span className="text-ink-60">Graded from public data only. <a className="link" href="/methodology/">How we grade</a>. Something wrong? Tell us at the bottom of the report and we’ll fix the record.</span>
             </p>
             {!monthlyOpen && <button type="button" className="btn btn--primary" onClick={() => { setMonthlyOpen(true); track('outreach_monthly_click', { hotel: target.hotel }); }}>get this every month</button>}
           </div>
