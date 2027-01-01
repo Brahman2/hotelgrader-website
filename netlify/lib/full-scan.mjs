@@ -16,12 +16,12 @@ export function readsUsd(scan, sinceIso) {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** The scan plus its side readings (speed, review themes, photos), so the grade matches the page. */
-export async function fullScan(target) {
+/** The scan plus its side readings (speed, review themes, photos), so the grade matches the page. `pro` may use the searches kept for Pro. */
+export async function fullScan(target, { pro = false } = {}) {
   let scan = null;
   for (let i = 0; i < 6; i++) {
     // `monthly: true` lifts the daily new-hotel cap; the batch's own dollar cap applies instead.
-    scan = await scanFor(target, { fresh: true, monthly: true }).catch(() => null);
+    scan = await scanFor(target, { fresh: true, monthly: true, pro }).catch(() => null);
     if (!scan?.pending) break;
     await wait(2500);
   }

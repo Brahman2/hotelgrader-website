@@ -19,6 +19,7 @@
 //   held/<hotel>                    when a due check was last put off because the money or the searches ran short
 //   run                             when the last daily run finished, and what it did
 //   spend/<month>/<...>             one key for each check's cost
+//   watched                         how many hotels are on Pro, for the free site (see pro-room.mjs)
 //   settings                        the program's switches
 
 import { nightQuote } from '../../scanner/prices.mjs';
@@ -32,6 +33,7 @@ import { flush, plainIn, searchesUsd, unitCosts, worstSearchesUsd } from './mete
 import { mailbox, MAX_SEARCHES_PER_HOTEL, spentSince, trigger } from './monthly.mjs';
 import { alertsIn, checkOf, confirmed, passFix } from './pro-alerts.mjs';
 import { alertEmail, noticeEmail, PRO_TEMPLATE_VERSION } from './pro-email.mjs';
+import { PRO_FLOOR, saveWatched } from './pro-room.mjs';
 import { billingOf, keyMode, stripe } from './stripe.mjs';
 import { sendMail, sign } from './verify.mjs';
 
@@ -50,8 +52,6 @@ const UNPAID_DAYS = 21;
 const NOTICE_DAYS = 14;
 const HISTORY = 14;
 // Searches a month's plan keeps back from Pro, so its checks never use up the ones free report cards need.
-/** Searches kept back on SerpApi's plan when it answers part of every grade beside Bright Data: about five report cards. */
-const LISTS_RESERVE = 20;
 export const searchReserve = () => { const v = process.env.PRO_SEARCH_RESERVE, n = Number(v); return v && n >= 0 ? n : 300; };
 // The most searches one check can use: a full scan, and a second reading of each of the three stays.
 export const MAX_SEARCHES_PER_CHECK = MAX_SEARCHES_PER_HOTEL + 3;
@@ -63,7 +63,7 @@ const readAll = async (s, prefix) => (await Promise.all((await keysIn(s, prefix)
 
 // ---------- settings ----------
 
-export const DEFAULTS = { live: false, open: false, billingLive: false, capUsd: 60, sampleSentVersion: null, approvedVersion: null, approvedAt: null, approvedBy: null };
+export const DEFAULTS = { live: false, open: false, billingLive: false, capUsd: 60, maxHotels: 3, sampleSentVersion: null, approvedVersion: null, approvedAt: null, approvedBy: null };
 
 /** The switches. When they can't be read, the safe ones apply: closed, no live cards. */
 export async function getSettings(s) {
@@ -153,6 +153,16 @@ export async function startTrial(s, { email, name, hotel, city, state, pid = '' 
   const sub = { id, email, name, hotel, city, state, pid, key, createdAt: now.toISOString(), trialEndsAt: new Date(now.getTime() + TRIAL_DAYS * DAY).toISOString() };
   await s.setJSON(`sub/${id}`, sub);
   return { sub: await getSub(s, id), fresh: true };
+}
+
+/** The hotels on Pro now, however many people watch each one. */
+export async function watchedHotels(s, now = new Date()) {
+  return new Set((await listSubs(s)).filter((x) => standing(x.sub, x.billing, now).access).map((x) => x.sub.key));
+}
+/** Whether Pro can take this hotel. One that's already watched costs no more searches, so it always can. */
+export async function roomFor(s, settings, key = '', now = new Date()) {
+  const on = await watchedHotels(s, now);
+  return on.has(key) || on.size < settings.maxHotels;
 }
 
 /** What they said about each fix: { [fix id]: { state, at, title, check } }. */
@@ -349,7 +359,7 @@ export async function checkHotel(s, target, { scan: scanWith = fullScan, quote =
   const had = await attemptFor(s, target.key);
   const failed = { at: now.toISOString(), ok: false, fails: (had?.fails ?? 0) + 1, since: had?.fails ? had.since : now.toISOString() };
   await s.setJSON(`attempt/${target.key}`, { ...failed, why: 'running' });
-  const scan = await scanWith({ hotel: target.hotel, city: target.city, state: target.state, pid: target.pid ?? '' }).catch(() => null);
+  const scan = await scanWith({ hotel: target.hotel, city: target.city, state: target.state, pid: target.pid ?? '' }, { pro: true }).catch(() => null);
   await finishScan(target, scan);
   const first = checkOf(scan, now);
   const { check, searches: more, plain = 0 } = first ? await recheck(target, scan, first, quote, now) : { check: null, searches: 0 };
@@ -423,6 +433,7 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
   const watching = subs.map((x) => ({ ...x, at: standing(x.sub, x.billing, now) })).filter((x) => x.at.access).sort((a, b) => Number(b.at.state !== 'trial') - Number(a.at.state !== 'trial'));
   const hotels = new Map(watching.map((x) => [x.sub.key, x.sub]).reverse());
   const order = [...new Set(watching.map((x) => x.sub.key))];
+  if (!only) await saveWatched(s, order.length, { left: beside()?.essential ? await searches(beside()) : null, now });
   const month = dayOf(now).slice(0, 7);
   const worst = worstSearchesUsd(MAX_SEARCHES_PER_CHECK) + unitCosts().photoReads + unitCosts().themeReads;
   for (const key of order) {
@@ -436,7 +447,7 @@ export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, no
       // When the plan can't be read, go ahead: the scan checks its own, smaller reserve before each search.
       // Beside Bright Data, SerpApi's small plan runs out first: a check's share of it, and three second looks.
       else if (((await searches()) ?? Infinity) < searchReserve() + MAX_SEARCHES_PER_CHECK
-        || (beside()?.essential && ((await searches(beside())) ?? Infinity) < LISTS_RESERVE + beside().perScan + 3)) out.low = true;
+        || (beside()?.essential && ((await searches(beside())) ?? Infinity) < PRO_FLOOR)) out.low = true;
       else {
         held = false;
         const got = await checkHotel(s, hotels.get(key), { scan, quote, now });

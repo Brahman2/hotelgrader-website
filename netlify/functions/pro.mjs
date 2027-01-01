@@ -13,13 +13,16 @@ import { isProduction } from '../lib/blobs.mjs';
 import { trigger } from '../lib/monthly.mjs';
 import { alertsIn, FIX_STATES, fixList } from '../lib/pro-alerts.mjs';
 import {
-  attemptFor, cancelBilling, cardSaved, cardsFor, checksFor, endTrial, getBilling, getSettings, getSub, heldFor, isAdmin, listSubs, markFix, marksOf,
-  MAX_HOTELS, notify, openStore, readCheckout, resumeBilling, standing, startTrial, stopAlerts, subId, syncBilling, TRIAL_DAYS,
+  attemptFor, cancelBilling, cardSaved, cardsFor, checksFor, endTrial, getBilling, getSettings, getSub, heldFor, isAdmin, listSubs, markFix, marksOf, roomFor,
+  MAX_HOTELS, notify, openStore, readCheckout, resumeBilling, standing, startTrial, stopAlerts, subId, syncBilling, TRIAL_DAYS, watchedHotels,
 } from '../lib/pro.mjs';
+import { saveWatched } from '../lib/pro-room.mjs';
+import { scanKey } from '../lib/keys.mjs';
 import { portalConfig, PRICE_USD, priceId, stripe } from '../lib/stripe.mjs';
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const LINK = /https?:|www\.|\/\//i;
+const FULL = 'Pro has all the hotels it can take right now. Leave your email at hotelgrader.com/pro and we’ll write when there’s room.';
 const sessionFor = (secret, email, exp) => `${exp}.${Buffer.from(email).toString('base64url')}.${sign(secret, 'pro-session', email, exp)}`;
 function readSession(secret, s) {
   const [exp, who, sig] = String(s || '').split('.');
@@ -53,7 +56,10 @@ const handle = async (req, context) => {
   const s = secret ? await openStore() : null;
   if (!s) return json(503, { error: 'Pro isn’t set up yet.' });
   const settings = await getSettings(s);
-  if (req.method === 'GET') return json(200, { open: settings.open, price: PRICE_USD, trialDays: TRIAL_DAYS });
+  if (req.method === 'GET') {
+    const full = settings.open && !(await roomFor(s, settings));
+    return json(200, { open: settings.open && !full, full, price: PRICE_USD, trialDays: TRIAL_DAYS });
+  }
   if (req.method !== 'POST') return json(405, { error: 'Use POST.' });
   let body;
   try { body = await req.json(); } catch { return json(400, { error: 'Bad request.' }); }
@@ -90,7 +96,7 @@ const handle = async (req, context) => {
   const email = readSession(secret, req.headers.get('x-pro-session'));
   if (!email) return json(401, { error: 'Sign in again.' });
   const origin = isProduction() ? (process.env.URL || 'https://hotelgrader.com').replace(/\/$/, '') : new URL(req.url).origin;
-  const all = async () => json(200, { email, price: PRICE_USD, open: settings.open || isAdmin(email), hotels: await Promise.all((await listSubs(s, email)).map((x) => view(s, settings, x))) });
+  const all = async () => json(200, { email, price: PRICE_USD, open: isAdmin(email) || (settings.open && await roomFor(s, settings)), hotels: await Promise.all((await listSubs(s, email)).map((x) => view(s, settings, x))) });
 
   if (action === 'me') return all();
   if (action === 'start') {
@@ -102,10 +108,14 @@ const handle = async (req, context) => {
     if (!target.hotel || !target.city) return json(400, { error: 'Pick your hotel from the list first.' });
     if (!name || [name, ...Object.values(target)].some((x) => LINK.test(x))) return json(400, { error: 'Enter your name.' });
     if ((await listSubs(s, email)).length >= MAX_HOTELS) return json(409, { error: `That’s ${MAX_HOTELS} hotels, the most one account can hold. Write to hello@hotelgrader.com for more.` });
+    // The search plan only holds so many hotels. The team can go over it.
+    const key = scanKey(target);
+    if (!isAdmin(email) && !(await getSub(s, subId(email, key))) && !(await roomFor(s, settings, key))) return json(409, { error: FULL });
     // Every trial costs searches, so a day only has room for so many.
     if (!(await allow('pro-start', email, [{ max: 5 }], { ifDown: false })) || !(await allow('pro-start-all', 'site', [{ max: 40 }], { ifDown: false }))) return json(429, { error: 'We can’t start another trial today. Try again tomorrow.' });
     const { sub, fresh } = await startTrial(s, { email, name, ...target, pid });
     if (fresh) {
+      await saveWatched(s, (await watchedHotels(s)).size);
       await trigger('pro-run-background', { only: sub.id }, new URL(req.url).origin);
       later(context, async () => {
         await notify(s, settings, sub, 'welcome', { date: sub.trialEndsAt });
@@ -147,6 +157,8 @@ const handle = async (req, context) => {
     await (at.card ? cancelBilling(s, id, billing) : endTrial(s, id, true));
     return all();
   }
+  // Someone coming back needs room too. Checked before a card is asked for, so nobody pays for checks we can't run.
+  if (['resume', 'checkout'].includes(action) && !at.access && !at.card && !isAdmin(email) && !(await roomFor(s, settings, key))) return json(409, { error: FULL });
   if (action === 'resume') {
     if (at.card && at.ending) await resumeBilling(s, billing);
     else if (at.resumable) await endTrial(s, id, false);

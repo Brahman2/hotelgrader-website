@@ -10,11 +10,12 @@ import { BlobsServer } from '@netlify/blobs/server';
 import { alertsIn, checkOf, confirmed, fixList, passesBetween, undercutsIn } from '../netlify/lib/pro-alerts.mjs';
 import { billingOf, eventFrom, formOf, keyMode } from '../netlify/lib/stripe.mjs';
 import { NOTICES, noticeEmail, PRO_TEMPLATE_VERSION } from '../netlify/lib/pro-email.mjs';
-import { samples } from '../netlify/lib/pro-admin.mjs';
+import { proAdmin, samples } from '../netlify/lib/pro-admin.mjs';
 import {
   cancelBilling, cardsFor, DEFAULTS, dueNotices, erasePro, frame, getBilling, getSettings, getSub, openStore, readiness, runPro, saveSettings,
-  endTrial, markFix, marksOf, readCheckout, resumeBilling, spentIn, standing, startTrial, stopAlerts, subId, syncBilling,
+  endTrial, markFix, marksOf, readCheckout, resumeBilling, spentIn, standing, startTrial, stopAlerts, subId, syncBilling, watchedHotels,
 } from '../netlify/lib/pro.mjs';
+import { keptFor, saveWatched } from '../netlify/lib/pro-room.mjs';
 import { nightQuote } from '../scanner/prices.mjs';
 import pro from '../netlify/functions/pro.mjs';
 import webhook from '../netlify/functions/stripe-webhook.mjs';
@@ -674,4 +675,58 @@ test('the stop link stops the alerts, needs its own token, and leaves the plan a
 test('settings that can’t be read are the safe ones', async () => {
   assert.deepEqual(await getSettings({ get: async () => { throw new Error('down'); } }), DEFAULTS);
   assert.ok(!alertsIn([]).any);
+});
+
+// ---------- room for a hotel ----------
+
+test('Pro takes only as many hotels as the search plan can hold', async () => {
+  const s = await openStore();
+  const before = (await watchedHotels(s)).size;
+  await saveSettings(s, { live: true, open: true, maxHotels: before + 1 });
+  const offer = async () => (await pro(new Request('https://site.example/api/pro'), {})).json();
+  try {
+    assert.deepEqual([(await offer()).open, (await offer()).full], [true, false]);
+    const a = await signIn('room-a@example.com');
+    const { hotels: [h] } = await post({ action: 'start', name: 'A', ...HOTEL, hotel: 'Last Room Inn' }, a.session);
+    assert.ok(h.standing.access);
+    assert.deepEqual([(await offer()).open, (await offer()).full], [false, true]);
+    const b = await signIn('room-b@example.com');
+    const no = await post({ action: 'start', name: 'B', ...HOTEL, hotel: 'One Too Many' }, b.session);
+    assert.equal(no.status, 409);
+    assert.match(no.error, /all the hotels it can take/);
+    // A second person on a hotel that's already watched costs no more searches.
+    assert.equal((await post({ action: 'start', name: 'B', ...HOTEL, hotel: 'Last Room Inn' }, b.session)).status, 200);
+    // The team can go over it.
+    const boss = await signIn('boss@example.com');
+    assert.equal((await post({ action: 'start', name: 'Boss', ...HOTEL, hotel: 'Team Inn' }, boss.session)).status, 200);
+    // Someone who left can't come back, or pay, while it's full.
+    await saveSettings(s, { maxHotels: 0 });
+    await post({ action: 'cancel', key: h.key }, a.session);
+    await post({ action: 'cancel', key: h.key }, b.session);
+    const calls = stripeCalls.length;
+    for (const action of ['resume', 'checkout']) assert.equal((await post({ action, key: h.key }, a.session)).status, 409, action);
+    assert.equal(stripeCalls.length, calls);
+  } finally { await saveSettings(s, { maxHotels: 1000 }); }
+});
+
+test('free grades leave Pro the searches for the weeks that are left', async () => {
+  const s = memory();
+  const day = (n) => new Date(NOW.getTime() + n * DAY);
+  const kept = async (now) => keptFor(await s.get('watched', { type: 'json' }), now);
+  await saveWatched(s, 3, { left: 20, now: NOW });
+  assert.equal(await kept(NOW), 3 * 5 * 8 + 23); // not seen to renew yet: a whole month
+  await saveWatched(s, 3, { left: 250, now: day(1) });
+  assert.equal(await kept(day(1)), 3 * 5 * 8 + 23);
+  await saveWatched(s, 3, { left: 200, now: day(2) });
+  assert.equal(await kept(day(12)), 3 * 3 * 8 + 23);
+  assert.equal(await kept(day(30)), 3 * 1 * 8 + 23);
+  await saveWatched(s, 2); // a sign-up, with no balance read
+  assert.equal(await kept(day(30)), 2 * 1 * 8 + 23);
+  assert.equal(await kept(day(40)), 2 * 5 * 8 + 23);
+  assert.equal(keptFor({}), 0);
+});
+
+test('the most hotels on Pro has to be a whole number', async () => {
+  const s = await openStore();
+  for (const maxHotels of [null, '', '3', 1.5, -1, 1001, undefined]) assert.equal((await proAdmin('pro-max', { maxHotels }, 'boss@example.com', 'https://site.example')).status, 400, String(maxHotels));
 });

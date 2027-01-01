@@ -4,7 +4,7 @@ import { json } from './verify.mjs';
 import { trigger } from './monthly.mjs';
 import { alertEmail, noticeEmail, NOTICES, PRO_TEMPLATE_VERSION } from './pro-email.mjs';
 import { passFix } from './pro-alerts.mjs';
-import { deliver, frame, getSettings, listSubs, MAX_SEARCHES_PER_CHECK, openStore, readiness, saveSettings, searchReserve, spentIn, standing } from './pro.mjs';
+import { deliver, frame, getSettings, listSubs, MAX_SEARCHES_PER_CHECK, openStore, readiness, saveSettings, searchReserve, spentIn, standing, watchedHotels } from './pro.mjs';
 import { searchesLeft } from '../../scanner/serpapi.mjs';
 import { keyMode } from './stripe.mjs';
 
@@ -41,6 +41,7 @@ export async function proAdmin(action, body, who, origin) {
     return json(200, {
       settings, readiness: readiness(settings), templateVersion: PRO_TEMPLATE_VERSION, stripe: keyMode(), webhook: !!process.env.STRIPE_WEBHOOK_SECRET, lastRun: await s.get('run', { type: 'json' }), spend: await spentIn(s, month),
       searches: left == null ? null : { left, reserve: searchReserve(), checks: Math.max(0, Math.floor((left - searchReserve()) / MAX_SEARCHES_PER_CHECK)) },
+      watched: (await watchedHotels(s)).size,
       counts: { trial: count((x) => x.at.state === 'trial'), withCard: count((x) => x.at.card && !x.test), paid: count((x) => x.at.state === 'paid' && !x.test), pastDue: count((x) => x.at.state === 'past-due'), stopped: count((x) => !x.at.access) },
       subs: subs.sort((a, b) => (a.sub.createdAt < b.sub.createdAt ? 1 : -1)).slice(0, 100).map(({ sub, at, test }) => ({ id: sub.id, email: sub.email, hotel: sub.hotel, city: sub.city, state: at.state, card: at.card, test, until: at.until })),
     });
@@ -49,6 +50,11 @@ export async function proAdmin(action, body, who, origin) {
     const capUsd = Number(body.capUsd);
     if (!Number.isFinite(capUsd) || capUsd < 0 || capUsd > 5000) return json(400, { error: 'Set a cap between $0 and $5,000.' });
     return json(200, { settings: await saveSettings(s, { capUsd: Math.round(capUsd * 100) / 100 }) });
+  }
+  if (action === 'pro-max') {
+    const { maxHotels } = body;
+    if (!Number.isInteger(maxHotels) || maxHotels < 0 || maxHotels > 1000) return json(400, { error: 'Set a whole number of hotels, from 0 to 1,000.' });
+    return json(200, { settings: await saveSettings(s, { maxHotels }) });
   }
   if (action === 'pro-preview') return json(200, { emails: samples().map(({ kind, mail }) => ({ kind, subject: mail.subject, html: mail.html })) });
   if (action === 'pro-sample') {
