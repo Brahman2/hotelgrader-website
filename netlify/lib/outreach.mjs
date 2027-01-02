@@ -10,7 +10,7 @@
 import { assess, compSet } from '../../shared/assess.mjs';
 import { localeOf, stateFor } from '../../shared/locale.mjs';
 import { reportLink } from './report.mjs';
-import { fullScan, readsUsd } from './full-scan.mjs';
+import { BATCH_MS, fullScan, readsUsd } from './full-scan.mjs';
 import { trigger } from './monthly.mjs';
 import { blobStore } from './blobs.mjs';
 import { finishScan, unquoted } from './assessments.mjs';
@@ -270,7 +270,7 @@ function spentSince(scan, sinceIso) {
  * Scans the batch's queued rows within its dollar cap. Resumable: when the run nears the background
  * function's time limit it saves its place and starts itself again.
  */
-export async function runBatch(id, { secret, origin = '', deadlineMs = 12 * 60 * 1000 } = {}) {
+export async function runBatch(id, { secret, origin = '', deadlineMs = BATCH_MS } = {}) {
   const started = Date.now();
   const b = await getBatch(id);
   if (!b) return null;

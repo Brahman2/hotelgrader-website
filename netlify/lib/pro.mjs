@@ -27,7 +27,7 @@ import { beside, hasKey, provider, searchesLeft } from '../../scanner/serpapi.mj
 import { finishScan } from './assessments.mjs';
 import { blobStore, isProduction } from './blobs.mjs';
 import { idOf } from './contacts.mjs';
-import { fullScan, readsUsd } from './full-scan.mjs';
+import { BATCH_MS, fullScan, readsUsd } from './full-scan.mjs';
 import { dayOf, randomId, scanKey } from './keys.mjs';
 import { flush, plainIn, searchesUsd, unitCosts, worstSearchesUsd } from './meter.mjs';
 import { mailbox, MAX_SEARCHES_PER_HOTEL, spentSince, trigger } from './monthly.mjs';
@@ -404,7 +404,7 @@ async function failing(s, settings, sub, tried, now) {
  * it does is marked as it goes, so a run cut short carries on where it stopped. `only` is one subscription's id: the
  * first check, right after sign-up.
  */
-export async function runPro({ store, only = '', deadlineMs = 11 * 60 * 1000, now = new Date(), scan, quote, searches = searchesLeft } = {}) {
+export async function runPro({ store, only = '', deadlineMs = BATCH_MS, now = new Date(), scan, quote, searches = searchesLeft } = {}) {
   const started = Date.now();
   const s = store ?? (await openStore());
   if (!s) return { error: 'no store' };

@@ -15,7 +15,7 @@ import { tipFor } from './tips.mjs';
 import { blobStore } from './blobs.mjs';
 import { finishScan, unquoted } from './assessments.mjs';
 import { flush } from './meter.mjs';
-import { fullScan, readsUsd } from './full-scan.mjs';
+import { BATCH_MS, fullScan, readsUsd } from './full-scan.mjs';
 
 async function store(name) {
   return blobStore({ name, consistency: 'strong' });
@@ -262,7 +262,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
  * Re-scans every hotel any contact unlocked, within the spend cap, and saves each as this issue's snapshot.
  * Resumable: the cron runs it on several days and each run skips hotels already done for the issue.
  */
-export async function rescanAll({ deadlineMs = 12 * 60 * 1000, origin = '' } = {}) {
+export async function rescanAll({ deadlineMs = BATCH_MS, origin = '' } = {}) {
   const started = Date.now();
   const settings = await getSettings();
   const label = issueMonth();

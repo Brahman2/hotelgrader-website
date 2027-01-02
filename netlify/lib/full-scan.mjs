@@ -16,15 +16,32 @@ export function readsUsd(scan, sinceIso) {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** When a batch stops starting new hotels: a background function gets 15 minutes, and a slow hotel takes up to six. */
+export const BATCH_MS = 8 * 60 * 1000;
+const ASKS = 6;
+const CALLS = 10; // a reading that failed is tried again, and paid for, on every call
+const LONGEST = 200_000;
+
+/**
+ * Asks until the scan is whole. Bright Data's reviews and social pages can take a minute or two, and asking again for
+ * those costs nothing, so those calls don't count towards the six. `read` and `pause` are there for the tests.
+ */
+export async function wholeScan(target, { pro = false, read = scanFor, pause = wait, longest = LONGEST } = {}) {
+  const until = Date.now() + longest;
+  let scan = null;
+  for (let asks = 0, calls = 0; asks < ASKS && calls < CALLS && Date.now() < until; calls++) {
+    // `monthly: true` lifts the daily new-hotel cap; the batch's own dollar cap applies instead.
+    scan = (await read(target, { fresh: true, monthly: true, pro }).catch(() => null)) ?? scan;
+    if (scan && !scan.pending) break;
+    if (!scan?.working) asks += 1;
+    await pause(scan?.working ? 5000 : 2500);
+  }
+  return scan;
+}
+
 /** The scan plus its side readings (speed, review themes, photos), so the grade matches the page. `pro` may use the searches kept for Pro. */
 export async function fullScan(target, { pro = false } = {}) {
-  let scan = null;
-  for (let i = 0; i < 6; i++) {
-    // `monthly: true` lifts the daily new-hotel cap; the batch's own dollar cap applies instead.
-    scan = await scanFor(target, { fresh: true, monthly: true, pro }).catch(() => null);
-    if (!scan?.pending) break;
-    await wait(2500);
-  }
+  const scan = await wholeScan(target, { pro });
   // Nothing found, or we ran out of searches part-way: the row is skipped or scanned again later, so no model reads yet.
   if (!scan?.base || scan.refused) return scan;
   const key = scan.key;
