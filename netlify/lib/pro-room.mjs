@@ -18,7 +18,8 @@ export const CREDITS_PER_CHECK = 60;
 const MOST_WEEKS = 5;
 /** Pro won't start a check with fewer than these left on the two plans. */
 export const PRO_FLOOR = 12;
-export const CREDIT_FLOOR = 100;
+/** A scan looks at what's left before each of its calls and stops below 60, so a check that has used its 60 still has to find those. */
+export const CREDIT_FLOOR = 120;
 
 /**
  * Writes down how many hotels Pro is watching. `s` is the Pro store. `left` is what the plan has today, given by the
@@ -39,10 +40,9 @@ export function keptFor({ hotels = 0, renewedAt = null } = {}, now = new Date())
   return hotels > 0 ? hotels * weeks * PER_CHECK + PRO_FLOOR - PER_CHECK : 0;
 }
 
-/** The same in Bright Data's credits, which start again on the 1st of each month (UTC). */
-export function creditsKeptFor({ hotels = 0 } = {}, now = new Date()) {
-  const weeks = Math.min(MOST_WEEKS, Math.ceil((Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - now.getTime()) / (7 * DAY)));
-  return hotels > 0 ? hotels * weeks * CREDITS_PER_CHECK + CREDIT_FLOOR - CREDITS_PER_CHECK : 0;
+/** The same in Bright Data's credits. We don't know which day those start again, so it's always the whole month's. */
+export function creditsKeptFor({ hotels = 0 } = {}) {
+  return hotels > 0 ? hotels * MOST_WEEKS * CREDITS_PER_CHECK + CREDIT_FLOOR - CREDITS_PER_CHECK : 0;
 }
 
 /** What to leave for Pro now: { searches, credits }. Nothing when the count can't be read, so a fault never stops the free site. */

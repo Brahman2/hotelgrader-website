@@ -15,7 +15,7 @@ import {
   cancelBilling, cardsFor, DEFAULTS, dueNotices, erasePro, frame, getBilling, getSettings, getSub, openStore, readiness, runPro, saveSettings,
   endTrial, markFix, marksOf, readCheckout, resumeBilling, spentIn, standing, startTrial, stopAlerts, subId, syncBilling, watchedHotels,
 } from '../netlify/lib/pro.mjs';
-import { creditsKeptFor, keptFor, saveWatched } from '../netlify/lib/pro-room.mjs';
+import { creditsKeptFor, CREDIT_FLOOR, CREDITS_PER_CHECK, keptFor, saveWatched } from '../netlify/lib/pro-room.mjs';
 import { nightQuote } from '../scanner/prices.mjs';
 import pro from '../netlify/functions/pro.mjs';
 import webhook from '../netlify/functions/stripe-webhook.mjs';
@@ -724,8 +724,10 @@ test('free grades leave Pro the searches for the weeks that are left', async () 
   assert.equal(await kept(day(30)), 2 * 1 * 7 + 5);
   assert.equal(await kept(day(40)), 2 * 5 * 7 + 5);
   assert.equal(keptFor({}), 0);
-  // Bright Data's credits start again on the 1st.
-  assert.deepEqual([new Date('2027-01-01T01:00:00Z'), new Date('2027-01-30T00:00:00Z')].map((d) => creditsKeptFor({ hotels: 2 }, d)), [2 * 5 * 60 + 40, 2 * 60 + 40]);
+  // All of the month's checks in Bright Data's credits, whatever the date.
+  assert.equal(creditsKeptFor({ hotels: 2 }), 2 * 5 * 60 + 60);
+  // A check that starts at the floor and uses all it's allowed isn't stopped part-way: scanFor asks for 10 + 50 before each call.
+  assert.ok(CREDIT_FLOOR - CREDITS_PER_CHECK >= 10 + 50);
   assert.equal(creditsKeptFor({}), 0);
 });
 
