@@ -155,6 +155,37 @@ test('a site’s markup about a sister hotel isn’t compared', () => {
   assert.equal(grade(s).facts.find((f) => f.key === 'checkIn').state, 'differs');
 });
 
+test('a sample number left in a site’s code isn’t reported as the number the site shows', () => {
+  const s = sample();
+  const line = () => grade(s).functions.flatMap((f) => f.checks).find((c) => c.id === 'accuracy').observed;
+  const listed = s.live.prices.hotel.phone;
+  delete s.live.tripadvisor;
+  s.crawl.schema.lodging = { type: 'Hotel', name: 'The Marlow Hotel', has: {}, address: '', telephone: '+555-555-1234', checkIn: '', checkOut: '' };
+  s.crawl.inScripts = { ...s.crawl.inScripts, phone: true };
+  s.crawl.contact = { ...s.crawl.contact, phones: ['8005550100', listed] };
+  assert.equal(grade(s).facts.find((f) => f.key === 'phone').state, 'same');
+  assert.match(line(), /code gives search engines list \+555-555-1234, which we didn’t see anywhere else/);
+  // A call-tracking line on Google: the number that differs is the one the site shows.
+  s.crawl.contact.phones = ['2075550199'];
+  assert.match(line(), /\(207\) 555-0199 on your website/);
+  // A real second line, known to another source, is left alone.
+  s.crawl.contact.phones = [listed];
+  s.crawl.schema.lodging.telephone = '+1-800-555-0100';
+  s.live.tripadvisor = { ok: true, found: true, name: 'The Marlow Hotel', address: '', phone: '(800) 555-0100' };
+  assert.doesNotMatch(line(), /code gives search engines/);
+  delete s.live.tripadvisor;
+  s.crawl.contact.phones = [];
+  assert.equal(grade(s).facts.find((f) => f.key === 'phone').state, 'differs');
+  assert.doesNotMatch(line(), /code gives search engines/);
+});
+
+test('a booking link to a spot on the same page says so, and an app route doesn’t', () => {
+  const s = sample();
+  const line = (main) => { s.crawl.finalUrl = 'https://marlow.example/'; s.crawl.booking = { ...s.crawl.booking, main, engine: '', engines: [] }; return find(grade(s), 'booking.engine').observed; };
+  assert.match(line('https://marlow.example/#bookingForm'), /a spot on your own page/);
+  for (const other of ['https://marlow.example/#/book', 'https://marlow.example/rooms#book', 'https://marlow.example/book']) assert.match(line(other), /lead to marlow\.example/, other);
+});
+
 const place = { name: 'The Marlow Hotel', address: '31 Halfmoon Row, Portland, ME 04101', phone: '(207) 555-0142' };
 const here = { hotel: 'The Marlow Hotel', city: 'Portland', state: 'ME', address: '31 Halfmoon Row, Portland, ME 04101', phone: '(207) 555-0142' };
 test('a Tripadvisor page counts only when it is this hotel, in this place', async () => {
