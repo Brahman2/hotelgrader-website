@@ -33,7 +33,7 @@ import { flush, plainIn, searchesUsd, unitCosts, worstSearchesUsd } from './mete
 import { mailbox, MAX_SEARCHES_PER_HOTEL, spentSince, trigger } from './monthly.mjs';
 import { alertsIn, checkOf, confirmed, passFix } from './pro-alerts.mjs';
 import { alertEmail, noticeEmail, PRO_TEMPLATE_VERSION } from './pro-email.mjs';
-import { PRO_FLOOR, saveWatched } from './pro-room.mjs';
+import { CREDIT_FLOOR, PRO_FLOOR, saveWatched } from './pro-room.mjs';
 import { billingOf, keyMode, stripe } from './stripe.mjs';
 import { sendMail, sign } from './verify.mjs';
 
@@ -52,7 +52,7 @@ const UNPAID_DAYS = 21;
 const NOTICE_DAYS = 14;
 const HISTORY = 14;
 // Searches a month's plan keeps back from Pro, so its checks never use up the ones free report cards need.
-export const searchReserve = () => { const v = process.env.PRO_SEARCH_RESERVE, n = Number(v); return v && n >= 0 ? n : 300; };
+export const searchReserve = () => { const v = process.env.PRO_SEARCH_RESERVE, n = Number(v); return v && n >= 0 ? n : beside()?.essential ? CREDIT_FLOOR - MAX_SEARCHES_PER_CHECK : 300; };
 // The most searches one check can use: a full scan, and a second reading of each of the three stays.
 export const MAX_SEARCHES_PER_CHECK = MAX_SEARCHES_PER_HOTEL + 3;
 

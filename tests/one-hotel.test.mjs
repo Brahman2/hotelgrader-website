@@ -118,14 +118,14 @@ test('the searches kept for Pro stop a free grade, and not a Pro check', async (
     const { scanFor } = await import('../netlify/lib/scan.mjs');
     const { blobStore } = await import('../netlify/lib/blobs.mjs');
     const { saveWatched } = await import('../netlify/lib/pro-room.mjs');
-    await saveWatched(await blobStore({ name: 'pro-v1', consistency: 'strong' }), 3); // keeps 143
+    await saveWatched(await blobStore({ name: 'pro-v1', consistency: 'strong' }), 3); // keeps 82, and credits
     const free = await scanFor(typed('Hotel Marlow'), { monthly: true });
     assert.equal(free.limited, 'monthly');
     assert.deepEqual(spent(), []);
     const paid = await scanFor(typed('Hotel Marlow'), { monthly: true, pro: true });
     assert.equal(paid.live.prices?.ok, true);
     assert.ok(spent().length);
-  }, { left: 100, env: both });
+  }, { left: 80, env: both });
 });
 
 test('the daily check warns before free grades stop, and when a balance can’t be read', async () => {
@@ -133,9 +133,9 @@ test('the daily check warns before free grades stop, and when a balance can’t 
   const { checkBudget } = await import('../netlify/lib/budget.mjs');
   const { blobStore } = await import('../netlify/lib/blobs.mjs');
   const { saveWatched } = await import('../netlify/lib/pro-room.mjs');
-  for (const [left, want] of [[250, null], [210, /210 SerpA[pP][iI] searches left/], [150, /free grades are paused/], [5, /out of searches/]]) {
+  for (const [left, want] of [[250, null], [120, /120 SerpA[pP][iI] searches left/], [80, /free grades are paused/], [4, /out of searches/]]) {
     await fakeSite(async ({ mail }) => {
-      await saveWatched(await blobStore({ name: 'pro-v1', consistency: 'strong' }), 3); // keeps 143
+      await saveWatched(await blobStore({ name: 'pro-v1', consistency: 'strong' }), 3); // keeps 82
       await checkBudget();
       await checkBudget();
       assert.equal(mail.length, want ? 1 : 0, `${left}: ${mail}`);

@@ -176,10 +176,10 @@ function sameSellers(first, stay) {
   return stay.rates.some((r) => own.has(norm(r.source))) ? { ...stay, rates: stay.rates.map((r) => ({ ...r, official: own.has(norm(r.source)) })) } : stay;
 }
 
-/** Rates for one hotel on one stay (one night or more; the stay says how many). Pass the property token when known; otherwise it searches by name. `noCache` skips the search provider's own one-hour copy, for a second look at a rate. `ratesOnly` is for a hotel whose details aren't needed: Bright Data can answer that. */
-export async function nightQuote({ token, hotel, city, state, noCache = false }, night, { ratesOnly = false } = {}) {
+/** Rates for one hotel on one stay (one night or more; the stay says how many). Pass the property token when known; otherwise it searches by name. `noCache` skips the search provider's own one-hour copy, for a second look at a rate. `ratesOnly` is for a hotel whose details aren't needed: Bright Data can answer that. `later` is for a caller that can come back: a page that isn't in yet fails with 'working', and is there or asked for again next time. */
+export async function nightQuote({ token, hotel, city, state, noCache = false }, night, { ratesOnly = false, later = false } = {}) {
   const params = { ...common(state), ...(noCache ? { no_cache: 'true' } : {}), check_in_date: night.checkIn, check_out_date: night.checkOut };
-  let r = await search(token ? { ...params, property_token: token } : { ...params, q: [hotel, city, state].filter(Boolean).join(', ') }, { hints: { ratesOnly } });
+  let r = await search(token ? { ...params, property_token: token } : { ...params, q: [hotel, city, state].filter(Boolean).join(', ') }, { hints: { ratesOnly, later } });
   let searches = r.ok ? 1 : 0, listed = null;
   // A name search can come back as a list. Take the closest name and read its details.
   if (r.ok && !r.data.property_token && Array.isArray(r.data.properties)) {
@@ -198,16 +198,19 @@ export async function nightQuote({ token, hotel, city, state, noCache = false },
   return { ...night, ok: true, error: '', hotel: details(d), rates: rateRows(d), rooms: rooms(d), searches, ...(beside() ? { by: r.by, ...(r.instead ? { instead: r.instead } : {}) } : {}) };
 }
 
-/** Lowest rate shown for hotels around this one on one night. One search. Pass a star class to list only that class. */
-export async function areaQuotes({ hotel, city, state, address = '' }, night, hotelClass = null) {
+/** 1 when SerpApi answered beside another provider: those are counted apart. */
+const plainly = (r) => (beside() && r.by === 'serpapi' ? 1 : 0);
+
+/** Lowest rate shown for hotels around this one on one night. One search. `sure` goes straight to SerpApi, when there's no time for a second try. Pass a star class to list only that class. */
+export async function areaQuotes({ hotel, city, state, address = '' }, night, hotelClass = null, { sure = false } = {}) {
   // Anchored on the hotel's street address once we know it. A name alone can land on another town:
   // "hotels near Hotel Emma" without a city once returned a lodge and a budget inn hundreds of miles away.
   const q = `hotels near ${address || [hotel, city, state].filter(Boolean).join(', ')}`;
   const cls = hotelClass != null ? Math.round(hotelClass) : null;
-  const r = await search({ ...common(state), check_in_date: night.checkIn, check_out_date: night.checkOut, q, ...(cls >= 2 && cls <= 5 ? { hotel_class: String(cls) } : {}) });
-  if (!r.ok) return { ...night, ok: false, error: r.error, hotels: [], searches: 0 };
+  const r = await search({ ...common(state), check_in_date: night.checkIn, check_out_date: night.checkOut, q, ...(cls >= 2 && cls <= 5 ? { hotel_class: String(cls) } : {}) }, { hints: { list: true, sure } });
+  if (!r.ok) return { ...night, ok: false, error: r.error, hotels: [], searches: 0, plain: 0 };
   const hotels = (r.data.properties ?? []).map(listRow).filter((h) => h.name && h.type !== 'vacation rental');
-  return { ...night, ok: true, error: '', hotels, searches: 1 };
+  return { ...night, ok: true, error: '', hotels, searches: 1, plain: plainly(r) };
 }
 
 /** The town a hotel is in: as typed, or read from its street address ("136 E Grayson St, San Antonio, TX 78215"). */
@@ -227,37 +230,79 @@ export function townOf({ city, state }, address = '') {
  * aren't its peers. The class below is included because Google rates many true luxury peers a star lower
  * (Hotel Emma is 5-star; Hotel Valencia and Omni La Mansión are 4), and the comp set accepts a star either way.
  */
-export async function classInTown(town, night, hotelClass, state = '') {
+export async function classInTown(town, night, hotelClass, state = '', { sure = false } = {}) {
   const cls = Math.round(hotelClass);
-  if (!town || !(cls >= 2 && cls <= 5)) return { ok: false, error: 'no-town', hotels: [], searches: 0 };
-  const r = await search({ ...common(state), check_in_date: night.checkIn, check_out_date: night.checkOut, q: `hotels in ${town}`, hotel_class: [cls - 1, cls].filter((c) => c >= 2).join(',') });
-  if (!r.ok) return { ok: false, error: r.error, hotels: [], searches: 0 };
-  return { ok: true, hotels: (r.data.properties ?? []).map(listRow).filter((h) => h.name && h.type !== 'vacation rental'), searches: 1 };
+  if (!town || !(cls >= 2 && cls <= 5)) return { ok: false, error: 'no-town', hotels: [], searches: 0, plain: 0 };
+  const r = await search({ ...common(state), check_in_date: night.checkIn, check_out_date: night.checkOut, q: `hotels in ${town}`, hotel_class: [cls - 1, cls].filter((c) => c >= 2).join(',') }, { hints: { list: true, sure } });
+  if (!r.ok) return { ok: false, error: r.error, hotels: [], searches: 0, plain: 0 };
+  return { ok: true, hotels: (r.data.properties ?? []).map(listRow).filter((h) => h.name && h.type !== 'vacation rental'), searches: 1, plain: plainly(r) };
 }
 
 /** Google's own hotel search for a town, in the order it lists them. One search, shared by every hotel in the town. */
-export async function townRanking({ city, state }, night) {
+export async function townRanking({ city, state }, night, { later = false } = {}) {
   const query = `hotels in ${[city, state].filter(Boolean).join(', ')}`;
-  const r = await search({ ...common(state), check_in_date: night.checkIn, check_out_date: night.checkOut, q: query });
+  const r = await search({ ...common(state), check_in_date: night.checkIn, check_out_date: night.checkOut, q: query }, { hints: { list: true, later } });
   if (!r.ok) return { ok: false, error: r.error, query, searches: 0 };
   const all = (r.data.properties ?? []).filter((p) => !p.sponsored).map(listRow).filter((h) => h.name);
   // Left out of the ranking, but kept by id: a condo hotel filed here isn't missing from Google.
   const rentals = all.filter((h) => h.type === 'vacation rental' && h.token).map((h) => h.token);
   const list = all.filter((h) => h.type !== 'vacation rental')
     .map((h, i) => ({ position: i + 1, name: h.name, token: h.token || '', rating: h.rating, reviews: h.reviews, hotelClass: h.hotelClass }));
-  return { ok: list.length >= 5, error: list.length >= 5 ? '' : 'thin', searches: 1, ...(beside() ? { by: r.by } : {}), kind: 'hotels', query, checkedAt: new Date().toISOString(), night: night.checkIn, list, rentals };
+  return { ok: list.length >= 5, error: list.length >= 5 ? '' : 'thin', searches: 1, ...(beside() ? { by: r.by, ...(r.instead ? { instead: r.instead } : {}) } : {}), kind: 'hotels', query, checkedAt: new Date().toISOString(), night: night.checkIn, list, rentals };
 }
 
 /**
  * The full price reading for one hotel. Up to six searches when the token is known: three stays, the hotels nearby,
  * and up to two more for hotels of its class. Up to three more when Google's match turns out to be a bare listing.
+ * `had` is a reading of today's that lacks a stay: only that stay is asked for then.
  */
-export async function scanPrices(target, { today = new Date() } = {}) {
+export async function scanPrices(target, { today = new Date(), had = null } = {}) {
   const { code, currency } = localeOf(target.state);
+  // The page waits 45 seconds for a call. Once this much is gone, the lists that come last are asked of SerpApi, which is quicker.
+  const started = Date.now(), hurried = () => ({ sure: Date.now() - started > 20000 });
   const [n1, n2, n3] = sampleNights(today, code);
+  // The stays after the first can wait for the scan's next call: their pages are Bright Data's slowest.
+  const stay = (token, n, i) => nightQuote({ ...target, token }, n, { ratesOnly: i > 0, later: i > 0 });
+  const stays = (token) => Promise.all([n1, n2, n3].map((n, i) => stay(token, n, i)));
+  /** The hotels around it, widened to its own class where there are too few. */
+  const around = async (first, ownRates) => widen(await areaQuotes({ ...target, address: first?.address ?? '' }, n1), first, ownRates);
+  const widen = async (area, hotel, ownRates) => {
+    // A comp set compares like with like, so it needs hotels in this hotel's star class. The plain
+    // "hotels near" search mixes classes; when it returns fewer than four in this class, ask Google
+    // for this class only (one more search) and add those hotels to the list.
+    const cls = hotel?.hotelClass ?? null;
+    if (cls == null || !area.ok) return area;
+    const add = (more) => {
+      area.searches += more.searches;
+      area.plain += more.plain;
+      if (!more.ok) return;
+      const have = new Set(area.hotels.map((h) => h.name.toLowerCase()));
+      area.hotels = [...area.hotels, ...more.hotels.filter((h) => !have.has(h.name.toLowerCase()))];
+    };
+    const inClass = area.hotels.filter((h) => h.hotelClass != null && Math.abs(h.hotelClass - cls) <= 0.5).length;
+    if (inClass < 4) add(await areaQuotes({ ...target, address: hotel.address }, n1, cls, hurried()));
+    // Still no comp set from the neighbourhood (a luxury hotel among budget ones, like Hotel Emma, or a
+    // resort on its own, like The Broadmoor): look for its class across the whole town. One more search,
+    // spent only then. The comp set's own rules still decide who qualifies.
+    const own = ownRates.map((r) => r.rate).filter((r) => r > 0);
+    const peers = area.hotels.filter((h) => h.rating != null && h.reviews > 0 && !sameHotel(h.name, hotel.name) && !sameHotel(h.name, target.hotel));
+    if (!pickSet(hotel, own.length ? Math.min(...own) : null, peers)) {
+      const town = await classInTown(townOf(target, hotel.address), n1, cls, target.state, hurried());
+      add(town);
+      if (town.ok) area.townSearch = true;
+    }
+    return area;
+  };
   let a, b, c, area;
-  if (target.token) {
-    [a, b, c] = await Promise.all([n1, n2, n3].map((n, i) => nightQuote(target, n, { ratesOnly: i > 0 })));
+  const was = had?.ok && had.area && had.hotel?.token && had.nights?.[0]?.ok && [n1, n2, n3].every((n, i) => had.nights[i]?.checkIn === n.checkIn) ? had : null;
+  if (was) {
+    [a, b, c] = await Promise.all(was.nights.map((n, i) => (n.ok ? { ...n, hotel: was.hotel, searches: 0 } : stay(was.hotel.token, [n1, n2, n3][i], i))));
+    area = { ok: true, ...was.area, searches: 0, plain: 0 };
+  } else if (target.token) {
+    const all = [n1, n2, n3].map((n, i) => stay(target.token, n, i));
+    // The lists need only the first stay, so they don't wait for the slower ones.
+    const near = all[0].then((x) => (x.ok && sameHotel(x.hotel.name, target.hotel) && !bareListing([x]) ? around(x.hotel, x.rates) : null));
+    [a, b, c] = await Promise.all(all);
     // Only the first stay's answer carries the hotel's details when Bright Data reads the others. Without it there's nothing to grade.
     if (noDetails(a, b, c)) return unread(a, b.searches + c.searches);
     // A stored listing id can point at the wrong hotel (a sister property, say). If Google's name for it
@@ -267,64 +312,40 @@ export async function scanPrices(target, { today = new Date() } = {}) {
       const retry = await scanPrices({ ...target, token: '' }, { today });
       return { ...retry, searches: retry.searches + a.searches + b.searches + c.searches, ignoredToken: got };
     }
-    area = await areaQuotes({ ...target, address: [a, b, c].find((n) => n.ok)?.hotel?.address ?? '' }, n1);
+    area = await near;
+    if (!area) area = await areaQuotes({ ...target, address: [a, b, c].find((n) => n.ok)?.hotel?.address ?? '' }, n1);
+    else area.widened = true;
   } else {
     // No listing id yet: find the hotel by name first, and spend nothing more unless Google's match is this hotel.
     a = await nightQuote(target, n1);
     if (!a.ok || !a.hotel?.token || !sameHotel(a.hotel.name, target.hotel)) {
       return { ok: false, done: true, fetchedAt: new Date().toISOString(), hotel: null, nights: [], area: null, errors: [a.ok ? 'name-mismatch' : a.error], matched: a.hotel?.name ?? '', searches: a.searches };
     }
+    const rest = () => [stay(a.hotel.token, n2, 1), stay(a.hotel.token, n3, 2)];
     if (bareListing([a])) {
       // Look around before spending the other stays on a listing that may not be the hotel's own.
       area = await areaQuotes({ ...target, address: a.hotel.address }, n1);
-      if (!(area.ok && fullListing(a.hotel, target, area.hotels))) [b, c] = await Promise.all([n2, n3].map((n) => nightQuote({ ...target, token: a.hotel.token }, n, { ratesOnly: true })));
-    } else [b, c, area] = await Promise.all([nightQuote({ ...target, token: a.hotel.token }, n2, { ratesOnly: true }), nightQuote({ ...target, token: a.hotel.token }, n3, { ratesOnly: true }), areaQuotes({ ...target, address: a.hotel.address }, n1)]);
+      if (!(area.ok && fullListing(a.hotel, target, area.hotels))) [b, c] = await Promise.all(rest());
+    } else {
+      [b, c, area] = await Promise.all([...rest(), around(a.hotel, a.rates)]);
+      area.widened = true;
+    }
   }
   const matched = [a, b, c].find((n) => n?.ok)?.hotel;
-  const better = area.ok && bareListing([a, b, c]) ? fullListing(matched, target, area.hotels) : null;
+  const better = !was && area.ok && bareListing([a, b, c]) ? fullListing(matched, target, area.hotels) : null;
   if (better) {
     const spent = [a, b, c].reduce((n, x) => n + (x?.searches ?? 0), 0);
-    [a, b, c] = await Promise.all([n1, n2, n3].map((n, i) => nightQuote({ ...target, token: better.token }, n, { ratesOnly: i > 0 })));
+    [a, b, c] = await stays(better.token);
     a.searches += spent;
     if (noDetails(a, b, c)) return unread(a, a.searches + b.searches + c.searches + area.searches);
   }
   [b, c] = [b, c].map((n) => sameSellers(a, n));
   const first = [a, b, c].find((n) => n.ok);
-  // A comp set compares like with like, so it needs hotels in this hotel's star class. The plain
-  // "hotels near" search mixes classes; when it returns fewer than four in this class, ask Google
-  // for this class only (one more search) and add those hotels to the list.
-  const cls = first?.hotel?.hotelClass ?? null;
-  if (cls != null && area.ok) {
-    const inClass = area.hotels.filter((h) => h.hotelClass != null && Math.abs(h.hotelClass - cls) <= 0.5).length;
-    if (inClass < 4) {
-      const more = await areaQuotes({ ...target, address: first.hotel.address }, n1, cls);
-      area.searches += more.searches;
-      if (more.ok) {
-        const have = new Set(area.hotels.map((h) => h.name.toLowerCase()));
-        area.hotels = [...area.hotels, ...more.hotels.filter((h) => !have.has(h.name.toLowerCase()))];
-      }
-    }
-  }
-  // Still no comp set from the neighbourhood (a luxury hotel among budget ones, like Hotel Emma, or a
-  // resort on its own, like The Broadmoor): look for its class across the whole town. One more search,
-  // spent only then. The comp set's own rules still decide who qualifies.
-  if (cls != null && area.ok && first?.hotel) {
-    const ownRates = (a.ok ? a.rates : []).map((r) => r.rate).filter((r) => r > 0);
-    const ownRate = ownRates.length ? Math.min(...ownRates) : null;
-    const peers = () => area.hotels.filter((h) => h.rating != null && h.reviews > 0 && !sameHotel(h.name, first.hotel.name) && !sameHotel(h.name, target.hotel));
-    if (!pickSet(first.hotel, ownRate, peers())) {
-      const town = await classInTown(townOf(target, first.hotel.address), n1, cls, target.state);
-      area.searches += town.searches;
-      if (town.ok) {
-        const have = new Set(area.hotels.map((h) => h.name.toLowerCase()));
-        area.hotels = [...area.hotels, ...town.hotels.filter((h) => !have.has(h.name.toLowerCase()))];
-        area.townSearch = true;
-      }
-    }
-  }
+  if (!was && !area.widened && first) area = await widen(area, first.hotel, a.ok ? a.rates : []);
   // The third stay adds to the sample. If only that one times out, the reading stands without it: reading
-  // everything again would cost five searches to win back one.
-  const timedOut = [a, b, area].some((x) => !x.ok && x.error === 'timeout');
+  // everything again would cost five searches to win back one. One that's still to come is waited for.
+  const timedOut = [a, b, area].some((x) => !x.ok && x.error === 'timeout') || [b, c].some((x) => x.error === 'working');
+  const errors = [a, b, c, area].filter((x) => !x.ok).map((x) => x.error);
   return {
     ok: !!first,
     done: !timedOut,
@@ -335,8 +356,8 @@ export async function scanPrices(target, { today = new Date() } = {}) {
     hotel: first?.hotel ?? null,
     nights: [a, b, c].map(({ hotel: _h, ...n }) => n),
     area: area.ok ? { checkIn: area.checkIn, hotels: area.hotels, townSearch: !!area.townSearch } : null,
-    errors: [a, b, c, area].filter((x) => !x.ok).map((x) => x.error),
-    searches: a.searches + b.searches + c.searches + area.searches,
-    ...(beside() ? { plainSearches: [a, b, c].reduce((n, x) => n + (x.by === 'serpapi' ? x.searches : 0), 0) + (provider().id === 'brightdata' ? area.searches : 0) } : {}),
+    errors,
+    searches: (was?.searches ?? 0) + a.searches + b.searches + c.searches + area.searches,
+    ...(beside() ? { plainSearches: (was?.plainSearches ?? 0) + [a, b, c].reduce((n, x) => n + (x.by === 'serpapi' ? x.searches : 0), 0) + area.plain } : {}),
   };
 }

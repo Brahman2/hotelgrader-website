@@ -72,9 +72,12 @@ export function alsoMine(s, url) {
 export async function brandSearch({ hotel, city, state, site }) {
   const siteHost = host(/^https?:/.test(site || '') ? site : `https://${site || ''}`);
   const query = [hotel, city].filter(Boolean).join(' ');
-  let r = await placedSearch(query, { city, state });
-  // Bright Data is sometimes served a poorer page, without the hotel's own site. SerpApi settles whether it's really missing.
-  if (r.ok && r.by === 'brightdata' && siteHost && !(r.data.organic_results ?? []).some((x) => ownerOf(realHost(x), siteHost) === 'you')) {
+  let r = await placedSearch(query, { city, state }, { later: true });
+  // Bright Data is sometimes served a poorer page, without the hotel's own site. So it's asked once more, and then SerpApi
+  // settles whether it's really missing.
+  const poor = () => r.ok && r.by === 'brightdata' && siteHost && !(r.data.organic_results ?? []).some((x) => ownerOf(realHost(x), siteHost) === 'you');
+  if (poor()) { const again = await placedSearch(query, { city, state }); if (again.ok) r = again; }
+  if (poor()) {
     const sure = await placedSearch(query, { city, state }, { sure: true });
     if (sure.ok) r = sure;
   }
