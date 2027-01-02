@@ -417,6 +417,7 @@ export function assess(audit, crawl = null, live = null) {
     check('booking', 'engine',
       bk.main || bk.scripted || bk.engine ? 1 : webWords ? 0 : null,
       twoEngines ? `Booking links lead to ${bk.engines.length === 2 ? 'two' : bk.engines.length} booking engines: ${joinNames(bk.engines)}. That’s fine for a sister hotel. If one is left over from an earlier provider, take its links down.`
+        : bk.main && !bk.engine && /#[^/!]/.test(bk.main) && bk.main.split('#')[0] === (web.finalUrl ?? '').split('#')[0] ? 'Booking links point to a spot on your own page. We couldn’t read which booking engine takes over from there.'
         : bk.main ? `Booking links lead to ${bk.engine || hostOf(bk.main)}.`
         : bk.scripted ? `There is a “${bk.scriptedText || 'Book'}” button on your home page. A script runs it, so we couldn’t read where it leads.`
         : bk.engine ? `Your home page loads ${bk.engine}. A script does it, so we couldn’t read the link itself.` : webWords ? 'No booking link was found in the home page.' : webSolid ? OTHER_LANGUAGE : 'Your home page is built by script, so we couldn’t read its links.',
@@ -826,7 +827,15 @@ export function assess(audit, crawl = null, live = null) {
   const townState = `${audit.city ?? ''} ${audit.state ?? ''}`;
   const siteFacts = inMarkup && !(inMarkup.name && namedIn(inMarkup.name, audit.hotelName, townState) === false) ? inMarkup : null;
   const taPage = live?.tripadvisor?.ok && live.tripadvisor.found ? live.tripadvisor : null;
-  const sitePhones = [siteFacts?.telephone, ...(tapToCall.length < 4 ? tapToCall : [])].filter((p) => digits(p).length > 7);
+  // A number guests can see on the site counts before one only search engines read, which a site builder may have left as a sample.
+  const elsewhere = [lh?.phone, mp?.phone, taPage?.phone].filter((p) => digits(p).length > 7);
+  const shownPhones = (web?.contact?.phones ?? []).filter((p) => digits(p).length > 7);
+  const seenIn = (list, p) => list.some((q) => sameNumber(p, q));
+  // Four or more with none of them known elsewhere is a group's page, and could be any hotel's.
+  const useShown = shownPhones.length > 0 && (shownPhones.length < 4 || shownPhones.some((p) => seenIn(elsewhere, p)));
+  const inCode = digits(siteFacts?.telephone).length > 7 ? siteFacts.telephone : '';
+  const sitePhones = useShown ? shownPhones : inCode ? [inCode] : [];
+  const codePhone = useShown && inCode && !seenIn([...elsewhere, ...shownPhones], inCode) ? inCode : '';
   const facts = compareListings([
     lh && { source: 'Google hotel listing', name: lh.name, address: lh.address, phone: lh.phone, checkIn: lh.checkIn, checkOut: lh.checkOut },
     mp && { source: 'Google Maps', name: mp.name, address: mp.address, phone: mp.phone },
@@ -839,10 +848,11 @@ export function assess(audit, crawl = null, live = null) {
   const placeWord = (x) => ({ 'Your website': 'your website', 'Google hotel listing': 'your Google hotel listing' }[x] ?? x);
   const factWord = { name: 'name', address: 'address', phone: 'phone number', checkIn: 'check-in time', checkOut: 'check-out time' };
   check('profiles', 'accuracy', null,
-    factsOff.length ? `${factsOff.map((r) => `Your ${factWord[r.key]} isn’t the same everywhere: ${joinNames([...new Set(r.values.map((v) => v.as))].map((value) => `${value} on ${joinNames(r.values.filter((v) => v.as === value).map((v) => placeWord(v.source)))}`))}.`).join(' ')}${factsOff.some((r) => r.key === 'phone') ? ' A call-tracking line is a fair reason for a phone number to differ.' : ''}`
+    (factsOff.length ? `${factsOff.map((r) => `Your ${factWord[r.key]} isn’t the same everywhere: ${joinNames([...new Set(r.values.map((v) => v.as))].map((value) => `${value} on ${joinNames(r.values.filter((v) => v.as === value).map((v) => placeWord(v.source)))}`))}.`).join(' ')}${factsOff.some((r) => r.key === 'phone') ? ' A call-tracking line is a fair reason for a phone number to differ.' : ''}`
       : factsSame.length ? `Your ${joinNames(factsSame.map((r) => factWord[r.key]))} ${factsSame.length === 1 ? 'agrees' : 'agree'} wherever we saw ${factsSame.length === 1 ? 'it' : 'them'}: ${joinNames(factSources.map(placeWord))}.`
-        : 'We didn’t get the same detail from two places this scan, so there was nothing to compare.',
-    'Google, your website and Tripadvisor', { when: lh ? px?.fetchedAt ?? live?.prices?.fetchedAt : live?.gbp?.checkedAt, seen: factsOff.length + factsSame.length > 0, differs: factsOff.length > 0 });
+        : 'We didn’t get the same detail from two places this scan, so there was nothing to compare.')
+      + (codePhone ? ` The details your website’s code gives search engines list ${codePhone}, which we didn’t see anywhere else. If that isn’t your number, ask whoever runs your site to correct it.` : ''),
+    'Google, your website and Tripadvisor', { when: lh ? px?.fetchedAt ?? live?.prices?.fetchedAt : live?.gbp?.checkedAt, seen: factsOff.length + factsSame.length > 0, differs: factsOff.length > 0 || !!codePhone });
   check('profiles', 'details', null,
     'We don’t compare room, amenity or policy details between listings yet. Apple Maps, Bing and ChatGPT business profiles aren’t read yet.', '');
 
