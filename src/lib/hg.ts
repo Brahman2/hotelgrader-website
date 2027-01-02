@@ -166,8 +166,9 @@ export interface OwnScan {
  */
 export async function fetchScan(hotel: string, city: string, state: string, signal?: AbortSignal, onProgress?: (scan: OwnScan) => void, pid = ''): Promise<OwnScan | null> {
   let last: OwnScan | null = null;
-  // Bright Data's reviews and Facebook can take a minute or two. Asking again for those costs nothing, so it's done more often.
-  for (let attempt = 0; attempt < (last?.working ? 9 : 5); attempt++) {
+  // Bright Data's reviews and Facebook can take a minute or two. Asking again for those costs nothing, so those calls
+  // don't count towards the five. The server takes ten calls a minute, so a short wait goes between them.
+  for (let asks = 0, attempt = 0; asks < 5 && attempt < 10; attempt++) {
     try {
       const res = await fetch('/api/scan', {
         method: 'POST',
@@ -176,13 +177,15 @@ export async function fetchScan(hotel: string, city: string, state: string, sign
         // The slowest call opens a Google Maps page through Bright Data, which can take 24 seconds.
         signal: stopAfter(45000, signal),
       });
+      if (res.status === 429 && last) { await sleep(8000); continue; }
       if (!res.ok) return last;
       const scan = ((await res.json())?.scan ?? null) as OwnScan | null;
       if (!scan) return last;
       last = scan;
       onProgress?.(scan);
       if (!scan.pending) return scan;
-    } catch { if (signal?.aborted) return last; }
+      if (scan.working) await sleep(1500); else asks++;
+    } catch { if (signal?.aborted) return last; asks++; }
   }
   return last;
 }
