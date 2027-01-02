@@ -179,7 +179,10 @@ test('a hotel that was closed, sold out or filed under rentals isn’t marked do
   assert.match(at((p) => empty(p.nights[0]), { night: first }).observed, /sold out or closed, so this isn’t scored/);
   assert.equal(at((p) => empty(p.nights[0]), { night: second }).earned, 0, 'only the night of the list matters');
   assert.equal(at((p) => empty(p.nights[0])).earned, 0, 'with no matching night, every stay has to be empty');
-  assert.equal(at((p) => p.nights.forEach(empty)).earned, null);
+  const all = at((p) => p.nights.forEach(empty), { night: '2020-01-01' });
+  assert.equal(all.earned, null);
+  assert.match(all.observed, /on the nights we checked either/);
+  assert.equal(at((p) => { p.nights = p.nights.slice(0, 1); p.nights.forEach(empty); }, { night: '2020-01-01' }).earned, 0, 'one empty night that isn’t the list’s says too little');
   const rental = at((p) => { p.hotel.token = 'condo'; }, { night: first, rentals: ['condo'] });
   assert.equal(rental.earned, null);
   assert.match(rental.observed, /vacation rentals/);

@@ -689,7 +689,7 @@ function Visibility({ a }: { a: Assessment }) {
   const hotelCell = (r: Row) => r.kind === 'brand'
     ? (r.panel ? <span className="grade--a text-[13px]">your panel shows</span> : <Absent>no panel shown</Absent>)
     : !r.boxShown ? <Unseen>not read</Unseen>
-      : <>{r.box != null ? <Place n={r.box} of={r.boxSize} /> : <Absent>not on first page</Absent>}{r.boxNote && <span className="meta block">{r.boxNote}</span>}</>;
+      : <>{r.box != null ? <Place n={r.box} of={r.boxSize} /> : v.boxUnscored ? <Unseen>not listed, not scored</Unseen> : <Absent>not on first page</Absent>}{r.boxNote && <span className="meta block">{r.boxNote}</span>}</>;
   const webCell = (r: Row) => r.organic != null ? <Place n={r.organic} /> : r.organicKnown ? <Absent>not in top 10</Absent> : <Unseen>couldn’t tell</Unseen>;
   const holdCell = (r: Row) => r.kind === 'brand'
     ? (r.otas > 0 ? `${r.otas} of ${r.results} results are booking sites` : 'no booking sites on the page')
@@ -704,6 +704,7 @@ function Visibility({ a }: { a: Assessment }) {
         {v.boxSearches > 0
           ? v.boxHits > 0
             ? <>You’re on the first page of Google’s hotel search for {town}{first ? <>, <span className={first <= 5 ? 'grade--a' : 'grade--c'}>{ordinal(first)} of {firstOf}</span></> : null}.</>
+            : v.boxUnscored ? <>Google’s hotel search for {town} didn’t list you, but {v.boxUnscored}. This isn’t scored.</>
             : <>Google’s hotel search for {town} lists {firstOf || 'a page of'} hotels first, and <span className="grade--f">you aren’t one of them</span>.</>
           : v.organicHits > 0
             ? <>Your own site reaches the first page for {v.organicHits} of {v.searches} open searches for a hotel in {town}.</>
