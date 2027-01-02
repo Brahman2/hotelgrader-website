@@ -30,7 +30,7 @@ function realHost(x) {
 
 /** One search for one town. */
 export async function marketSearch({ city, state, query }) {
-  const r = await placedSearch(query, { city, state });
+  const r = await placedSearch(query, { city, state }, { later: true });
   if (!r.ok) return { ok: false, error: r.error, query, searches: 0 };
   const d = r.data;
   const results = (d.organic_results ?? []).slice(0, 10).map((x, i) => {

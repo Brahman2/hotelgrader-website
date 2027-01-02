@@ -1,13 +1,14 @@
 // Bright Data, the free pairing with SerpApi (scanner/serpapi.mjs picks which one answers what).
 //
 // Its free plan is 5,000 credits a month: one a Google page, one a profile or review. Like scanner/searchapi.mjs, this
-// turns a question asked in SerpApi's words into Bright Data's, and the answer back. It can't list the hotels in an
-// area, and its hotel page has rates but no star class, amenities or photos, so SerpApi keeps those.
+// turns a question asked in SerpApi's words into Bright Data's, and the answer back. Its hotel page has rates but no star
+// class, amenities or photos, so SerpApi keeps the hotel's own listing. Lists of hotels are read in scanner/hotel-list.mjs.
 //
 // The Google pages were checked against real answers in December 2026, next to SerpApi's for the same hotel.
 // docs/search-provider.md says what was found, and what still follows only the documentation.
 
 import { createHash } from 'node:crypto';
+import { listPage, readList } from './hotel-list.mjs';
 
 const API = 'https://api.brightdata.com';
 const NO_RESULTS = 'Google hasn\'t returned any results for this query.';
@@ -15,9 +16,11 @@ const NO_RESULTS = 'Google hasn\'t returned any results for this query.';
  * In milliseconds: how long a Google page gets (a hotel's takes 4 to 12 seconds, a search 2 to 6, Maps about 20), how long
  * starting a scraper gets, how long one call waits for it, and how often it looks. The page waits 45 seconds for a call.
  */
-const PAGE_MS = 20000, SEARCH_MS = 12000, MAPS_MS = 24000, START_MS = 10000, SCRAPE_MS = Number(process.env.BRIGHTDATA_WAIT_MS || 8000), POLL_MS = Math.min(1500, SCRAPE_MS);
+const PAGE_MS = 20000, LIST_MS = 14000, SEARCH_MS = 12000, MAPS_MS = 24000, START_MS = 10000, SCRAPE_MS = Number(process.env.BRIGHTDATA_WAIT_MS || 8000), POLL_MS = Math.min(1500, SCRAPE_MS);
 // A search Google blocks isn't charged, and can't be sent again for 15 seconds.
 const AGAIN_MS = Number(process.env.BRIGHTDATA_AGAIN_MS || 16000), SOON_MS = 5000;
+// Most hotel pages and lists are in well before this. One that isn't is usually stuck, and a second one asked for beside it isn't.
+const SPARE = process.env.BRIGHTDATA_SPARE_MS, PAGE_SPARE_MS = Number(SPARE || 8000), LIST_SPARE_MS = Number(SPARE || 5000);
 const DAY = 864e5;
 
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -135,19 +138,28 @@ const reviewRow = (r) => {
 
 /**
  * Each engine Bright Data can answer: what to open and how to read it. Null when it can't answer this one, and SerpApi does.
- * `hints` is what the collector knows that SerpApi doesn't need: { ratesOnly, name, place, total }.
+ * `hints` is what the collector knows that SerpApi doesn't need: { ratesOnly, list, at, later, name, place, total }.
+ * `spare` is when a second try starts beside a slow first one. `later` marks a page worth asking for again on the scan's
+ * next call before SerpApi is, by the name its answer is kept under.
  */
 const ENGINES = {
-  google_hotels: (q, { ratesOnly }) => (ratesOnly && q.property_token && !q.no_cache ? {
-    page: googlePage(`/travel/hotels/entity/${encodeURIComponent(q.property_token)}/prices`, q, { brd_dates: `${q.check_in_date},${q.check_out_date}`, brd_currency: q.currency }),
-    read: (d) => hotelPage(d, q),
-  } : null),
-  google: (q) => ({ page: googlePage('/search', q, { q: q.q, uule: q.location ? uule(q.location) : undefined }), ms: SEARCH_MS, again: true, read: webPage }),
+  google_hotels: (q, { ratesOnly, list: asList, later, at }) => {
+    if (asList && listPage(q)) return { page: listPage(q), ms: LIST_MS, spare: LIST_SPARE_MS, later: later ? listPage(q) : '', html: true, read: (html) => readList(html, q, at) };
+    if (!ratesOnly || !q.property_token || q.no_cache) return null;
+    const page = googlePage(`/travel/hotels/entity/${encodeURIComponent(q.property_token)}/prices`, q, { brd_dates: `${q.check_in_date},${q.check_out_date}`, brd_currency: q.currency });
+    return { page, spare: PAGE_SPARE_MS, later: later ? page : '', read: (d) => hotelPage(d, q) };
+  },
+  google: (q, { later }) => {
+    const page = googlePage('/search', q, { q: q.q, uule: q.location ? uule(q.location) : undefined });
+    return { page, ms: SEARCH_MS, again: true, later: later ? page : '', read: webPage };
+  },
   google_maps: (q, { name, isIt }) => {
     const asked = q.q ?? name;
     if (!asked) return null;
     const at = q.ll ? `/${q.ll}` : '';
-    return { page: googlePage(`/maps/search/${encodeURIComponent(asked)}${at}`, q), ms: MAPS_MS, read: (d) => {
+    const page = googlePage(`/maps/search/${encodeURIComponent(asked)}${at}`, q);
+    // Not for suggestions as someone types (`ll`): there is no next call.
+    return { page, ms: MAPS_MS, later: q.ll ? '' : `${page} ${q.place_id ?? ''}`, read: (d) => {
       const found = list(d.organic).map((p) => ({ ...place(p), claimed: p.claimed === true }));
       if (!q.place_id && !isIt) return found.length ? { local_results: found } : undefined;
       const hit = found.find((p) => (q.place_id ? p.place_id === q.place_id : isIt(p.title)));
@@ -205,8 +217,10 @@ let jobs = { get: async (k) => memory.get(k) ?? null, setJSON: async (k, v) => {
 /** Where jobs are written down: a Netlify Blobs store. Without one, this instance's memory. */
 export function keepJobsIn(store) { if (store) jobs = store; }
 
+const digest = (x) => createHash('sha256').update(x).digest('hex').slice(0, 32);
+
 async function scrape(what, key) {
-  const name = `${what.scrape}/${createHash('sha256').update(JSON.stringify(what.input)).digest('hex').slice(0, 32)}`;
+  const name = `${what.scrape}/${digest(JSON.stringify(what.input))}`;
   const had = await jobs.get(name, { type: 'json' }).catch(() => null);
   let job = had && Date.now() - Date.parse(had.at) < JOB_LASTS ? had : null;
   const write = async (change) => { job = { ...job, ...change }; await jobs.setJSON(name, job).catch(() => null); };
@@ -240,32 +254,79 @@ async function scrape(what, key) {
   return data ? { ok: true, error: '', data, billed, unsure: false } : fail(job.failed, { billed });
 }
 
+/** One page, opened and read. Throws only what fetch throws. */
+async function open(what, { key, zone }, ms, signal) {
+  const res = await fetch(`${API}/request`, {
+    method: 'POST', headers: { ...auth(key), 'Content-Type': 'application/json' }, body: JSON.stringify({ zone, url: what.page, format: 'raw' }),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms),
+  });
+  // A page it couldn't open still answers 200. The real status is in a header, and the reason in another.
+  const inner = Number(res.headers.get('x-brd-status-code')) || 0;
+  const status = res.ok && inner >= 400 ? inner : res.status;
+  const text = await res.text();
+  if (!res.ok || status >= 400) return refusal(status, `${res.headers.get('x-brd-error') ?? ''} ${text}`);
+  let d = text;
+  if (!what.html) try { d = JSON.parse(text); } catch { return fail('unreadable'); }
+  const data = what.read(d);
+  return data ? { ok: true, error: '', data, billed: 1, unsure: false } : fail(NO_RESULTS, { billed: 1 });
+}
+
+const quiet = (e) => ({ ...fail(e?.name === 'TimeoutError' ? 'timeout' : 'network', { billed: e?.name === 'TimeoutError' ? 1 : 0 }) });
+
+/** Two tries at one page: the second when the first fails, or beside it when it's slow. The first good answer wins. Never throws. */
+async function twice(what, keys) {
+  const ms = what.ms ?? PAGE_MS, started = Date.now(), stop = new AbortController();
+  const first = open(what, keys, ms, stop.signal).catch(quiet);
+  let timer;
+  const early = await Promise.race([first, new Promise((r) => { timer = setTimeout(r, what.spare); })]);
+  clearTimeout(timer);
+  if (early?.ok || early?.fatal) return early;
+  const second = open(what, keys, Math.max(1000, ms - (Date.now() - started)), stop.signal).catch(quiet);
+  const good = (p) => p.then((r) => (r.ok ? r : Promise.reject(r)));
+  const won = await Promise.any([good(first), good(second)]).catch(() => null);
+  if (won) {
+    stop.abort();
+    // The other one may have been charged for too, unless it was refused.
+    return { ...won, billed: early ? 1 + early.billed : 2 };
+  }
+  const [a, b] = await Promise.all([first, second]);
+  return { ...b, fatal: a.fatal || b.fatal, billed: a.billed + b.billed };
+}
+
+/**
+ * A page that can wait for the scan's next call. One that wasn't read is asked for again then, and SerpApi only after that.
+ * One that was is kept, so the call that comes back for the others doesn't pay for it twice.
+ */
+async function held(what, run) {
+  const name = `page/${digest(what.later)}`;
+  const was = await jobs.get(name, { type: 'json' }).catch(() => null);
+  const had = was && Date.now() - Date.parse(was.at) < JOB_LASTS ? was : null;
+  if (had?.data) return { ok: true, error: '', data: had.data, billed: 0, unsure: false };
+  const r = await run(!had);
+  const keep = (x) => jobs.setJSON(name, { at: new Date().toISOString(), ...x }).then(() => true, () => false);
+  if (r.ok) { await keep({ data: r.data }); return r; }
+  // An answer we could read, even an empty one, won't be another next time. And if we can't write down that we tried, don't try for ever.
+  if (had || r.fatal || r.error === NO_RESULTS || !(await keep({ tried: r.error }))) return r;
+  return { ...fail('working', { billed: r.billed, unsure: false }), working: true };
+}
+
 /**
  * One question. Returns { ok, data, error, billed, unsure, fatal, working }: `billed` is the credits it took, `unsure`
  * means the answer wasn't good enough to stand, so SerpApi may be asked, and `working` that it isn't in yet. Throws only
  * what fetch throws.
  */
-export async function ask(what, { key, zone }) {
-  if (what.scrape) return scrape(what, key);
-  // A page it couldn't open still answers 200. The real status is in a header, and the reason in another.
-  const open = async () => {
-    const res = await post('/request', key, { zone, url: what.page, format: 'raw' }, what.ms ?? PAGE_MS);
-    const inner = Number(res.headers.get('x-brd-status-code')) || 0;
-    const status = res.ok && inner >= 400 ? inner : res.status;
-    return { status, ok: res.ok && status < 400, text: `${status < 400 ? '' : `${res.headers.get('x-brd-error') ?? ''} `}${await res.text()}` };
-  };
-  const started = Date.now();
-  let res = await open();
-  // Blocked quickly, there's time for one more try, which saves one of SerpApi's searches.
-  if (what.again && (res.status === 502 || res.status === 429) && Date.now() - started < SOON_MS) {
+export async function ask(what, keys) {
+  if (what.scrape) return scrape(what, keys.key);
+  const run = async (comesBack = false) => {
+    if (what.spare) return twice(what, keys);
+    const started = Date.now();
+    const r = await open(what, keys, what.ms ?? PAGE_MS);
+    // Blocked quickly, there's time for one more try, which saves one of SerpApi's searches. Unless the next call is that try.
+    if (comesBack || !what.again || !/^http-(502|429)$/.test(r.error) || Date.now() - started >= SOON_MS) return r;
     await pause(AGAIN_MS);
-    res = await open();
-  }
-  if (!res.ok) return refusal(res.status, res.text);
-  let d;
-  try { d = JSON.parse(res.text); } catch { return fail('unreadable'); }
-  const data = what.read(d);
-  return data ? { ok: true, error: '', data, billed: 1, unsure: false } : fail(NO_RESULTS, { billed: 1 });
+    return open(what, keys, what.ms ?? PAGE_MS);
+  };
+  return what.later ? held(what, (first) => run(first).catch(quiet)) : run();
 }
 
 /** Whether the account won't tell us its credits: a key that's wrong, expired or without billing access. */

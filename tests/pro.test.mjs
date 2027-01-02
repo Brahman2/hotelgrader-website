@@ -15,7 +15,7 @@ import {
   cancelBilling, cardsFor, DEFAULTS, dueNotices, erasePro, frame, getBilling, getSettings, getSub, openStore, readiness, runPro, saveSettings,
   endTrial, markFix, marksOf, readCheckout, resumeBilling, spentIn, standing, startTrial, stopAlerts, subId, syncBilling, watchedHotels,
 } from '../netlify/lib/pro.mjs';
-import { keptFor, saveWatched } from '../netlify/lib/pro-room.mjs';
+import { creditsKeptFor, CREDIT_FLOOR, CREDITS_PER_CHECK, keptFor, saveWatched } from '../netlify/lib/pro-room.mjs';
 import { nightQuote } from '../scanner/prices.mjs';
 import pro from '../netlify/functions/pro.mjs';
 import webhook from '../netlify/functions/stripe-webhook.mjs';
@@ -714,16 +714,21 @@ test('free grades leave Pro the searches for the weeks that are left', async () 
   const day = (n) => new Date(NOW.getTime() + n * DAY);
   const kept = async (now) => keptFor(await s.get('watched', { type: 'json' }), now);
   await saveWatched(s, 3, { left: 20, now: NOW });
-  assert.equal(await kept(NOW), 3 * 5 * 8 + 23); // not seen to renew yet: a whole month
+  assert.equal(await kept(NOW), 3 * 5 * 7 + 5); // not seen to renew yet: a whole month
   await saveWatched(s, 3, { left: 250, now: day(1) });
-  assert.equal(await kept(day(1)), 3 * 5 * 8 + 23);
+  assert.equal(await kept(day(1)), 3 * 5 * 7 + 5);
   await saveWatched(s, 3, { left: 200, now: day(2) });
-  assert.equal(await kept(day(12)), 3 * 3 * 8 + 23);
-  assert.equal(await kept(day(30)), 3 * 1 * 8 + 23);
+  assert.equal(await kept(day(12)), 3 * 3 * 7 + 5);
+  assert.equal(await kept(day(30)), 3 * 1 * 7 + 5);
   await saveWatched(s, 2); // a sign-up, with no balance read
-  assert.equal(await kept(day(30)), 2 * 1 * 8 + 23);
-  assert.equal(await kept(day(40)), 2 * 5 * 8 + 23);
+  assert.equal(await kept(day(30)), 2 * 1 * 7 + 5);
+  assert.equal(await kept(day(40)), 2 * 5 * 7 + 5);
   assert.equal(keptFor({}), 0);
+  // All of the month's checks in Bright Data's credits, whatever the date.
+  assert.equal(creditsKeptFor({ hotels: 2 }), 2 * 5 * 60 + 60);
+  // A check that starts at the floor and uses all it's allowed isn't stopped part-way: scanFor asks for 10 + 50 before each call.
+  assert.ok(CREDIT_FLOOR - CREDITS_PER_CHECK >= 10 + 50);
+  assert.equal(creditsKeptFor({}), 0);
 });
 
 test('the most hotels on Pro has to be a whole number', async () => {

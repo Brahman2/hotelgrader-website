@@ -20,8 +20,8 @@ async function alerts() {
 
 /** Email the team about the search budget, once a day per level ('low' or 'out'). Returns true if sent. */
 export async function budgetAlert(level, left) {
-  const { id, name, dashboard, extraSearches } = provider();
-  const most = 32 + extraSearches;
+  const { id, name, dashboard, extraSearches, perGrade } = provider();
+  const most = perGrade ?? 32 + extraSearches;
   const n = left == null ? 'an unknown number of' : left.toLocaleString('en-US');
   const out = level === 'out';
   return tell({
@@ -102,7 +102,7 @@ async function tell({ key, subject, said, dashboard }) {
 export async function plainLeft() {
   const other = beside();
   if (!other) return null;
-  const [left, kept] = await Promise.all([searchesLeft(other), other.essential ? keptForPro() : 0]);
+  const [left, kept] = await Promise.all([searchesLeft(other), other.essential ? keptForPro().then((k) => k.searches) : 0]);
   // Free grades stop at what's kept for Pro, so the warning comes about ten grades before that.
   return { name: other.name, low: Math.max(LOW_PLAIN, other.essential ? kept + other.perScan * 10 : 0), does: other.does, perScan: other.perScan, kept, left };
 }

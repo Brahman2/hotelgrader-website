@@ -70,7 +70,7 @@ const freshEnough = (x, ttl = DAY) => !!stampOf(x) && Date.now() - Date.parse(st
 
 /**
  * One cached reading. `read` runs only when the cache is stale and spending is allowed; `allowed` is handed the part
- * already read, if any. `keep` picks out a reading that failed for good, so it isn't paid for again all day.
+ * already read, if any, and so is `read`. `keep` picks out a reading that failed for good, so it isn't paid for again all day.
  * `key` can be a list: a reading kept under any of them will do, and a new one is kept under the first.
  */
 async function cached(storeName, key, { fresh, allowed, complete = () => true, keep = () => false, ttl = DAY }, read) {
@@ -86,7 +86,7 @@ async function cached(storeName, key, { fresh, allowed, complete = () => true, k
   if (usable && complete(usable)) return usable;
   if (freshEnough(hit, DAY) && keep(hit)) return hit;
   if (!fresh || !(await allowed(usable))) return usable;
-  const got = await read();
+  const got = await read(usable);
   try { if (s && (got?.ok || keep(got))) await s.setJSON(keys[0], got); } catch { /* cache write failed: the reading still stands */ }
   return got?.ok ? got : usable ?? got;
 }
@@ -113,7 +113,9 @@ export async function rivalRates(prices, target) {
   const checkIn = prices?.area?.checkIn;
   if (!checkIn || !top.length) return { ok: false, error: 'no-set', searches: 0 };
   const night = { kind: 'midweek', checkIn, checkOut: nextDay(checkIn) };
-  const got = await Promise.all(top.map((h) => nightQuote({ token: h.token, hotel: h.name, state: target.state }, night, { ratesOnly: true }).catch(() => ({ ok: false, rates: [], searches: 0 }))));
+  const got = await Promise.all(top.map((h) => nightQuote({ token: h.token, hotel: h.name, state: target.state }, night, { ratesOnly: true, later: true }).catch(() => ({ ok: false, rates: [], searches: 0 }))));
+  // Some of them weren't in yet. Those that were are kept (scanner/brightdata.mjs), so the scan's next call only waits for the rest.
+  if (got.some((q) => q.error === 'working')) return { ok: false, done: false, error: 'working', searches: got.reduce((n, q) => n + (q.searches ?? 0), 0) };
   // Bright Data gives a hotel's rates without its website. The list the hotel came from has it.
   const siteOf = new Map((prices.area.hotels ?? []).map((h) => [h.token, h.link]));
   const hotels = top.map((h, i) => {
@@ -173,8 +175,8 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const haveBudget = async () => {
     if (!hasKey()) return false;
     const other = beside();
-    budget ??= Promise.all([searchesLeft(), other?.essential ? searchesLeft(other) : null, other?.essential && !pro ? keptForPro() : 0]).then(([left, lists, kept]) => {
-      if (left != null && left < RESERVE + PER_SCAN + provider().extraSearches) return refuse('monthly', left);
+    budget ??= Promise.all([searchesLeft(), other?.essential ? searchesLeft(other) : null, other?.essential && !pro ? keptForPro() : { searches: 0, credits: 0 }]).then(([left, lists, { searches: kept, credits }]) => {
+      if (left != null && left < RESERVE + (provider().perGrade ?? PER_SCAN + provider().extraSearches) + credits) return refuse('monthly', left);
       if (lists != null && lists < other.perScan + kept) { refused = 'monthly'; return plainAlert(lists < other.perScan ? 'out' : 'kept', lists).catch(() => false); }
       return null;
     });
@@ -204,7 +206,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   let prices = listedAs ? await shared(listedAs) : null;
   if (prices) key = listedAs;
   else {
-    prices = await cached(PRICES, typed, { fresh, allowed: mayStart, complete: whole, keep: settledMiss }, () => scanPrices({ ...target, token })).catch(() => null);
+    prices = await cached(PRICES, typed, { fresh, allowed: mayStart, complete: whole, keep: settledMiss }, (had) => scanPrices({ ...target, token }, { had })).catch(() => null);
     const one = prices?.ok ? listingKey(target, prices.hotel) : '';
     if (one) {
       key = one;
@@ -235,7 +237,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const onMaps = listed ? null : await profile;
   // Maps through Bright Data can take 20 seconds and more. What else would start now waits for the page's next call.
   let held = false;
-  if (bright && go && onMaps?.ok && Date.now() - started > 12000) { slow = held = true; go = false; }
+  if (bright && go && (onMaps?.error === 'working' || (onMaps?.ok && Date.now() - started > 12000))) { slow = held = true; go = false; }
   const site = listed || (onMaps?.ok && onMaps.found ? ownSite(onMaps.website) : '');
   const flagged = !!brandOf(site);
   // Rates in two currencies can't sit in one table. A reading from before a country was read in its own money is dropped.
@@ -253,7 +255,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     }).catch(() => null) : null,
     known && adsOn() ? cached('ad-reads-v2', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
     profile,
-    ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK, complete: (x) => Array.isArray(x.rentals) }, () => townRanking(target, sampleNights(new Date(), localeOf(target.state).code)[0])).catch(() => null)] : []),
+    ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK, complete: (x) => Array.isArray(x.rentals) }, () => townRanking(target, sampleNights(new Date(), localeOf(target.state).code)[0], { later: true, at: prices?.hotel })).catch(() => null)] : []),
     ...asks.map((query) => cached('market-searches-v2', `${town}_${slug(query)}`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => marketSearch({ ...target, query })).catch(() => null)),
   ]);
   // SerpApi, beside SearchApi, ran out during these readings. The grade goes on; the team should know.

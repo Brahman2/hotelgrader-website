@@ -14,7 +14,7 @@ const BASE = 'https://serpapi.com';
 
 const chosen = () => String(process.env.SEARCH_PROVIDER ?? '').trim().toLowerCase();
 const onSearchApi = () => chosen() === 'searchapi' && !!process.env.SEARCHAPI_KEY;
-/** Bright Data can't find a hotel or list its neighbours, so it's only used with SerpApi beside it. */
+/** Bright Data's page for a hotel lacks its star class and who sells its own rooms, so it's only used with SerpApi beside it. */
 const onBrightData = () => chosen() === 'brightdata' && !!process.env.BRIGHTDATA_KEY && !!process.env.BRIGHTDATA_ZONE && !!process.env.SERPAPI_KEY;
 const serpapi = () => ({ id: 'serpapi', name: 'SerpAPI', dashboard: 'https://serpapi.com/dashboard', key: process.env.SERPAPI_KEY, usdPerSearch: 0.015, extraSearches: 0 });
 /** The most plain Google searches in one grade: one for the hotel's name, three for its town. */
@@ -24,14 +24,16 @@ export const PLAIN_PER_SCAN = 4;
  * `perScan` is the most it answers in a grade, `does` what that is, and `essential` whether a grade can't start without it.
  */
 export const beside = () => (onBrightData()
-  ? { ...serpapi(), perScan: 8, does: 'the hotel lists and each hotel’s own listing', essential: true }
+  ? { ...serpapi(), perScan: 5, does: 'each hotel’s own listing and what Bright Data couldn’t read', essential: true }
   : onSearchApi() && process.env.SERPAPI_KEY ? { ...serpapi(), perScan: PLAIN_PER_SCAN, does: 'the plain Google searches', essential: false } : null);
 /** Readings that take searches and aren't worth them on the free plans: ads aren't graded, and Tripadvisor's page only confirms an address. */
 export const skips = (what) => onBrightData() && ['ads', 'tripadvisor', 'more-reviews'].includes(what);
 
 /** Who answers. Without a SearchApi key it stays SerpApi, so a half-done switch can't stop the scans. */
 export function provider() {
-  if (onBrightData()) return { id: 'brightdata', name: 'Bright Data', dashboard: 'https://brightdata.com/cp/billing', key: process.env.BRIGHTDATA_KEY, usdPerSearch: 0.0015, extraSearches: 0 };
+  if (onBrightData()) return { id: 'brightdata', name: 'Bright Data', dashboard: 'https://brightdata.com/cp/billing', key: process.env.BRIGHTDATA_KEY, usdPerSearch: 0.0015, extraSearches: 0,
+    // Credits, not searches: about 45 a grade, 20 of them for reviews.
+    perGrade: 50 };
   return onSearchApi()
     ? { id: 'searchapi', name: 'SearchApi', dashboard: 'https://www.searchapi.io', key: process.env.SEARCHAPI_KEY, usdPerSearch: 0.004,
       // SearchApi lists hotels by name but doesn't open the one that matches, so finding a new hotel can take one more search.
