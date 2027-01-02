@@ -169,6 +169,26 @@ test('a town search credits a hotel found in the regular results, and never says
   assert.match(with_(web(6)).observed, /Your own site is #6 in the regular results for “best hotels in Honolulu”/);
 });
 
+test('a hotel that was closed, sold out or filed under rentals isn’t marked down for missing the town’s hotel list', () => {
+  const list = ['Aspen House', 'Birch Hotel', 'Cedar Inn', 'Dove Hotel', 'Elm Lodge', 'Fern Hotel'].map((name, i) => ({ position: i + 1, name, token: `t${i}`, hotelClass: 3, rating: 4.4 }));
+  const at = (change, extra = {}) => { const r = copy(); r.live.market = { asked: [], readings: [{ ok: true, kind: 'hotels', query: 'hotels in Anytown', list, ...extra }] }; change(r.live.prices); return check(run(r), 'discovery', 'non-brand'); };
+  const empty = (n) => { n.rates = []; n.rooms = []; };
+  const [first, second] = fixture.live.prices.nights.map((n) => n.checkIn);
+  assert.equal(at(() => {}, { night: first }).earned, 0, 'on sale and not listed still counts');
+  assert.equal(at((p) => empty(p.nights[0]), { night: first }).earned, null);
+  assert.match(at((p) => empty(p.nights[0]), { night: first }).observed, /sold out or closed, so this isn’t scored/);
+  assert.equal(at((p) => empty(p.nights[0]), { night: second }).earned, 0, 'only the night of the list matters');
+  assert.equal(at((p) => empty(p.nights[0])).earned, 0, 'with no matching night, every stay has to be empty');
+  const all = at((p) => p.nights.forEach(empty), { night: '2020-01-01' });
+  assert.equal(all.earned, null);
+  assert.match(all.observed, /on the nights we checked either/);
+  assert.equal(at((p) => { p.nights = p.nights.slice(0, 1); p.nights.forEach(empty); }, { night: '2020-01-01' }).earned, 0, 'one empty night that isn’t the list’s says too little');
+  const rental = at((p) => { p.hotel.token = 'condo'; }, { night: first, rentals: ['condo'] });
+  assert.equal(rental.earned, null);
+  assert.match(rental.observed, /vacation rentals/);
+  assert.equal(at((p) => { p.hotel.token = 'condo'; }, { night: first, rentals: ['other'] }).earned, 0);
+});
+
 test('one old booking link reads as one', () => {
   const r = copy();
   r.crawl.booking = { ...r.crawl.booking, buttons: 3, staleCount: 1, stale: [{ url: 'https://x.example/', text: 'Winter offer', pastDate: '2025-01-04' }] };

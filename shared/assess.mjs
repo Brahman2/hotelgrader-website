@@ -37,7 +37,7 @@ import { compareListings } from './listing.mjs';
 import { readPhotos, siteImages } from './photos.mjs';
 import { localeOf, moneyIn, parityChannels, regionOf } from './locale.mjs';
 
-export const METHOD_VERSION = '2.12';
+export const METHOD_VERSION = '2.13';
 
 /** Importance of each function, in points out of 100. Heaviest first: the report and the methodology page list them in this order. */
 export const FUNCTIONS = [
@@ -744,9 +744,19 @@ export function assess(audit, crawl = null, live = null) {
   const myResult = (m) => (myRoot ? m.results.find((r) => r.domain && siteOf(r.domain) === myRoot && (!onGroupSite || namesMe(r.title))) ?? null : null);
   const inResults = (live?.market?.readings ?? []).filter((m) => m?.ok && m.kind !== 'hotels').map((m) => ({ query: m.query, at: myResult(m)?.position ?? null })).filter((x) => x.at != null && x.at <= 10).sort((a, b) => a.at - b.at)[0] ?? null;
   const listed = places.length ? places.reduce((t, p) => t + placeScore(p.i), 0) / places.length : null;
+  // Missing from that list isn't always a low rank. A hotel no site had a rate for may have been sold out or closed for
+  // the season, and one Google files under vacation rentals isn't in its list of hotels at all.
+  const missing = places.length > 0 && places.every((p) => p.i < 0) && !inResults;
+  const pricedNights = (live?.prices?.ok ? live.prices.nights ?? [] : []).filter((n) => n.ok);
+  // The list is kept for a week, so its night may not be one priced here. Then every stay has to be empty, two at least.
+  const townNight = pricedNights.find((n) => n.checkIn === town?.night);
+  const noRoom = missing && (townNight ? !townNight.rates?.length : pricedNights.length >= 2 && pricedNights.every((n) => !n.rates?.length));
+  const asRental = missing && !!lh?.token && (town?.rentals ?? []).includes(lh.token);
   check('discovery', 'non-brand',
-    listed == null ? null : inResults ? Math.max(listed, inResults.at <= 3 ? 0.9 : 0.6) : listed,
-    places.length
+    listed == null || noRoom || asRental ? null : inResults ? Math.max(listed, inResults.at <= 3 ? 0.9 : 0.6) : listed,
+    asRental ? 'Google lists you with vacation rentals in your town, not with hotels, so you aren’t in its hotel list. Not scored.'
+      : noRoom ? `You weren’t in Google’s hotel list for your town, but no site showed a rate for you on ${townNight ? 'the same night' : 'the nights we checked'} either. You may have been sold out or closed, so this isn’t scored.`
+      : places.length
       ? `${(places[0].all && places[0].i < 0 ? places.slice(0, 1) : places).map(placeText).join('')}${inResults ? ` Your own site is #${inResults.at} in the regular results for “${inResults.query}”, where few hotels’ sites appear.` : ''}`
       : 'Not observed. Google’s hotel list for your town wasn’t read this scan.',
     'Google searches for a hotel in your town, read by our scanner', { when: town?.checkedAt });
@@ -1655,6 +1665,8 @@ export function assess(audit, crawl = null, live = null) {
     rows: visRows,
     town: audit.city ?? '',
     boxSearches: mkRows.filter((r) => r.boxShown).length,
+    // Missing from the town's list for a reason that isn't a low rank: shown, and not marked as a failing.
+    boxUnscored: noRoom ? 'no site had a rate for you, so you may have been sold out or closed' : asRental ? 'Google lists you with vacation rentals' : '',
     boxHits: mkRows.filter((r) => r.box != null).length,
     organicHits: mkRows.filter((r) => r.organic != null).length,
     searches: mkRows.length,

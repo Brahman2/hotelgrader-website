@@ -188,7 +188,7 @@ export interface Assessment {
       panel: boolean | null;
       holders: { who: string; count: number }[]; otas: number; results: number;
     }[];
-    town: string; boxSearches: number; boxHits: number; organicHits: number; searches: number;
+    town: string; boxSearches: number; boxHits: number; boxUnscored: string; organicHits: number; searches: number;
   } | null;
   /** The newest reviews on the hotel's Google hotel listing, read by our scanner. */
   recent: {
