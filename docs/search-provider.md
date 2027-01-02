@@ -68,7 +68,7 @@ Bright Data gives 5,000 free credits a month, SerpApi 250 searches. Neither cove
 
 That's 45 to 50 credits a grade with the second tries. SerpApi's part is the listing, plus what Bright Data couldn't read in
 two tries: about 2 to 2.5 searches a grade. So both plans run out at about the same point, around 100 new hotels a month with none
-on Pro and about 85 with one. That's an estimate from parts of real runs. Check it against the first fresh grades in `/admin`.
+on Pro and about 80 to 85 with one. That's an estimate from parts of real runs. Check it against the first fresh grades in `/admin`.
 When SerpApi is down to its last 5 and what's held for Pro, no new hotel is started, and `LEADS_TO` gets an email.
 
 When Bright Data can't read a page in two tries, SerpApi is asked, so watch SerpApi's balance on the first grades. Not for Instagram,
@@ -106,6 +106,8 @@ Bright Data's own reading of a hotel list has no star class or amenities, so `sc
 - On 6 towns, 73 hotels were in both its lists and SerpApi's. Star class, amenities and description were the same for all of
   them, the rating for all but 2, and prices were within a few percent on another day. Two SerpApi lists of one town a day
   apart differ about as much in which hotels they show.
+- The sponsored hotels are in a part of their own, so the town's order is Google's. A list whose hotels are mostly over 80 km
+  from the hotel isn't used.
 - Nothing documents that data, so Google can move it. Then the list isn't used and SerpApi is asked: searches go up, grades
   don't change. A jump in SerpApi searches a grade is the sign.
 - A list takes 3 to 9 seconds. A hotel's page often took over 20 in January, so a slow page gets a second one beside it, and one

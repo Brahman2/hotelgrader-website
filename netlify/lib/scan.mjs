@@ -237,7 +237,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
   const onMaps = listed ? null : await profile;
   // Maps through Bright Data can take 20 seconds and more. What else would start now waits for the page's next call.
   let held = false;
-  if (bright && go && onMaps?.ok && Date.now() - started > 12000) { slow = held = true; go = false; }
+  if (bright && go && (onMaps?.error === 'working' || (onMaps?.ok && Date.now() - started > 12000))) { slow = held = true; go = false; }
   const site = listed || (onMaps?.ok && onMaps.found ? ownSite(onMaps.website) : '');
   const flagged = !!brandOf(site);
   // Rates in two currencies can't sit in one table. A reading from before a country was read in its own money is dropped.
@@ -255,7 +255,7 @@ export async function scanFor({ hotel, city, state, pid = '' }, { fresh = true, 
     }).catch(() => null) : null,
     known && adsOn() ? cached('ad-reads-v2', keys, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => scanAds({ ...target, site: flagged ? '' : site })).catch(() => null) : null,
     profile,
-    ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK, complete: (x) => Array.isArray(x.rentals) }, () => townRanking(target, sampleNights(new Date(), localeOf(target.state).code)[0], { later: true })).catch(() => null)] : []),
+    ...(asks.length ? [cached('market-searches-v2', `${town}_hotel-search`, { fresh: go, allowed: haveBudget, ttl: WEEK, complete: (x) => Array.isArray(x.rentals) }, () => townRanking(target, sampleNights(new Date(), localeOf(target.state).code)[0], { later: true, at: prices?.hotel })).catch(() => null)] : []),
     ...asks.map((query) => cached('market-searches-v2', `${town}_${slug(query)}`, { fresh: go, allowed: haveBudget, ttl: WEEK }, () => marketSearch({ ...target, query })).catch(() => null)),
   ]);
   // SerpApi, beside SearchApi, ran out during these readings. The grade goes on; the team should know.

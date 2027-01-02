@@ -143,6 +143,10 @@ test('a list that isn’t the one asked for, or that Google has laid out another
     const { got, asked } = await online({ bright: () => bad, serp: () => ({ properties: [{ name: 'A', property_token: 'a', type: 'hotel' }] }) }, () => areaQuotes({ ...target, address }, night));
     assert.deepEqual([got.ok, got.plain, asked.map((q) => q.to)], [true, 1, ['bright', 'bright', 'serp']]);
   }
+  // A list of hotels somewhere else isn't this hotel's, however well it reads.
+  for (const [at, by] of [[{ lat: 43.65, lng: -70.25 }, ['bright']], [{ lat: 29.4, lng: -98.5 }, ['bright', 'bright', 'serp']]]) {
+    assert.deepEqual((await online({ bright: () => ({ text: listHtml(five()) }) }, () => areaQuotes({ ...target, address }, night, null, { at }))).asked.map((q) => q.to), by);
+  }
   // A refused key isn't tried twice, and SerpApi isn't asked.
   assert.deepEqual((await online({ bright: () => ({ status: 401, text: 'no' }) }, () => areaQuotes({ ...target, address }, night))).asked.map((q) => q.to), ['bright']);
 });
@@ -209,6 +213,8 @@ test('a stay that isn’t in yet is the only thing the next call asks for, and S
   const first = await online({ jobs: again, bright: stuck, serp: () => serpHotel }, () => scanPrices(target, when));
   const last = await online({ jobs: again, bright: stuck, serp: () => serpHotel }, () => scanPrices(target, { ...when, had: first.got }));
   assert.deepEqual([last.got.done, last.got.nights.map((n) => n.by), last.plain], [true, ['serpapi', 'serpapi', 'serpapi'], 2]);
+  // Read in another currency, it can’t be added to.
+  assert.ok((await online({ bright: stuck, serp: () => serpHotel }, () => scanPrices(target, { ...when, had: { ...one, currency: 'GBP' } }))).asked.length > 4);
   // Yesterday’s reading is for other nights, so it’s read from the start.
   const old = await online({ bright: (q) => lists(q) ?? page, serp: () => serpHotel }, () => scanPrices(target, { today: new Date('2027-01-20T00:00:00Z'), had: one }));
   assert.deepEqual([old.asked[0].to, old.got.nights[0].checkIn > one.nights[0].checkIn, old.got.nights.every((n) => n.ok)], ['serp', true, true]);

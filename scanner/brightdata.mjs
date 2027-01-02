@@ -138,13 +138,13 @@ const reviewRow = (r) => {
 
 /**
  * Each engine Bright Data can answer: what to open and how to read it. Null when it can't answer this one, and SerpApi does.
- * `hints` is what the collector knows that SerpApi doesn't need: { ratesOnly, list, later, name, place, total }.
+ * `hints` is what the collector knows that SerpApi doesn't need: { ratesOnly, list, at, later, name, place, total }.
  * `spare` is when a second try starts beside a slow first one. `later` marks a page worth asking for again on the scan's
  * next call before SerpApi is, by the name its answer is kept under.
  */
 const ENGINES = {
-  google_hotels: (q, { ratesOnly, list: asList, later }) => {
-    if (asList && listPage(q)) return { page: listPage(q), ms: LIST_MS, spare: LIST_SPARE_MS, later: later ? listPage(q) : '', html: true, read: (html) => readList(html, q) };
+  google_hotels: (q, { ratesOnly, list: asList, later, at }) => {
+    if (asList && listPage(q)) return { page: listPage(q), ms: LIST_MS, spare: LIST_SPARE_MS, later: later ? listPage(q) : '', html: true, read: (html) => readList(html, q, at) };
     if (!ratesOnly || !q.property_token || q.no_cache) return null;
     const page = googlePage(`/travel/hotels/entity/${encodeURIComponent(q.property_token)}/prices`, q, { brd_dates: `${q.check_in_date},${q.check_out_date}`, brd_currency: q.currency });
     return { page, spare: PAGE_SPARE_MS, later: later ? page : '', read: (d) => hotelPage(d, q) };

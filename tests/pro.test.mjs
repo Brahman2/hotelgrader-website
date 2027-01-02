@@ -714,15 +714,15 @@ test('free grades leave Pro the searches for the weeks that are left', async () 
   const day = (n) => new Date(NOW.getTime() + n * DAY);
   const kept = async (now) => keptFor(await s.get('watched', { type: 'json' }), now);
   await saveWatched(s, 3, { left: 20, now: NOW });
-  assert.equal(await kept(NOW), 3 * 5 * 5 + 7); // not seen to renew yet: a whole month
+  assert.equal(await kept(NOW), 3 * 5 * 7 + 5); // not seen to renew yet: a whole month
   await saveWatched(s, 3, { left: 250, now: day(1) });
-  assert.equal(await kept(day(1)), 3 * 5 * 5 + 7);
+  assert.equal(await kept(day(1)), 3 * 5 * 7 + 5);
   await saveWatched(s, 3, { left: 200, now: day(2) });
-  assert.equal(await kept(day(12)), 3 * 3 * 5 + 7);
-  assert.equal(await kept(day(30)), 3 * 1 * 5 + 7);
+  assert.equal(await kept(day(12)), 3 * 3 * 7 + 5);
+  assert.equal(await kept(day(30)), 3 * 1 * 7 + 5);
   await saveWatched(s, 2); // a sign-up, with no balance read
-  assert.equal(await kept(day(30)), 2 * 1 * 5 + 7);
-  assert.equal(await kept(day(40)), 2 * 5 * 5 + 7);
+  assert.equal(await kept(day(30)), 2 * 1 * 7 + 5);
+  assert.equal(await kept(day(40)), 2 * 5 * 7 + 5);
   assert.equal(keptFor({}), 0);
   // Bright Data's credits start again on the 1st.
   assert.deepEqual([new Date('2027-01-01T01:00:00Z'), new Date('2027-01-30T00:00:00Z')].map((d) => creditsKeptFor({ hotels: 2 }, d)), [2 * 5 * 60 + 40, 2 * 60 + 40]);

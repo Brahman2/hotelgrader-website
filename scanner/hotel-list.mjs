@@ -5,6 +5,8 @@
 // pages with SerpApi's lists of the same places in January 2027: for the 73 hotels in both, star class, description and
 // amenities were the same. If Google moves things, readList() gives nothing back, and SerpApi is asked.
 
+import { km } from '../shared/compset.mjs';
+
 const varint = (n) => { const b = []; for (; n > 127; n = Math.floor(n / 128)) b.push((n % 128) | 128); return Buffer.from([...b, n]); };
 const num = (field, n) => Buffer.concat([varint(field * 8), varint(n)]);
 const part = (field, ...all) => { const b = Buffer.concat(all); return Buffer.concat([varint(field * 8 + 2), varint(b.length), b]); };
@@ -70,8 +72,10 @@ function rowsIn(html) {
   return [];
 }
 
-/** The page's hotels in SerpApi's form: { properties }. Undefined when it isn't the list that was asked for, or can't be trusted. */
-export function readList(html, q) {
+/** Farther from the hotel than this, a list is of somewhere else. */
+const FAR_KM = 80;
+/** The page's hotels in SerpApi's form: { properties }. Undefined when it isn't the list that was asked for, or can't be trusted. `at` is the hotel it's for, when we know where that is. */
+export function readList(html, q, at = null) {
   const rows = rowsIn(html);
   // Each priced row says which dates and currency its price is for.
   const asked = rows.map((r) => r[6]?.[1]).filter((x) => Array.isArray(x?.[4]));
@@ -81,6 +85,8 @@ export function readList(html, q) {
   const most = (ok) => hotels.filter(ok).length * 2 >= hotels.length;
   if (!hotels.length || !all.every((p) => p.name && p.property_token) || !most((p) => p.gps_coordinates) || !most((p) => p.overall_rating >= 1 && p.overall_rating <= 5 && p.reviews > 0)
     || !most((p) => p.extracted_hotel_class >= 1 && p.extracted_hotel_class <= 5) || !most((p) => p.amenities.length) || !hotels.some((p) => p.rate_per_night)) return undefined;
+  // A place Google doesn't know can be answered with hotels near the reader instead.
+  if (at?.lat != null && at.lng != null && !most((p) => p.gps_coordinates && km(at, { lat: p.gps_coordinates.latitude, lng: p.gps_coordinates.longitude }) <= FAR_KM)) return undefined;
   const cls = classes(q);
   const properties = cls.length ? all.filter((p) => cls.includes(p.extracted_hotel_class)) : all;
   return properties.length ? { properties } : undefined;

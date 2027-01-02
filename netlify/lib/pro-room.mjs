@@ -10,8 +10,8 @@ import { blobStore } from './blobs.mjs';
 
 const KEY = 'watched';
 const DAY = 864e5;
-/** What one weekly check takes from SerpApi: the hotel's listing, and up to three second looks at a rate. One more in case Bright Data can't read something. */
-export const PER_CHECK = 5;
+/** What one weekly check takes from SerpApi: the hotel's listing, and up to three second looks at a rate. Three more for what Bright Data can't read or settle. */
+export const PER_CHECK = 7;
 /** And from Bright Data: about 45 credits, a few more when a page is slow and asked for twice. */
 export const CREDITS_PER_CHECK = 60;
 /** A month with five weekly checks in it. */

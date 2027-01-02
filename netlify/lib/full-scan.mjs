@@ -20,7 +20,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const BATCH_MS = 8 * 60 * 1000;
 const ASKS = 6;
 const CALLS = 10; // a reading that failed is tried again, and paid for, on every call
-const LONGEST = 200_000;
+const LONGEST = 280_000;
 
 /**
  * Asks until the scan is whole. Bright Data's reviews and social pages can take a minute or two, and asking again for
