@@ -61,7 +61,7 @@ const sources = [
 <BaseLayout title="Methodology · hotelgrader" description="How the hotelgrader grade is built: eleven parts of a hotel’s commercial work, weighted by importance, scored only from what a public scan observed.">
   <article class="max-w-[860px] mx-auto px-8 py-14 sm:py-16">
 
-    <span class="label block mb-4">Methodology v{METHOD_VERSION}, December 2026</span>
+    <span class="label block mb-4">Methodology v{METHOD_VERSION}, January 2027</span>
     <h1 class="headline text-[38px] sm:text-[52px]">How the grade is built.</h1>
     <p class="text-[17px] sm:text-[18px] text-ink-60 leading-relaxed mt-5 max-w-[600px]">
       One grade, weighted by what matters to bookings, scored only from what we could
@@ -227,6 +227,10 @@ const sources = [
     <section class="mt-14">
       <h2 class="headline text-[22px] sm:text-[24px] mb-3">Versions</h2>
       <div class="border-t border-edge text-[14px]">
+        <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
+          <span class="meta tabular pt-0.5">2.13</span>
+          <p class="text-ink-60 leading-relaxed">January 2027. A hotel missing from Google’s hotel list for its town is no longer marked down when no site had a rate for it that night, which can mean sold out or closed for the season, or when Google lists it with vacation rentals. Every other grade is worked out as in 2.12.</p>
+        </div>
         <div class="grid grid-cols-[70px_1fr] gap-4 py-4 border-b border-edge">
           <span class="meta tabular pt-0.5">2.12</span>
           <p class="text-ink-60 leading-relaxed">December 2026. Basics that nearly every hotel passes now earn half their points. Failing one still costs all of them. Before this, passing them could hide a real problem, such as an OTA selling below your own rate, behind a high grade. What we check, how each check is read and the letter cutoffs are unchanged. Most grades come out lower, so a grade from 2.12 isn’t comparable with an earlier one.</p>
